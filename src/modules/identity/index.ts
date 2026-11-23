@@ -1,5 +1,27 @@
 // Module: identity
-// Public interface for identity and family management
+// Public interface for identity, family management, parental consent, and child mode security
+
+export {
+  CURRENT_CONSENT_VERSION,
+  type ConsentRecord,
+  type ConsentCheckResult,
+} from "./consent";
+
+export {
+  type CreateChildInput,
+  type UpdateChildInput,
+  type ChildProfile,
+  ConsentRequiredError,
+  InvalidChildProfileError,
+  validateChildInput,
+  assertConsentGranted,
+} from "./children";
+
+export {
+  type ParentGateChallenge,
+  generateParentGateChallenge,
+  verifyParentGateResponse,
+} from "./parent-gate";
 
 export interface Parent {
   id: string;
@@ -8,22 +30,13 @@ export interface Parent {
   createdAt: string;
 }
 
-export interface ChildProfile {
-  id: string;
-  parentId: string;
-  firstName: string;
-  avatar: string;
-  gradeLevel: "grade_1" | "grade_2" | "grade_3";
-  dailyTimeLimitMinutes: number;
-  createdAt: string;
-}
-
-export interface ConsentRecord {
-  id: string;
-  parentId: string;
-  consentVersion: string;
-  agreedAt: string;
-  ipAddress?: string;
-}
+export const AVATAR_OPTIONS = [
+  { id: "avatar_lion", label: "Leo the Lion", emoji: "🦁", bg: "bg-amber-100" },
+  { id: "avatar_owl", label: "Ollie the Owl", emoji: "🦉", bg: "bg-purple-100" },
+  { id: "avatar_bear", label: "Barnaby the Bear", emoji: "🐻", bg: "bg-blue-100" },
+  { id: "avatar_rabbit", label: "Ruby the Rabbit", emoji: "🐰", bg: "bg-pink-100" },
+  { id: "avatar_fox", label: "Felix the Fox", emoji: "🦊", bg: "bg-orange-100" },
+  { id: "avatar_turtle", label: "Toby the Turtle", emoji: "🐢", bg: "bg-emerald-100" },
+] as const;
 
 export const IDENTITY_MODULE = "identity";
