@@ -18,9 +18,9 @@ dist/
 .DS_Store
 *.pem
 
-# Local env files
-.env*.local
-.env
+# Environment files
+.env*
+!.env.example
 
 # Vercel
 .vercel/
