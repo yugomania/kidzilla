@@ -177,3 +177,38 @@ INSERT INTO public.lesson_resources (lesson_id, primary_youtube_id, fallback_you
 ('00000001-0000-0000-0000-000000000008', 'bXqH5p0w4dE', 'k1m1M5e3w4Q', 230, 'approved'),
 ('00000001-0000-0000-0000-000000000009', 'dpvWbN1x8y0', 'cpbvUZWq7rU', 310, 'approved'),
 ('00000001-0000-0000-0000-000000000010', '8jL1zD4w2oU', 'pW2P5m9x3vY', 220, 'approved');
+
+
+-- 8. Questions (Sample Practice and Assignment Questions)
+INSERT INTO public.questions (id, lesson_id, type, prompt, options, correct_answer, explanation, is_assignment, is_sample, order_index) VALUES
+-- Lesson 1 Practice Questions (Math G1)
+('q0000001-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000001',
+ 'multiple_choice', 'How many apples are here? 🍎 🍎 🍎',
+ '["2", "3", "4", "5"]'::jsonb,
+ '3', 'Let us count together: one, two, three apples!', FALSE, TRUE, 1),
+
+('q0000001-0000-0000-0000-000000000002', '00000001-0000-0000-0000-000000000001',
+ 'true_false', 'The number that comes right after 4 is 5.',
+ '["True", "False"]'::jsonb,
+ 'True', 'Yes! When counting up: 1, 2, 3, 4, 5.', FALSE, TRUE, 2),
+
+('q0000001-0000-0000-0000-000000000003', '00000001-0000-0000-0000-000000000001',
+ 'number_entry', 'Count the stars: ⭐ ⭐ ⭐ ⭐. Type the number:',
+ '[]'::jsonb,
+ '4', 'There are 4 bright stars: 1, 2, 3, 4!', FALSE, TRUE, 3),
+
+-- Lesson 1 Assignment Questions (Math G1)
+('q0000001-0000-0000-0000-000000000004', '00000001-0000-0000-0000-000000000001',
+ 'multiple_choice', 'Which number is bigger than 6?',
+ '["2", "4", "5", "8"]'::jsonb,
+ '8', '8 is greater than 6 because it comes after 6 when we count.', TRUE, TRUE, 1),
+
+('q0000001-0000-0000-0000-000000000005', '00000001-0000-0000-0000-000000000001',
+ 'true_false', '7 is smaller than 3.',
+ '["True", "False"]'::jsonb,
+ 'False', '7 is bigger than 3! 3 comes earlier when counting.', TRUE, TRUE, 2),
+
+('q0000001-0000-0000-0000-000000000006', '00000001-0000-0000-0000-000000000001',
+ 'number_entry', 'Type the number that comes before 7:',
+ '[]'::jsonb,
+ '6', '6 comes right before 7 (1, 2, 3, 4, 5, 6, 7).', TRUE, TRUE, 3);

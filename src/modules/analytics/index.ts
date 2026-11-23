@@ -1,13 +1,18 @@
 // Module: analytics
-// Public interface for parent dashboard summaries and append-only learning events
+// Public interface for append-only learning events and progress aggregation
 
 export interface LearningEvent {
-  id: string;
+  id?: string;
   childId: string;
   lessonId: string;
-  eventType: string;
+  eventType:
+    | "lesson_started"
+    | "step_transition"
+    | "practice_attempt"
+    | "assignment_completed"
+    | "lesson_completed";
   payload: Record<string, unknown>;
-  createdAt: string;
+  createdAt?: string;
 }
 
 export interface ChildDailySummary {
@@ -19,6 +24,25 @@ export interface ChildDailySummary {
   strengths: string[];
   weaknesses: string[];
   recommendedRevisionLessonIds: string[];
+}
+
+export function createTransitionEvent(
+  childId: string,
+  lessonId: string,
+  fromStep: string,
+  toStep: string
+): LearningEvent {
+  return {
+    childId,
+    lessonId,
+    eventType: "step_transition",
+    payload: {
+      fromStep,
+      toStep,
+      timestamp: new Date().toISOString(),
+    },
+    createdAt: new Date().toISOString(),
+  };
 }
 
 export const ANALYTICS_MODULE = "analytics";

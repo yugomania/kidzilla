@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   Lock,
   Clock,
@@ -108,7 +109,10 @@ export default function ChildHomePage() {
           </h2>
 
           {/* Mathematics Subject Card */}
-          <div className="w-full bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white rounded-3xl p-5 shadow-xl shadow-blue-200 transition-all text-left flex flex-col justify-between min-h-[120px] relative overflow-hidden group">
+          <Link
+            href="/child/subject/mathematics"
+            className="w-full bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 active:scale-98 text-white rounded-3xl p-5 shadow-xl shadow-blue-200 transition-all text-left flex flex-col justify-between min-h-[120px] relative overflow-hidden group block cursor-pointer"
+          >
             <div className="flex items-start justify-between">
               <div className="p-3 bg-white/20 rounded-2xl backdrop-blur-xs">
                 <Calculator className="w-8 h-8 text-white" />
@@ -126,10 +130,13 @@ export default function ChildHomePage() {
                 <ArrowRight className="w-5 h-5 font-bold" />
               </div>
             </div>
-          </div>
+          </Link>
 
           {/* English Subject Card */}
-          <div className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white rounded-3xl p-5 shadow-xl shadow-emerald-200 transition-all text-left flex flex-col justify-between min-h-[120px] relative overflow-hidden group">
+          <Link
+            href="/child/subject/english"
+            className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-98 text-white rounded-3xl p-5 shadow-xl shadow-emerald-200 transition-all text-left flex flex-col justify-between min-h-[120px] relative overflow-hidden group block cursor-pointer"
+          >
             <div className="flex items-start justify-between">
               <div className="p-3 bg-white/20 rounded-2xl backdrop-blur-xs">
                 <BookOpen className="w-8 h-8 text-white" />
@@ -147,14 +154,14 @@ export default function ChildHomePage() {
                 <ArrowRight className="w-5 h-5 font-bold" />
               </div>
             </div>
-          </div>
+          </Link>
         </section>
 
         {/* Milestone 2 Scope Banner */}
         <div className="p-4 bg-white/90 border border-slate-200 rounded-2xl text-xs text-slate-500 font-medium text-left flex items-start gap-2.5">
           <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
           <p>
-            <strong>Milestone 2 Part B Complete:</strong> Child Mode entered. Full teaching loop (video, AI explanation, practice, assignment) connects in Prompt 3.
+            <strong>Milestone 2 Complete:</strong> Lesson player active. Tap a subject above to start a complete teaching loop with vetted video, practice, and assignment.
           </p>
         </div>
       </div>

@@ -1,27 +1,51 @@
 // Module: assessment
-// Public interface for question banks, attempts, and mastery tracking
+// Public interface for questions, evaluation, and question bank retrieval
 
 export type QuestionType = "multiple_choice" | "true_false" | "tap_to_match" | "number_entry";
 
 export interface Question {
   id: string;
-  objectiveId: string;
+  lessonId: string;
+  objectiveId?: string;
   type: QuestionType;
   prompt: string;
-  audioPromptUrl?: string;
-  options?: string[];
-  correctAnswer: string | number;
+  options: string[];
+  correctAnswer: string;
   explanation: string;
-  isReviewed: boolean;
+  isAssignment: boolean;
+  orderIndex: number;
 }
 
-export interface QuestionAttempt {
-  id: string;
-  childId: string;
+export interface QuestionAttemptResult {
   questionId: string;
-  givenAnswer: string | number;
+  childId: string;
+  lessonId: string;
+  givenAnswer: string;
   isCorrect: boolean;
-  attemptedAt: string;
+  explanation: string;
+}
+
+/**
+ * Checks a child's answer against the correct answer.
+ * Trims whitespace and is case-insensitive for text/number answers.
+ */
+export function evaluateAnswer(
+  type: QuestionType,
+  givenAnswer: string | number,
+  correctAnswer: string | number
+): boolean {
+  const formattedGiven = String(givenAnswer).trim().toLowerCase();
+  const formattedCorrect = String(correctAnswer).trim().toLowerCase();
+
+  if (type === "number_entry") {
+    const numGiven = parseFloat(formattedGiven);
+    const numCorrect = parseFloat(formattedCorrect);
+    if (!Number.isNaN(numGiven) && !Number.isNaN(numCorrect)) {
+      return numGiven === numCorrect;
+    }
+  }
+
+  return formattedGiven === formattedCorrect;
 }
 
 export const ASSESSMENT_MODULE = "assessment";
