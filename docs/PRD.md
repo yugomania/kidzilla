@@ -1,6 +1,6 @@
-# KidHubby: Product Requirements Document (v0.1, draft for agreement)
+# KidHubby: Product Requirements Document (v0.2, agreed)
 
-**Status:** Draft / Baseline v0.1 Agreed for scaffolding.
+**Status:** v0.2 agreed. Changes from v0.1: a working level per child per subject, prerequisites on objectives, and a pilot of 25 to 30 lessons.
 
 ## 1. Overview
 KidHubby is a web-first (PWA) guided tutoring platform for children aged 5 to 8 (Grades 1 to 3). Each lesson follows a complete teaching loop: a vetted video, a simple AI explanation, practice, an assignment, and measurable progress that parents can see.
@@ -39,10 +39,10 @@ KidHubby is a web-first (PWA) guided tutoring platform for children aged 5 to 8 
 
 ## 6. Learning framework
 Structure: Level, Subject, Strand, Topic, Lesson, Objective.
-- **Levels:** Grade 1, Grade 2, Grade 3 (typical ages 5 to 6, 6 to 7, 7 to 8). Parents can change a child's level.
+- **Levels:** Grade 1, Grade 2, Grade 3 (typical ages 5 to 6, 6 to 7, 7 to 8). Each child has a school grade and a separate working level per subject (for example, Grade 3 at school but Grade 2 in maths). Parents set the working level at sign-up, and assessment results can adjust it.
 - **Subjects:** English, Mathematics.
-- **Target for pilot:** about 50 lessons across the three levels, hand-curated.
-- **Every lesson has:** title, objectives, short explanation text, one approved video (with a backup), 5 to 8 practice questions, a 5 to 10 question assignment.
+- **Target for pilot:** 25 to 30 carefully checked lessons across the three levels, hand-curated.
+- **Every lesson has:** title, objectives, short explanation text, one approved video (with a backup), 5 to 8 practice questions, a 5 to 10 question assignment. Each objective lists its prerequisite objectives (for example, counting before addition).
 - The framework is KidHubby's own, informed by international standards. It is stored as data so it can be edited without code changes.
 
 ## 7. Core user flows
@@ -78,7 +78,7 @@ Structure: Level, Subject, Strand, Topic, Lesson, Objective.
 ### 8.4 Assessment
 - Question bank generated in batches by AI, reviewed by a human, then stored.
 - Question types for MVP: multiple choice, true/false, tap-to-match, number entry.
-- Attempts, scores and per-objective mastery tracked.
+- Attempts, scores and per-objective mastery tracked. Mastery feeds the child's working level and, through prerequisites, the revision suggestions.
 
 ### 8.5 AI Tutor Gateway
 - All model calls go through one service.
@@ -117,9 +117,9 @@ Structure: Level, Subject, Strand, Topic, Lesson, Objective.
 - **Hosting:** Vercel plus Supabase.
 
 ## 12. Core data model (summary)
-- **Curriculum:** levels, subjects, topics, lessons, objectives, lesson_resources.
+- **Curriculum:** levels, subjects, topics, lessons, objectives, objective_prerequisites, lesson_resources.
 - **Content:** video_candidates (status, scores, made_for_kids, last_refreshed_at), trusted_channels.
-- **Family:** parents, children, consents.
+- **Family:** parents, children, consents, child_subject_levels (child, subject, working level, source: parent or assessment).
 - **Learning:** learning_events (append-only), attempts, mastery, child_daily_summary.
 - **Rewards:** points_ledger, badges.
 - **Tutor:** tutor_sessions, tutor_messages, usage_costs.
@@ -136,7 +136,7 @@ Structure: Level, Subject, Strand, Topic, Lesson, Objective.
 ## 14. Milestones
 1. PRD and learning framework agreed.
 2. Core platform: auth, family and child profiles, curriculum tables, lesson player.
-3. Content pipeline and review queue; 50 lessons published.
+3. Content pipeline and review queue; 25 to 30 lessons published.
 4. Assessment, events, rewards, parent dashboard.
 5. Tutor Gateway.
 6. Pilot with real families.
@@ -151,7 +151,8 @@ Structure: Level, Subject, Strand, Topic, Lesson, Objective.
 - Record decisions in docs/DECISIONS.md.
 
 ## 16. Assumptions and open questions
-**Assumptions:** ages 5 to 8, English and Mathematics, video-led lessons with an on-demand AI tutor, web-first PWA.
+**Assumptions:** ages 5 to 8, English and Mathematics, video-led lessons with an on-demand AI tutor, web-first PWA. After the pilot, a tutor-led lesson variant is compared against the video-led one using real completion and score data.
+
 **Open questions:**
 1. Initial market for the pilot (Nigeria, diaspora, or both)?
 2. Free during pilot, or paid from the start?
