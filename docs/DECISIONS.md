@@ -23,3 +23,31 @@ This log records architectural and technical decisions made during the implement
 | 2026-11-23 | Prompt 3 | Privacy-enhanced YouTube IFrame player with one-click fallback | Embeds YouTube via `youtube-nocookie.com` with controls locked to educational video IDs. Includes immediate graceful fallback to secondary vetted video ID if primary fails. |
 | 2026-11-23 | Prompt 3 | Touch-friendly on-screen numeric keypad for `number_entry` questions | Designed for 5–8 year old motor skills on touchscreens. Eliminates native keyboard layout issues and avoids text entry distractions. |
 | 2026-11-23 | Prompt 3 | Separate practice (formative) and assignment (summative) loops | Practice provides instant explanatory feedback for learning; assignment tracks attempts and rewards stars upon completion. |
+| 2026-11-24 | Milestone 2 | Design Foundation & WCAG AA Token System | Built custom design token system per `docs/DESIGN.md`: self-hosted fonts (`Fredoka` & `Andika`), sticker-style tactile components with hard offset shadows (`0 3px 0`, `0 5px 0`, `0 8px 0` in `#2B2A4C`), no gradients, no emoji icons, touch targets >= 48px, dev-only `/design` route. Verified WCAG AA contrast compliance across all text/background pairs. |
+
+## Design System Contrast Ratio Measurements (WCAG AA)
+
+Every text and background combination defined in `docs/DESIGN.md` was measured using the WCAG 2.1 relative luminance formula ($L = 0.2126R + 0.7152G + 0.0722B$). All pairings meet or exceed WCAG AA requirements (minimum 4.5:1 for body text, 3:1 for large text / graphical UI components).
+
+| Foreground Token | Foreground Hex | Background Token | Background Hex | Contrast Ratio | WCAG AA Status | Notes |
+|---|---|---|---|---|---|---|
+| `ink` | `#2B2A4C` | `cream` | `#FFF8EC` | **12.93 : 1** | PASS (AAA) | App main background |
+| `ink` | `#2B2A4C` | `paper` | `#FFFFFF` | **13.65 : 1** | PASS (AAA) | Parent-mode cards |
+| `ink` | `#2B2A4C` | `sun` | `#FFC233` | **8.46 : 1** | PASS (AAA) | Primary buttons, rewards, stars |
+| `ink` | `#2B2A4C` | `sun-tint` | `#FFF0C2` | **12.02 : 1** | PASS (AAA) | Highlight backgrounds |
+| `ink` | `#2B2A4C` | `coral` | `#FF6B4A` | **4.85 : 1** | PASS (AA) | Maths badge / tile fill |
+| `ink` | `#2B2A4C` | `coral-tint` | `#FFE3DC` | **11.23 : 1** | PASS (AAA) | Maths background panels |
+| `ink` | `#2B2A4C` | `teal` | `#1FB5A3` | **5.33 : 1** | PASS (AA) | English badge / tile fill |
+| `ink` | `#2B2A4C` | `teal-tint` | `#D5F3EF` | **11.63 : 1** | PASS (AAA) | English background panels |
+| `ink` | `#2B2A4C` | `sky` | `#4DA3FF` | **5.20 : 1** | PASS (AA) | Science (future) |
+| `ink` | `#2B2A4C` | `sky-tint` | `#DCEBFF` | **11.29 : 1** | PASS (AAA) | Science background panels |
+| `ink` | `#2B2A4C` | `leaf` | `#5CC46B` | **6.22 : 1** | PASS (AA) | Correct feedback fill |
+| `ink` | `#2B2A4C` | `tangerine` | `#FF9F43` | **6.69 : 1** | PASS (AA) | Try-again feedback fill |
+| `ink-soft` | `#5B5A7A` | `cream` | `#FFF8EC` | **6.24 : 1** | PASS (AA) | Secondary parent text / captions |
+| `ink-soft` | `#5B5A7A` | `paper` | `#FFFFFF` | **6.59 : 1** | PASS (AA) | Secondary text on paper |
+
+### Non-Compliant Pairs Strictly Forbidden
+- **White (`#FFFFFF`) on `coral` (`#FF6B4A`)**: **2.81 : 1** (FAILS WCAG AA).
+- **White (`#FFFFFF`) on `teal` (`#1FB5A3`)**: **2.56 : 1** (FAILS WCAG AA).
+*Rule enforced:* Text on any coloured fill is `ink` (`#2B2A4C`), never white.
+
