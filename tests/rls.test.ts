@@ -1,202 +1,923 @@
-import { describe, it, expect, beforeAll } from "vitest";
-import { createClient } from "@supabase/supabase-js";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { execFileSync } from "node:child_process";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../src/types/database.types";
 
-// Standard Supabase local instance connection
-const SUPABASE_URL = process.env.SUPABASE_URL || "http://127.0.0.1:54321";
-const SUPABASE_ANON_KEY =
-  process.env.SUPABASE_ANON_KEY ||
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM0NDk2MDB9.CRX1k-XnAnMnwN_W_W4N_k_t8sS4gG3K8L0z6M";
-const SUPABASE_SERVICE_ROLE_KEY =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzQ0OTYwMH0.q2b8s_placeholder";
+interface LocalSupabaseConfig {
+  url: string;
+  anonKey: string;
+  serviceRoleKey: string;
+}
+
+function parseEnvLines(output: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eqIndex = line.indexOf("=");
+    if (eqIndex === -1) continue;
+    const key = line.slice(0, eqIndex).trim();
+    let value = line.slice(eqIndex + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    result[key] = value;
+  }
+  return result;
+}
+
+function resolveLocalSupabaseConfig(): LocalSupabaseConfig {
+  let url = process.env.SUPABASE_URL;
+  let anonKey = process.env.SUPABASE_ANON_KEY;
+  let serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!url || !anonKey || !serviceRoleKey) {
+    try {
+      const statusOutput = execFileSync("npx", ["supabase", "status", "-o", "env"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const parsed = parseEnvLines(statusOutput);
+      url = url || parsed.API_URL;
+      anonKey = anonKey || parsed.ANON_KEY || parsed.PUBLISHABLE_KEY;
+      serviceRoleKey = serviceRoleKey || parsed.SERVICE_ROLE_KEY || parsed.SECRET_KEY;
+    } catch {
+      // Fall back to explicit error below if env vars are also unset
+    }
+  }
+
+  if (!url || !anonKey || !serviceRoleKey) {
+    throw new Error(
+      "Could not resolve local Supabase connection details. Start local Supabase with `npx supabase start` or set SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY."
+    );
+  }
+
+  const parsedUrl = new URL(url);
+  if (parsedUrl.hostname !== "127.0.0.1" && parsedUrl.hostname !== "localhost") {
+    throw new Error(
+      `Refusing to run RLS tests against non-local Supabase host: ${parsedUrl.hostname}`
+    );
+  }
+
+  return { url, anonKey, serviceRoleKey };
+}
+
+async function createTestUserClient(
+  config: LocalSupabaseConfig,
+  serviceClient: SupabaseClient<Database>,
+  email: string,
+  role: "parent" | "admin",
+  cleanupUserIds: string[]
+): Promise<{ userId: string; client: SupabaseClient<Database> }> {
+  const password = "TestPassword123!";
+  const { data: created, error: createUserErr } = await serviceClient.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  });
+  expect(createUserErr).toBeNull();
+  const userId = created.user!.id;
+  cleanupUserIds.push(userId);
+
+  const { error: parentInsertErr } = await serviceClient
+    .from("parents")
+    .insert({ id: userId, email, role });
+  expect(parentInsertErr).toBeNull();
+
+  const client = createClient<Database>(config.url, config.anonKey, {
+    auth: { persistSession: false },
+  });
+  const { data: signedIn, error: signInErr } = await client.auth.signInWithPassword({
+    email,
+    password,
+  });
+  expect(signInErr).toBeNull();
+  expect(signedIn.session).toBeDefined();
+
+  return { userId, client };
+}
 
 describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => {
-  let isLocalSupabaseRunning = false;
-  let serviceClient: ReturnType<typeof createClient<Database>>;
+  let config: LocalSupabaseConfig;
+  let serviceClient: SupabaseClient<Database>;
+  const cleanupUserIds: string[] = [];
 
   beforeAll(async () => {
-    try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/`, {
-        headers: { apikey: SUPABASE_ANON_KEY },
-      });
-      if (res.ok || res.status === 200 || res.status === 401) {
-        isLocalSupabaseRunning = true;
-      }
-    } catch {
-      isLocalSupabaseRunning = false;
-    }
+    config = resolveLocalSupabaseConfig();
 
-    if (isLocalSupabaseRunning) {
-      serviceClient = createClient<Database>(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-        auth: { persistSession: false },
-      });
-    }
-  });
-
-  it("checks database connectivity status against local Supabase instance", () => {
-    if (!isLocalSupabaseRunning) {
-      console.warn(
-        `[RLS Notice] Local Supabase instance (${SUPABASE_URL}) is not running.\n` +
-          `To run these tests against your local Docker instance, run 'supabase start' then 'npm run test:rls'.`
+    const res = await fetch(`${config.url}/rest/v1/`, {
+      headers: { apikey: config.anonKey },
+    });
+    if (!res.ok && res.status !== 200 && res.status !== 401) {
+      throw new Error(
+        `Local Supabase at ${config.url} returned unexpected status ${res.status}. Run 'npx supabase start' first.`
       );
-      expect(true).toBe(true);
-      return;
     }
-    expect(isLocalSupabaseRunning).toBe(true);
+
+    serviceClient = createClient<Database>(config.url, config.serviceRoleKey, {
+      auth: { persistSession: false },
+    });
   });
 
-  it("verifies parent A cannot read or mutate parent B's children", async () => {
-    if (!isLocalSupabaseRunning) {
-      return;
+  afterAll(async () => {
+    for (const userId of cleanupUserIds) {
+      await serviceClient.auth.admin.deleteUser(userId);
     }
+  });
 
-    const testRunId = Date.now();
-    const emailA = `parent_a_${testRunId}@test.local`;
-    const emailB = `parent_b_${testRunId}@test.local`;
-    const password = "TestPassword123!";
-
-    // Create Parent A and Parent B via admin/service client
-    const { data: userA, error: errA } = await serviceClient.auth.admin.createUser({
-      email: emailA,
-      password,
-      email_confirm: true,
-    });
-    expect(errA).toBeNull();
-
-    const { data: userB, error: errB } = await serviceClient.auth.admin.createUser({
-      email: emailB,
-      password,
-      email_confirm: true,
-    });
-    expect(errB).toBeNull();
-
-    // Insert corresponding parent records
-    await serviceClient.from("parents").insert([
-      { id: userA.user!.id, email: emailA, role: "parent" },
-      { id: userB.user!.id, email: emailB, role: "parent" },
-    ]);
-
-    // Sign in Parent A client
-    const clientA = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  it("verifies seeded Grades 1-3 curriculum, sample lessons, objectives, and prerequisites", async () => {
+    const anonClient = createClient<Database>(config.url, config.anonKey, {
       auth: { persistSession: false },
     });
-    const { data: sessionA } = await clientA.auth.signInWithPassword({
-      email: emailA,
-      password,
-    });
-    expect(sessionA.session).toBeDefined();
 
-    // Sign in Parent B client
-    const clientB = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { persistSession: false },
-    });
-    const { data: sessionB } = await clientB.auth.signInWithPassword({
-      email: emailB,
-      password,
-    });
-    expect(sessionB.session).toBeDefined();
+    const { data: levels, error: levelsErr } = await anonClient
+      .from("levels")
+      .select("code")
+      .order("code");
+    expect(levelsErr).toBeNull();
+    expect(levels?.map((l) => l.code)).toEqual(["grade_1", "grade_2", "grade_3"]);
 
-    // 1. Parent A creates Child A
-    const { data: insertedChildA, error: insertErr } = await clientA
+    const { data: subjects, error: subjectsErr } = await anonClient
+      .from("subjects")
+      .select("code");
+    expect(subjectsErr).toBeNull();
+    expect(subjects).toHaveLength(6);
+
+    const { data: sampleLessons, error: lessonsErr } = await anonClient
+      .from("lessons")
+      .select("id, is_sample")
+      .eq("is_sample", true);
+    expect(lessonsErr).toBeNull();
+    expect(sampleLessons).toHaveLength(10);
+
+    const { data: objectives, error: objErr } = await anonClient
+      .from("objectives")
+      .select("id");
+    expect(objErr).toBeNull();
+    expect((objectives ?? []).length).toBeGreaterThanOrEqual(20);
+
+    const { data: prereqs, error: prereqErr } = await anonClient
+      .from("objective_prerequisites")
+      .select("objective_id, prerequisite_objective_id");
+    expect(prereqErr).toBeNull();
+    expect((prereqs ?? []).length).toBeGreaterThan(0);
+
+    // Verify counting before addition link exists in seed
+    expect(prereqs).toContainEqual({
+      objective_id: "e0000002-0000-0000-0000-000000000001",
+      prerequisite_objective_id: "e0000001-0000-0000-0000-000000000001",
+    });
+
+    const { data: resources, error: resErr } = await anonClient
+      .from("lesson_resources")
+      .select("id, status");
+    expect(resErr).toBeNull();
+    expect(resources).toHaveLength(10);
+  });
+
+  it("prevents cycles in objective_prerequisites (A needs B and B needs A is rejected)", async () => {
+    const runId = `${Date.now()}_cycles`;
+    const adminUser = await createTestUserClient(
+      config,
+      serviceClient,
+      `cycle_admin_${runId}@test.local`,
+      "admin",
+      cleanupUserIds
+    );
+
+    // Create 3 isolated test objectives on Lesson 1 so seed edges are untouched
+    const { data: tempObjectives, error: tempObjErr } = await adminUser.client
+      .from("objectives")
+      .insert([
+        {
+          lesson_id: "00000001-0000-0000-0000-000000000001",
+          description: "Temp Objective A",
+          order_index: 101,
+        },
+        {
+          lesson_id: "00000001-0000-0000-0000-000000000001",
+          description: "Temp Objective B",
+          order_index: 102,
+        },
+        {
+          lesson_id: "00000001-0000-0000-0000-000000000001",
+          description: "Temp Objective C",
+          order_index: 103,
+        },
+      ])
+      .select("id, description");
+    expect(tempObjErr).toBeNull();
+    expect(tempObjectives).toHaveLength(3);
+
+    const objA = tempObjectives!.find((o) => o.description === "Temp Objective A")!.id;
+    const objB = tempObjectives!.find((o) => o.description === "Temp Objective B")!.id;
+    const objC = tempObjectives!.find((o) => o.description === "Temp Objective C")!.id;
+
+    try {
+      // 1. Self-dependency rejected
+      const { error: selfErr } = await adminUser.client
+        .from("objective_prerequisites")
+        .insert({ objective_id: objA, prerequisite_objective_id: objA });
+      expect(selfErr).not.toBeNull();
+
+      // 2. A needs B succeeds
+      const { error: abErr } = await adminUser.client
+        .from("objective_prerequisites")
+        .insert({ objective_id: objA, prerequisite_objective_id: objB });
+      expect(abErr).toBeNull();
+
+      // 3. Direct 2-cycle: B needs A MUST be rejected
+      const { error: baErr } = await adminUser.client
+        .from("objective_prerequisites")
+        .insert({ objective_id: objB, prerequisite_objective_id: objA });
+      expect(baErr).not.toBeNull();
+
+      // 4. B needs C succeeds (chain A -> B -> C)
+      const { error: bcErr } = await adminUser.client
+        .from("objective_prerequisites")
+        .insert({ objective_id: objB, prerequisite_objective_id: objC });
+      expect(bcErr).toBeNull();
+
+      // 5. Transitive 3-cycle: C needs A MUST be rejected
+      const { error: caErr } = await adminUser.client
+        .from("objective_prerequisites")
+        .insert({ objective_id: objC, prerequisite_objective_id: objA });
+      expect(caErr).not.toBeNull();
+
+      // 6. Valid diamond DAG edge (A also needs C) succeeds
+      const { error: acErr } = await adminUser.client
+        .from("objective_prerequisites")
+        .insert({ objective_id: objA, prerequisite_objective_id: objC });
+      expect(acErr).toBeNull();
+    } finally {
+      await serviceClient
+        .from("objectives")
+        .delete()
+        .in("id", [objA, objB, objC]);
+    }
+  });
+
+  it("enforces strict parent isolation and immutability on consents and children", async () => {
+    const runId = `${Date.now()}_children_consents`;
+    const parentA = await createTestUserClient(
+      config,
+      serviceClient,
+      `parent_a_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+    const parentB = await createTestUserClient(
+      config,
+      serviceClient,
+      `parent_b_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+
+    // Parent A records consent
+    const { data: consentA, error: consentErr } = await parentA.client
+      .from("consents")
+      .insert({
+        parent_id: parentA.userId,
+        consent_version: "v1.0-pilot",
+      })
+      .select()
+      .single();
+    expect(consentErr).toBeNull();
+    expect(consentA).toBeDefined();
+
+    // Parent A CANNOT update or delete their own consent rows
+    const { data: selfUpdateConsent } = await parentA.client
+      .from("consents")
+      .update({ consent_version: "tampered" })
+      .eq("id", consentA!.id)
+      .select();
+    expect(selfUpdateConsent).toHaveLength(0);
+
+    const { data: selfDeleteConsent } = await parentA.client
+      .from("consents")
+      .delete()
+      .eq("id", consentA!.id)
+      .select();
+    expect(selfDeleteConsent).toHaveLength(0);
+
+    // Parent B cannot read, insert, update, or delete Parent A's consent
+    const { data: parentBConsents } = await parentB.client.from("consents").select("*");
+    expect(parentBConsents).toHaveLength(0);
+
+    const { error: crossConsentInsertErr } = await parentB.client.from("consents").insert({
+      parent_id: parentA.userId,
+      consent_version: "v1.0-pilot",
+    });
+    expect(crossConsentInsertErr).not.toBeNull();
+
+    const { data: crossConsentUpdate } = await parentB.client
+      .from("consents")
+      .update({ consent_version: "tampered" })
+      .eq("id", consentA!.id)
+      .select();
+    expect(crossConsentUpdate).toHaveLength(0);
+
+    const { data: crossConsentDelete } = await parentB.client
+      .from("consents")
+      .delete()
+      .eq("id", consentA!.id)
+      .select();
+    expect(crossConsentDelete).toHaveLength(0);
+
+    // Parent A's consent record remains unchanged
+    const { data: verifiedConsentA } = await parentA.client
+      .from("consents")
+      .select("consent_version")
+      .eq("id", consentA!.id)
+      .single();
+    expect(verifiedConsentA?.consent_version).toBe("v1.0-pilot");
+
+    // Parent A creates Child A
+    const { data: childA, error: childInsertErr } = await parentA.client
       .from("children")
       .insert({
-        parent_id: userA.user!.id,
+        parent_id: parentA.userId,
         first_name: "Chiamaka",
-        avatar: "avatar_1",
+        avatar: "avatar_lion",
+        grade_level: "grade_1",
+        daily_time_limit_minutes: 20,
+      })
+      .select()
+      .single();
+    expect(childInsertErr).toBeNull();
+    expect(childA!.first_name).toBe("Chiamaka");
+
+    // Parent A can read their own child
+    const { data: parentAChildren } = await parentA.client.from("children").select("*");
+    expect(parentAChildren).toHaveLength(1);
+    expect(parentAChildren![0].id).toBe(childA!.id);
+
+    // Parent B cannot read Parent A's child
+    const { data: parentBChildren } = await parentB.client.from("children").select("*");
+    expect(parentBChildren).toHaveLength(0);
+
+    const { data: parentBDirect } = await parentB.client
+      .from("children")
+      .select("*")
+      .eq("id", childA!.id);
+    expect(parentBDirect).toHaveLength(0);
+
+    // Parent B cannot insert a child under Parent A's parent_id
+    const { error: crossInsertErr } = await parentB.client.from("children").insert({
+      parent_id: parentA.userId,
+      first_name: "Intruder",
+      avatar: "avatar_fox",
+      grade_level: "grade_1",
+      daily_time_limit_minutes: 15,
+    });
+    expect(crossInsertErr).not.toBeNull();
+
+    // Parent B cannot update or delete Parent A's child
+    const { data: updateAttempt } = await parentB.client
+      .from("children")
+      .update({ first_name: "Tampered" })
+      .eq("id", childA!.id)
+      .select();
+    expect(updateAttempt).toHaveLength(0);
+
+    const { data: deleteAttempt } = await parentB.client
+      .from("children")
+      .delete()
+      .eq("id", childA!.id)
+      .select();
+    expect(deleteAttempt).toHaveLength(0);
+  });
+
+  it("stores school grade and per-subject working level separately and blocks cross-parent access to child_subject_levels", async () => {
+    const runId = `${Date.now()}_levels`;
+    const parentA = await createTestUserClient(
+      config,
+      serviceClient,
+      `parent_a_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+    const parentB = await createTestUserClient(
+      config,
+      serviceClient,
+      `parent_b_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+
+    // Child A is in Grade 3 at school, working at Grade 2 in Mathematics and Grade 3 in English
+    const { data: childA, error: childAErr } = await parentA.client
+      .from("children")
+      .insert({
+        parent_id: parentA.userId,
+        first_name: "Tunde",
+        avatar: "avatar_owl",
+        grade_level: "grade_3",
+        daily_time_limit_minutes: 25,
+      })
+      .select()
+      .single();
+    expect(childAErr).toBeNull();
+
+    const { data: childB, error: childBErr } = await parentB.client
+      .from("children")
+      .insert({
+        parent_id: parentB.userId,
+        first_name: "Amina",
+        avatar: "avatar_rabbit",
+        grade_level: "grade_2",
+        daily_time_limit_minutes: 20,
+      })
+      .select()
+      .single();
+    expect(childBErr).toBeNull();
+
+    // Parent A sets working levels per subject
+    const { data: insertedLevelsA, error: insertLevelsErr } = await parentA.client
+      .from("child_subject_levels")
+      .insert([
+        {
+          child_id: childA!.id,
+          subject_code: "mathematics",
+          working_level: "grade_2",
+          source: "parent",
+        },
+        {
+          child_id: childA!.id,
+          subject_code: "english",
+          working_level: "grade_3",
+          source: "assessment",
+        },
+      ])
+      .select();
+    expect(insertLevelsErr).toBeNull();
+    expect(insertedLevelsA).toHaveLength(2);
+
+    // Parent B sets a working level for Child B
+    const { data: insertedLevelB, error: insertLevelBErr } = await parentB.client
+      .from("child_subject_levels")
+      .insert({
+        child_id: childB!.id,
+        subject_code: "mathematics",
+        working_level: "grade_2",
+        source: "parent",
+      })
+      .select()
+      .single();
+    expect(insertLevelBErr).toBeNull();
+
+    // Parent A reads their own child's working levels (distinct from school grade_level = grade_3)
+    const { data: readA } = await parentA.client
+      .from("child_subject_levels")
+      .select("*")
+      .eq("child_id", childA!.id);
+    expect(readA).toHaveLength(2);
+    expect(readA?.find((r) => r.subject_code === "mathematics")?.working_level).toBe("grade_2");
+    expect(readA?.find((r) => r.subject_code === "english")?.source).toBe("assessment");
+
+    // Parent B CANNOT read Parent A's child_subject_levels
+    const { data: readBAll } = await parentB.client.from("child_subject_levels").select("*");
+    expect(readBAll).toHaveLength(1);
+    expect(readBAll![0].child_id).toBe(childB!.id);
+
+    const { data: readBTargetA } = await parentB.client
+      .from("child_subject_levels")
+      .select("*")
+      .eq("child_id", childA!.id);
+    expect(readBTargetA).toHaveLength(0);
+
+    // Parent B CANNOT insert child_subject_levels for Parent A's child
+    const { error: crossInsertErr } = await parentB.client
+      .from("child_subject_levels")
+      .insert({
+        child_id: childA!.id,
+        subject_code: "mathematics",
+        working_level: "grade_1",
+        source: "parent",
+      });
+    expect(crossInsertErr).not.toBeNull();
+
+    // Parent B CANNOT update Parent A's child_subject_levels
+    const mathRowA = insertedLevelsA!.find((r) => r.subject_code === "mathematics")!;
+    const { data: crossUpdateData } = await parentB.client
+      .from("child_subject_levels")
+      .update({ working_level: "grade_1", source: "assessment" })
+      .eq("id", mathRowA.id)
+      .select();
+    expect(crossUpdateData).toHaveLength(0);
+
+    // Parent B CANNOT reassign their own row's child_id to Parent A's child
+    const { error: reassignErr } = await parentB.client
+      .from("child_subject_levels")
+      .update({ child_id: childA!.id })
+      .eq("id", insertedLevelB!.id);
+    expect(reassignErr).not.toBeNull();
+
+    // Parent B CANNOT delete Parent A's child_subject_levels
+    const { data: crossDeleteData } = await parentB.client
+      .from("child_subject_levels")
+      .delete()
+      .eq("id", mathRowA.id)
+      .select();
+    expect(crossDeleteData).toHaveLength(0);
+
+    // Confirm Parent A's mathematics working level is still intact
+    const { data: verifyA } = await parentA.client
+      .from("child_subject_levels")
+      .select("*")
+      .eq("id", mathRowA.id)
+      .single();
+    expect(verifyA?.working_level).toBe("grade_2");
+    expect(verifyA?.source).toBe("parent");
+  });
+
+  it("blocks non-admins from writing curriculum tables and hides draft questions and unapproved lesson_resources", async () => {
+    const runId = `${Date.now()}_curriculum`;
+    const parentUser = await createTestUserClient(
+      config,
+      serviceClient,
+      `non_admin_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+    const adminUser = await createTestUserClient(
+      config,
+      serviceClient,
+      `admin_${runId}@test.local`,
+      "admin",
+      cleanupUserIds
+    );
+
+    // Admin creates a temporary lesson with a draft question and an unapproved lesson_resource
+    const { data: tempLesson, error: tempLessonErr } = await adminUser.client
+      .from("lessons")
+      .insert({
+        topic_id: "d0000000-0000-0000-0000-000000000001",
+        title: "Admin Temporary Lesson",
+        short_explanation: "Created by admin in RLS test",
+        is_sample: true,
+      })
+      .select()
+      .single();
+    expect(tempLessonErr).toBeNull();
+
+    try {
+      const { data: draftQuestion, error: draftQErr } = await adminUser.client
+        .from("questions")
+        .insert({
+          lesson_id: tempLesson!.id,
+          type: "true_false",
+          prompt: "Draft question should be hidden from non-admins",
+          options: ["True", "False"],
+          correct_answer: "True",
+          explanation: "Draft explanation",
+          status: "draft",
+        })
+        .select()
+        .single();
+      expect(draftQErr).toBeNull();
+
+      const { data: unapprovedResource, error: unapprovedResErr } = await adminUser.client
+        .from("lesson_resources")
+        .insert({
+          lesson_id: tempLesson!.id,
+          primary_youtube_id: "dQw4w9WgXcQ",
+          duration_seconds: 120,
+          status: "pending_review",
+        })
+        .select()
+        .single();
+      expect(unapprovedResErr).toBeNull();
+
+      // Admin CAN see draft question and unapproved lesson_resource
+      const { data: adminSeenQ } = await adminUser.client
+        .from("questions")
+        .select("id, status")
+        .eq("id", draftQuestion!.id);
+      expect(adminSeenQ).toHaveLength(1);
+
+      const { data: adminSeenRes } = await adminUser.client
+        .from("lesson_resources")
+        .select("id, status")
+        .eq("id", unapprovedResource!.id);
+      expect(adminSeenRes).toHaveLength(1);
+
+      // Non-admin / child CANNOT see draft questions or unapproved lesson_resources
+      const { data: parentSeenDraftQ } = await parentUser.client
+        .from("questions")
+        .select("id")
+        .eq("id", draftQuestion!.id);
+      expect(parentSeenDraftQ).toHaveLength(0);
+
+      const { data: parentSeenPendingRes } = await parentUser.client
+        .from("lesson_resources")
+        .select("id")
+        .eq("id", unapprovedResource!.id);
+      expect(parentSeenPendingRes).toHaveLength(0);
+
+      // Non-admin CAN read approved questions and objective_prerequisites
+      const { data: approvedQuestions, error: readQErr } = await parentUser.client
+        .from("questions")
+        .select("id, status");
+      expect(readQErr).toBeNull();
+      expect((approvedQuestions ?? []).length).toBeGreaterThanOrEqual(6);
+      expect(approvedQuestions?.every((q) => q.status === "approved")).toBe(true);
+
+      const { error: readPrereqErr } = await parentUser.client
+        .from("objective_prerequisites")
+        .select("*")
+        .limit(5);
+      expect(readPrereqErr).toBeNull();
+
+      // Non-admin CANNOT insert into any curriculum table
+      const { error: levelInsertErr } = await parentUser.client.from("levels").insert({
+        code: "grade_1",
+        name: "Fake Grade",
+        target_age_range: "5-6",
+      });
+      expect(levelInsertErr).not.toBeNull();
+
+      const { error: subjectInsertErr } = await parentUser.client.from("subjects").insert({
+        level_id: "11111111-1111-1111-1111-111111111111",
+        code: "english",
+        name: "Unauthorized Subject",
+      });
+      expect(subjectInsertErr).not.toBeNull();
+
+      const { error: strandInsertErr } = await parentUser.client.from("strands").insert({
+        subject_id: "10000000-0000-0000-0000-000000000001",
+        title: "Unauthorized Strand",
+      });
+      expect(strandInsertErr).not.toBeNull();
+
+      const { error: topicInsertErr } = await parentUser.client.from("topics").insert({
+        strand_id: "a0000000-0000-0000-0000-000000000001",
+        title: "Unauthorized Topic",
+      });
+      expect(topicInsertErr).not.toBeNull();
+
+      const { error: lessonInsertErr } = await parentUser.client.from("lessons").insert({
+        topic_id: "d0000000-0000-0000-0000-000000000001",
+        title: "Unauthorized Lesson",
+        short_explanation: "This should be blocked",
+      });
+      expect(lessonInsertErr).not.toBeNull();
+
+      const { error: objInsertErr } = await parentUser.client.from("objectives").insert({
+        lesson_id: "00000001-0000-0000-0000-000000000001",
+        description: "Unauthorized Objective",
+      });
+      expect(objInsertErr).not.toBeNull();
+
+      const { error: prereqInsertErr } = await parentUser.client
+        .from("objective_prerequisites")
+        .insert({
+          objective_id: "e0000003-0000-0000-0000-000000000001",
+          prerequisite_objective_id: "e0000001-0000-0000-0000-000000000001",
+        });
+      expect(prereqInsertErr).not.toBeNull();
+
+      const { error: resourceInsertErr } = await parentUser.client
+        .from("lesson_resources")
+        .insert({
+          lesson_id: "00000001-0000-0000-0000-000000000001",
+          primary_youtube_id: "dQw4w9WgXcQ",
+          duration_seconds: 120,
+          status: "approved",
+        });
+      expect(resourceInsertErr).not.toBeNull();
+
+      const { error: questionInsertErr } = await parentUser.client
+        .from("questions")
+        .insert({
+          lesson_id: "00000001-0000-0000-0000-000000000001",
+          type: "true_false",
+          prompt: "Unauthorized question",
+          options: ["True", "False"],
+          correct_answer: "True",
+          explanation: "Blocked",
+          status: "approved",
+        });
+      expect(questionInsertErr).not.toBeNull();
+
+      // Non-admin CANNOT update or delete existing curriculum rows
+      const { data: lessonUpdateData } = await parentUser.client
+        .from("lessons")
+        .update({ title: "Hacked Lesson" })
+        .eq("id", "00000001-0000-0000-0000-000000000001")
+        .select();
+      expect(lessonUpdateData).toHaveLength(0);
+
+      const { data: prereqDeleteData } = await parentUser.client
+        .from("objective_prerequisites")
+        .delete()
+        .eq("objective_id", "e0000002-0000-0000-0000-000000000001")
+        .select();
+      expect(prereqDeleteData).toHaveLength(0);
+    } finally {
+      await adminUser.client.from("lessons").delete().eq("id", tempLesson!.id);
+    }
+  });
+
+  it("enforces parent isolation on attempts and append-only learning_events", async () => {
+    const runId = `${Date.now()}_attempts_events`;
+    const parentA = await createTestUserClient(
+      config,
+      serviceClient,
+      `parent_a_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+    const parentB = await createTestUserClient(
+      config,
+      serviceClient,
+      `parent_b_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+
+    const { data: childA } = await parentA.client
+      .from("children")
+      .insert({
+        parent_id: parentA.userId,
+        first_name: "Kofi",
+        avatar: "avatar_fox",
         grade_level: "grade_1",
         daily_time_limit_minutes: 20,
       })
       .select()
       .single();
 
-    expect(insertErr).toBeNull();
-    expect(insertedChildA).toBeDefined();
-    expect(insertedChildA!.first_name).toBe("Chiamaka");
+    const sampleLessonId = "00000001-0000-0000-0000-000000000001";
+    const sampleQuestionId = "f0000001-0000-0000-0000-000000000001";
 
-    // 2. Parent A CAN read their own child
-    const { data: parentAChildren } = await clientA.from("children").select("*");
-    expect(parentAChildren).toHaveLength(1);
-    expect(parentAChildren![0].id).toBe(insertedChildA!.id);
+    // Parent A can insert and read attempts & learning_events for their own child
+    const { data: eventRow, error: evErr } = await parentA.client
+      .from("learning_events")
+      .insert({
+        child_id: childA!.id,
+        lesson_id: sampleLessonId,
+        event_type: "step_transition",
+        payload: { fromStep: "not_started", toStep: "watching" },
+      })
+      .select()
+      .single();
+    expect(evErr).toBeNull();
 
-    // 3. Parent B CANNOT read Parent A's child (RLS isolates children per parent)
-    const { data: parentBChildren } = await clientB.from("children").select("*");
-    expect(parentBChildren).toHaveLength(0);
+    const { data: attemptRow, error: attErr } = await parentA.client
+      .from("attempts")
+      .insert({
+        child_id: childA!.id,
+        lesson_id: sampleLessonId,
+        question_id: sampleQuestionId,
+        given_answer: "3",
+        is_correct: true,
+      })
+      .select()
+      .single();
+    expect(attErr).toBeNull();
+    expect(attemptRow?.is_correct).toBe(true);
 
-    const { data: parentBDirectQuery } = await clientB
-      .from("children")
-      .select("*")
-      .eq("id", insertedChildA!.id);
-    expect(parentBDirectQuery).toHaveLength(0);
-
-    // 4. Parent B CANNOT update Parent A's child
-    const { data: updateAttempt } = await clientB
-      .from("children")
-      .update({ first_name: "Tampered" })
-      .eq("id", insertedChildA!.id)
+    // learning_events and attempts are immutable: Parent A cannot update or delete them
+    const { data: updateEvData } = await parentA.client
+      .from("learning_events")
+      .update({ event_type: "tampered" })
+      .eq("id", eventRow!.id)
       .select();
-    expect(updateAttempt).toHaveLength(0);
+    expect(updateEvData).toHaveLength(0);
 
-    // 5. Parent B CANNOT delete Parent A's child
-    const { data: deleteAttempt } = await clientB
-      .from("children")
+    const { data: deleteEvData } = await parentA.client
+      .from("learning_events")
       .delete()
-      .eq("id", insertedChildA!.id)
+      .eq("id", eventRow!.id)
       .select();
-    expect(deleteAttempt).toHaveLength(0);
+    expect(deleteEvData).toHaveLength(0);
 
-    // Cleanup test users
-    await serviceClient.auth.admin.deleteUser(userA.user!.id);
-    await serviceClient.auth.admin.deleteUser(userB.user!.id);
+    const { data: updateAttData } = await parentA.client
+      .from("attempts")
+      .update({ is_correct: false })
+      .eq("id", attemptRow!.id)
+      .select();
+    expect(updateAttData).toHaveLength(0);
+
+    // Parent B cannot read or insert Parent A's learning_events or attempts
+    const { data: parentBEvents } = await parentB.client
+      .from("learning_events")
+      .select("*")
+      .eq("child_id", childA!.id);
+    expect(parentBEvents).toHaveLength(0);
+
+    const { data: parentBAttempts } = await parentB.client
+      .from("attempts")
+      .select("*")
+      .eq("child_id", childA!.id);
+    expect(parentBAttempts).toHaveLength(0);
+
+    const { error: crossEventErr } = await parentB.client.from("learning_events").insert({
+      child_id: childA!.id,
+      lesson_id: sampleLessonId,
+      event_type: "step_transition",
+      payload: { fromStep: "watching", toStep: "explained" },
+    });
+    expect(crossEventErr).not.toBeNull();
+
+    const { error: crossAttemptErr } = await parentB.client.from("attempts").insert({
+      child_id: childA!.id,
+      lesson_id: sampleLessonId,
+      question_id: sampleQuestionId,
+      given_answer: "3",
+      is_correct: true,
+    });
+    expect(crossAttemptErr).not.toBeNull();
   });
 
-  it("verifies curriculum tables are read-only for parents and non-admins", async () => {
-    if (!isLocalSupabaseRunning) {
-      return;
-    }
+  it("prevents non-admins from escalating their role to admin in parents", async () => {
+    const runId = `${Date.now()}_escalation`;
+    const parentUser = await createTestUserClient(
+      config,
+      serviceClient,
+      `escalator_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
 
-    const testRunId = Date.now();
-    const parentEmail = `curriculum_tester_${testRunId}@test.local`;
+    // Parent cannot update their own role to admin
+    const { error: escalateErr } = await parentUser.client
+      .from("parents")
+      .update({ role: "admin" })
+      .eq("id", parentUser.userId);
+    expect(escalateErr).not.toBeNull();
+
+    // Confirm role is still 'parent'
+    const { data: selfRow } = await parentUser.client
+      .from("parents")
+      .select("role")
+      .eq("id", parentUser.userId)
+      .single();
+    expect(selfRow?.role).toBe("parent");
+
+    // Brand new authenticated user without a parents row cannot self-insert as admin
     const password = "TestPassword123!";
-
-    const { data: user } = await serviceClient.auth.admin.createUser({
-      email: parentEmail,
+    const freshEmail = `fresh_${runId}@test.local`;
+    const { data: freshAuth } = await serviceClient.auth.admin.createUser({
+      email: freshEmail,
       password,
       email_confirm: true,
     });
+    cleanupUserIds.push(freshAuth.user!.id);
 
-    await serviceClient.from("parents").insert({
-      id: user!.user!.id,
-      email: parentEmail,
-      role: "parent",
-    });
-
-    const parentClient = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    const freshClient = createClient<Database>(config.url, config.anonKey, {
       auth: { persistSession: false },
     });
-    await parentClient.auth.signInWithPassword({
-      email: parentEmail,
-      password,
+    await freshClient.auth.signInWithPassword({ email: freshEmail, password });
+
+    const { error: selfAdminInsertErr } = await freshClient.from("parents").insert({
+      id: freshAuth.user!.id,
+      email: freshEmail,
+      role: "admin",
     });
+    expect(selfAdminInsertErr).not.toBeNull();
+  });
 
-    // 1. Reading curriculum (levels, lessons) is allowed
-    const { data: levels, error: readLevelsErr } = await parentClient
-      .from("levels")
-      .select("*");
-    expect(readLevelsErr).toBeNull();
-    expect(levels).toBeDefined();
+  it("enforces child profile data minimisation constraints at the DB level", async () => {
+    const runId = `${Date.now()}_constraints`;
+    const parentUser = await createTestUserClient(
+      config,
+      serviceClient,
+      `constraints_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
 
-    // 2. Modifying curriculum is forbidden for parents by RLS
-    const { error: insertLessonErr } = await parentClient
-      .from("lessons")
-      .insert({
-        topic_id: "00000000-0000-0000-0000-000000000000",
-        title: "Unauthorized Lesson",
-        short_explanation: "This should be blocked",
-      });
-    expect(insertLessonErr).not.toBeNull();
+    const { error: longNameErr } = await parentUser.client.from("children").insert({
+      parent_id: parentUser.userId,
+      first_name: "A".repeat(31),
+      avatar: "avatar_1",
+      grade_level: "grade_1",
+      daily_time_limit_minutes: 20,
+    });
+    expect(longNameErr).not.toBeNull();
 
-    // Cleanup
-    await serviceClient.auth.admin.deleteUser(user!.user!.id);
+    const { error: badGradeErr } = await parentUser.client.from("children").insert({
+      parent_id: parentUser.userId,
+      first_name: "Bola",
+      avatar: "avatar_1",
+      grade_level: "grade_9",
+      daily_time_limit_minutes: 20,
+    });
+    expect(badGradeErr).not.toBeNull();
+
+    const { error: badLimitErr } = await parentUser.client.from("children").insert({
+      parent_id: parentUser.userId,
+      first_name: "Bola",
+      avatar: "avatar_1",
+      grade_level: "grade_1",
+      daily_time_limit_minutes: 200,
+    });
+    expect(badLimitErr).not.toBeNull();
   });
 });

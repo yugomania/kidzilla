@@ -10,6 +10,8 @@ export type GradeLevel = "grade_1" | "grade_2" | "grade_3";
 export type SubjectCode = "english" | "mathematics";
 export type ResourceStatus = "approved" | "pending_review" | "rejected" | "stale";
 export type ParentRole = "parent" | "admin";
+export type WorkingLevelSource = "parent" | "assessment";
+export type QuestionStatus = "draft" | "approved" | "rejected";
 
 export interface ParentRow {
   id: string;
@@ -24,7 +26,6 @@ export interface ConsentRow {
   parent_id: string;
   consent_version: string;
   agreed_at: string;
-  ip_address: string | null;
   created_at: string;
 }
 
@@ -73,6 +74,23 @@ export interface ObjectiveRow {
   description: string;
   order_index: number;
   created_at: string;
+}
+
+export interface ObjectivePrerequisiteRow {
+  id: string;
+  objective_id: string;
+  prerequisite_objective_id: string;
+  created_at: string;
+}
+
+export interface ChildSubjectLevelRow {
+  id: string;
+  child_id: string;
+  subject_code: SubjectCode;
+  working_level: GradeLevel;
+  source: WorkingLevelSource;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface LessonResourceRow {
