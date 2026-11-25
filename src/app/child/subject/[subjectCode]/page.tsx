@@ -1,286 +1,311 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Play, Sparkles, BookOpen, Calculator, Award } from "lucide-react";
-import type { ChildProfile } from "@/modules/identity";
+import { useParams, useRouter } from "next/navigation";
+import {
+  Button,
+  Card,
+  ProgressTrail,
+  SpeakerButton,
+  type TrailNode,
+} from "@/components/design";
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  MathWorkshopIcon,
+  PlayIcon,
+  StoryTreehouseIcon,
+} from "@/components/icons";
+import {
+  fetchLessonsForChildSubject,
+  type GradeLevel,
+  type SubjectCode,
+  type TopicGroup,
+} from "@/modules/curriculum";
+import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
+import { createClient } from "@/lib/supabase/client";
 
-interface LessonItem {
-  id: string;
-  title: string;
-  shortExplanation: string;
-  orderIndex: number;
-  durationMinutes: number;
+const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
+
+function getCookieValue(name: string): string | null {
+  const prefix = `${name}=`;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
 }
 
-interface TopicGroup {
-  id: string;
-  title: string;
-  description: string;
-  lessons: LessonItem[];
+function formatGradeLabel(grade: GradeLevel): string {
+  return grade.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
-
-// Fallback curated curriculum mapping matching seed data for instant evaluation
-const CURRICULUM_DATA: Record<string, Record<string, TopicGroup[]>> = {
-  mathematics: {
-    grade_1: [
-      {
-        id: "t1",
-        title: "Numbers 1 to 10",
-        description: "Count objects and recognize numbers from 1 to 10.",
-        lessons: [
-          {
-            id: "00000001-0000-0000-0000-000000000001",
-            title: "Counting Objects from 1 to 10 (Sample)",
-            shortExplanation:
-              "We count things one by one: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10! The last number tells us how many.",
-            orderIndex: 1,
-            durationMinutes: 4,
-          },
-        ],
-      },
-      {
-        id: "t2",
-        title: "Combining Sets",
-        description: "Introduction to adding small numbers together.",
-        lessons: [
-          {
-            id: "00000001-0000-0000-0000-000000000002",
-            title: "Adding Small Sets of Objects (Sample)",
-            shortExplanation: "When we put two groups together, we add them up!",
-            orderIndex: 1,
-            durationMinutes: 5,
-          },
-        ],
-      },
-    ],
-    grade_2: [
-      {
-        id: "t5",
-        title: "Tens and Units",
-        description: "Understanding 2-digit numbers as groups of tens and ones.",
-        lessons: [
-          {
-            id: "00000001-0000-0000-0000-000000000005",
-            title: "Place Value: Tens and Ones (Sample)",
-            shortExplanation: "In 24, 2 is tens (20) and 4 is ones (4).",
-            orderIndex: 1,
-            durationMinutes: 5,
-          },
-        ],
-      },
-    ],
-    grade_3: [
-      {
-        id: "t9",
-        title: "Understanding Multiplication",
-        description: "Multiplication as repeated addition.",
-        lessons: [
-          {
-            id: "00000001-0000-0000-0000-000000000009",
-            title: "Multiplication as Equal Groups (Sample)",
-            shortExplanation: "Multiplication is quick adding of equal groups: 3 × 4 = 12.",
-            orderIndex: 1,
-            durationMinutes: 6,
-          },
-        ],
-      },
-    ],
-  },
-  english: {
-    grade_1: [
-      {
-        id: "t3",
-        title: "Short Vowel Sounds",
-        description: "Exploring the short vowel A sound in words.",
-        lessons: [
-          {
-            id: "00000001-0000-0000-0000-000000000003",
-            title: "The Short A Sound in CVC Words (Sample)",
-            shortExplanation: "The letter A makes the /æ/ sound like in cat, mat, and apple.",
-            orderIndex: 1,
-            durationMinutes: 4,
-          },
-        ],
-      },
-      {
-        id: "t4",
-        title: "High-Frequency Words",
-        description: "Learn to recognize sight words instantly.",
-        lessons: [
-          {
-            id: "00000001-0000-0000-0000-000000000004",
-            title: "Sight Words: The, Is, And (Sample)",
-            shortExplanation: "Sight words are special words we learn to read right away with our eyes.",
-            orderIndex: 1,
-            durationMinutes: 4,
-          },
-        ],
-      },
-    ],
-    grade_2: [
-      {
-        id: "t7",
-        title: "Consonant Digraphs",
-        description: "Mastering the sounds of sh and ch.",
-        lessons: [
-          {
-            id: "00000001-0000-0000-0000-000000000007",
-            title: "Consonant Digraphs: SH and CH (Sample)",
-            shortExplanation: "S and H say /sh/ as in ship. C and H say /ch/ as in chop.",
-            orderIndex: 1,
-            durationMinutes: 4,
-          },
-        ],
-      },
-    ],
-    grade_3: [
-      {
-        id: "t10",
-        title: "Sentence Mechanics",
-        description: "Capital letters and full stops.",
-        lessons: [
-          {
-            id: "00000001-0000-0000-0000-000000000010",
-            title: "Capital Letters and Full Stops (Sample)",
-            shortExplanation: "Every good sentence begins with a capital letter and ends with a full stop.",
-            orderIndex: 1,
-            durationMinutes: 5,
-          },
-        ],
-      },
-    ],
-  },
-};
 
 export default function SubjectLessonsPage() {
   const params = useParams();
   const router = useRouter();
-  const subjectCode = (params.subjectCode as string) || "mathematics";
+  const rawSubject = (params.subjectCode as string) || "mathematics";
+  const subjectCode: SubjectCode = rawSubject === "english" ? "english" : "mathematics";
+  const isMath = subjectCode === "mathematics";
 
   const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
+  const [workingLevel, setWorkingLevel] = useState<GradeLevel>("grade_1");
+  const [topicGroups, setTopicGroups] = useState<TopicGroup[]>([]);
+  const [completedLessonIds, setCompletedLessonIds] = useState<Set<string>>(new Set());
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const stored = localStorage.getItem("kidhubby_active_child");
-    if (stored) {
-      setActiveChild(JSON.parse(stored));
-    } else {
-      router.push("/family");
+    async function loadSubjectPage() {
+      setIsLoading(true);
+      const supabase = createClient();
+
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        router.replace("/auth/login");
+        return;
+      }
+
+      const selectedId =
+        getCookieValue(ACTIVE_CHILD_COOKIE) || localStorage.getItem(ACTIVE_CHILD_COOKIE);
+
+      if (!selectedId) {
+        router.replace("/family");
+        return;
+      }
+
+      const { data: childRow } = await supabase
+        .from("children")
+        .select("*")
+        .eq("id", selectedId)
+        .eq("parent_id", user.id)
+        .maybeSingle();
+
+      if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
+        router.replace("/family");
+        return;
+      }
+
+      const schoolGrade = childRow.grade_level as GradeLevel;
+      const [{ workingLevel: resolvedLevel, topics }, { data: events }] = await Promise.all([
+        fetchLessonsForChildSubject({
+          supabase,
+          childId: childRow.id as string,
+          subjectCode,
+          schoolGrade,
+        }),
+        supabase
+          .from("learning_events")
+          .select("lesson_id, event_type, payload")
+          .eq("child_id", childRow.id)
+          .in("event_type", ["lesson_completed", "step_transition"]),
+      ]);
+
+      const doneIds = new Set<string>();
+      for (const ev of events ?? []) {
+        const payload = (ev.payload ?? {}) as Record<string, unknown>;
+        if (ev.event_type === "lesson_completed" || payload.toStep === "completed") {
+          doneIds.add(ev.lesson_id as string);
+        }
+      }
+
+      setWorkingLevel(resolvedLevel);
+      setTopicGroups(topics);
+      setCompletedLessonIds(doneIds);
+      setActiveChild({
+        id: childRow.id as string,
+        parentId: childRow.parent_id as string,
+        firstName: childRow.first_name as string,
+        avatar: childRow.avatar as string,
+        gradeLevel: schoolGrade,
+        englishLevel: resolvedLevel,
+        mathLevel: resolvedLevel,
+        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes as number,
+        createdAt: childRow.created_at as string,
+        updatedAt: childRow.updated_at as string,
+      });
+      setIsLoading(false);
     }
-  }, [router]);
+
+    loadSubjectPage();
+  }, [router, subjectCode]);
+
+  if (!activeChild && isLoading) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-6 bg-cream font-heading text-h2 text-ink">
+        Loading lessons...
+      </div>
+    );
+  }
 
   if (!activeChild) return null;
 
-  const childGrade = activeChild.gradeLevel || "grade_1";
-  const subjectGroups =
-    CURRICULUM_DATA[subjectCode]?.[childGrade] ||
-    CURRICULUM_DATA[subjectCode]?.grade_1 ||
-    [];
-
-  const isMath = subjectCode === "mathematics";
+  const density = activeChild.gradeLevel === "grade_1" ? "early" : "standard";
+  const allLessons = topicGroups.flatMap((g) => g.lessons);
+  const trailNodes: TrailNode[] = allLessons.map((lesson) => ({
+    id: lesson.id,
+    label: lesson.title.replace(" (Sample)", ""),
+    state: completedLessonIds.has(lesson.id) ? "done" : "current",
+  }));
 
   return (
-    <div className="flex flex-col flex-1 p-5 max-w-md mx-auto w-full justify-between min-h-screen text-center">
-      <div>
-        {/* Navigation Bar */}
-        <header className="flex items-center justify-between py-3">
-          <Link
-            href="/child/home"
-            className="p-2.5 bg-white border-2 border-slate-200 hover:bg-slate-50 text-slate-700 rounded-2xl flex items-center gap-1.5 text-xs font-black transition-all shadow-xs"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Quests</span>
+    <div
+      data-density={density}
+      className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-cream"
+    >
+      <div className="space-y-6">
+        {/* Top Bar */}
+        <header className="flex items-center justify-between gap-3">
+          <Link href="/child/home">
+            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
+              Subjects
+            </Button>
           </Link>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-black uppercase tracking-wider px-2.5 py-1 bg-amber-100 text-amber-800 rounded-xl">
-              {childGrade.replace("_", " ")}
-            </span>
-          </div>
+          <span className="px-3.5 py-1.5 bg-sun-tint border-2 border-ink rounded-full font-heading text-caption text-ink">
+            Working Level: {formatGradeLabel(workingLevel)}
+          </span>
         </header>
 
-        {/* Subject Header Banner */}
-        <div
-          className={`p-6 rounded-3xl my-3 text-white text-left shadow-xl ${
-            isMath
-              ? "bg-gradient-to-r from-blue-600 to-indigo-600 shadow-blue-200"
-              : "bg-gradient-to-r from-emerald-600 to-teal-600 shadow-emerald-200"
-          }`}
+        {/* Subject Banner */}
+        <Card
+          variant={isMath ? "coral-tint" : "teal-tint"}
+          className="flex items-center justify-between gap-4"
         >
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-white/20 rounded-2xl backdrop-blur-xs">
+          <div className="flex items-center gap-4">
+            <div
+              className={`w-14 h-14 rounded-md border-3 border-ink flex items-center justify-center shrink-0 ${
+                isMath ? "bg-coral" : "bg-teal"
+              }`}
+            >
               {isMath ? (
-                <Calculator className="w-8 h-8 text-white" />
+                <MathWorkshopIcon size={30} className="text-ink" />
               ) : (
-                <BookOpen className="w-8 h-8 text-white" />
+                <StoryTreehouseIcon size={30} className="text-ink" />
               )}
             </div>
             <div>
-              <h1 className="text-2xl font-black capitalize">
-                {subjectCode === "mathematics" ? "Mathematics" : "English"}
+              <span className="font-body text-caption text-ink-soft block">
+                {isMath ? "Number Workshop" : "Story Treehouse"}
+              </span>
+              <h1 className="font-heading text-h1 text-ink leading-tight">
+                {isMath ? "Mathematics" : "English"}
               </h1>
-              <p className="text-xs text-white/80 font-medium mt-0.5">
-                Pick a lesson below to start your adventure!
-              </p>
             </div>
           </div>
-        </div>
 
-        {/* Topics & Lessons List */}
-        <section className="my-6 space-y-6 text-left">
-          {subjectGroups.map((group) => (
-            <div key={group.id} className="space-y-3">
-              <div className="px-1">
-                <h2 className="text-sm font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-500" />
-                  {group.title}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">{group.description}</p>
-              </div>
+          <SpeakerButton
+            label="Read subject instructions aloud"
+            textToRead={`Welcome to ${isMath ? "Mathematics" : "English"}, ${formatGradeLabel(workingLevel)}! Tap a lesson below to begin.`}
+          />
+        </Card>
 
-              <div className="space-y-3">
-                {group.lessons.map((lesson) => (
-                  <div
-                    key={lesson.id}
-                    className="p-4 bg-white border-2 border-slate-200 hover:border-blue-300 rounded-3xl shadow-sm transition-all flex flex-col justify-between gap-3"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-black uppercase tracking-wider px-2 py-0.5 bg-blue-50 text-blue-700 rounded-md">
-                          Lesson {lesson.orderIndex}
-                        </span>
-                        <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1">
-                          <Award className="w-3.5 h-3.5 text-amber-500" />
-                          Complete Loop
-                        </span>
-                      </div>
-                      <h3 className="text-base font-black text-slate-800 mt-2">
-                        {lesson.title}
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-1 line-clamp-2">
-                        {lesson.shortExplanation}
+        {topicGroups.length === 0 ? (
+          <Card variant="sun-tint" className="space-y-2">
+            <h2 className="font-heading text-h2 text-ink">No lessons ready yet</h2>
+            <p className="font-body text-body text-ink">
+              Lessons for {formatGradeLabel(workingLevel)} will appear here once published.
+            </p>
+          </Card>
+        ) : (
+          <>
+            {/* Winding Learning Trail */}
+            <Card variant="cream" className="space-y-2">
+              <h2 className="font-heading text-h2 text-ink">Your Learning Trail</h2>
+              <ProgressTrail
+                nodes={trailNodes}
+                onNodeClick={(node) => router.push(`/child/lesson/${node.id}`)}
+              />
+            </Card>
+
+            {/* Topics and Lessons List */}
+            <section aria-label="Topics and lessons" className="space-y-6">
+              {topicGroups.map((group) => (
+                <div key={group.id} className="space-y-3">
+                  <div className="space-y-1">
+                    {group.strandTitle && (
+                      <span className="font-body text-caption text-ink-soft block">
+                        {group.strandTitle}
+                      </span>
+                    )}
+                    <h2 className="font-heading text-h2 text-ink">{group.title}</h2>
+                    {group.description && (
+                      <p className="font-body text-body text-ink-soft max-w-[60ch]">
+                        {group.description}
                       </p>
-                    </div>
-
-                    <Link
-                      href={`/child/lesson/${lesson.id}`}
-                      className="w-full min-h-[46px] py-2.5 px-4 bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-black text-sm rounded-2xl shadow-md shadow-blue-200 flex items-center justify-center gap-2 transition-all cursor-pointer"
-                    >
-                      <Play className="w-4 h-4 fill-white" />
-                      Start Lesson
-                    </Link>
+                    )}
                   </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </section>
+
+                  <div className="space-y-4">
+                    {group.lessons.map((lesson) => {
+                      const isDone = completedLessonIds.has(lesson.id);
+                      return (
+                        <Card
+                          key={lesson.id}
+                          variant={isMath ? "coral-tint" : "teal-tint"}
+                          className="flex flex-col gap-4"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="px-2.5 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption text-ink">
+                                  Lesson {lesson.orderIndex}
+                                </span>
+                                <span className="px-2.5 py-1 bg-sun-tint border-2 border-ink rounded-full font-heading text-caption text-ink">
+                                  {lesson.durationMinutes} min
+                                </span>
+                                {isDone && (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-leaf border-2 border-ink rounded-full font-heading text-caption text-ink">
+                                    <CheckIcon size={14} />
+                                    Completed
+                                  </span>
+                                )}
+                              </div>
+                              <h3 className="font-heading text-h2 text-ink pt-1">
+                                {lesson.title}
+                              </h3>
+                            </div>
+
+                            <SpeakerButton
+                              label={`Read ${lesson.title} summary aloud`}
+                              textToRead={`${lesson.title}. ${lesson.shortExplanation}`}
+                            />
+                          </div>
+
+                          <p className="font-body text-body text-ink max-w-[60ch]">
+                            {lesson.shortExplanation}
+                          </p>
+
+                          <Link href={`/child/lesson/${lesson.id}`} className="block">
+                            <Button
+                              type="button"
+                              variant={isMath ? "subject-math" : "subject-english"}
+                              size="main"
+                              icon={<PlayIcon size={20} />}
+                              className="w-full"
+                            >
+                              {isDone ? "Play Lesson Again" : "Start Lesson"}
+                            </Button>
+                          </Link>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </section>
+          </>
+        )}
       </div>
 
-      <footer className="pb-3 text-center">
-        <p className="text-[11px] text-slate-400">
-          Universal Learning Framework • Hand-Vetted Lessons
+      <footer className="pt-6 pb-2 text-center">
+        <p className="font-body text-caption text-ink-soft">
+          KidHubby Guided Learning • Hand-Curated Lessons
         </p>
       </footer>
     </div>

@@ -7,16 +7,14 @@ import {
   Button,
   Card,
   SpeakerButton,
+  StarCounter,
+  SubjectTile,
 } from "@/components/design";
-import { IllustrationPlaceholder, LockIcon } from "@/components/icons";
+import { LockIcon } from "@/components/icons";
 import ParentGateModal from "@/components/ParentGateModal";
 import { createClient } from "@/lib/supabase/client";
-import {
-  canAccessChildProfile,
-  defaultWorkingLevels,
-  type ChildProfile,
-} from "@/modules/identity";
-import type { GradeLevel } from "@/types/database.types";
+import { fetchLessonsForChildSubject, type GradeLevel } from "@/modules/curriculum";
+import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
 
 const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
 
@@ -44,10 +42,17 @@ function formatGradeLabel(grade: GradeLevel): string {
 export default function ChildHomePage() {
   const router = useRouter();
   const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
+  const [mathWorkingLevel, setMathWorkingLevel] = useState<GradeLevel>("grade_1");
+  const [englishWorkingLevel, setEnglishWorkingLevel] = useState<GradeLevel>("grade_1");
+  const [mathTotalCount, setMathTotalCount] = useState(1);
+  const [englishTotalCount, setEnglishTotalCount] = useState(1);
+  const [mathDoneCount, setMathDoneCount] = useState(0);
+  const [englishDoneCount, setEnglishDoneCount] = useState(0);
+  const [starsCount, setStarsCount] = useState(0);
   const [isGateOpen, setIsGateOpen] = useState(false);
 
   useEffect(() => {
-    async function loadVerifiedChild() {
+    async function loadChildHome() {
       const supabase = createClient();
       const {
         data: { user },
@@ -66,7 +71,6 @@ export default function ChildHomePage() {
         return;
       }
 
-      // RLS + explicit parent_id check ensure child belongs to the logged-in parent
       const { data: childRow } = await supabase
         .from("children")
         .select("*")
@@ -81,22 +85,55 @@ export default function ChildHomePage() {
       }
 
       const schoolGrade = childRow.grade_level as GradeLevel;
-      const defaults = defaultWorkingLevels(schoolGrade);
 
-      const { data: subjectLevels } = await supabase
-        .from("child_subject_levels")
-        .select("subject_code, working_level")
-        .eq("child_id", childRow.id);
+      const [mathResult, englishResult, eventsRes] = await Promise.all([
+        fetchLessonsForChildSubject({
+          supabase,
+          childId: childRow.id as string,
+          subjectCode: "mathematics",
+          schoolGrade,
+        }),
+        fetchLessonsForChildSubject({
+          supabase,
+          childId: childRow.id as string,
+          subjectCode: "english",
+          schoolGrade,
+        }),
+        supabase
+          .from("learning_events")
+          .select("lesson_id, event_type, payload")
+          .eq("child_id", childRow.id)
+          .in("event_type", ["lesson_completed", "step_transition"]),
+      ]);
 
-      let englishLevel = defaults.english;
-      let mathLevel = defaults.mathematics;
-      for (const row of subjectLevels ?? []) {
-        if (row.subject_code === "english") {
-          englishLevel = row.working_level as GradeLevel;
-        } else if (row.subject_code === "mathematics") {
-          mathLevel = row.working_level as GradeLevel;
+      setMathWorkingLevel(mathResult.workingLevel);
+      setEnglishWorkingLevel(englishResult.workingLevel);
+
+      const mathLessonIds = new Set(mathResult.topics.flatMap((t) => t.lessons.map((l) => l.id)));
+      const englishLessonIds = new Set(
+        englishResult.topics.flatMap((t) => t.lessons.map((l) => l.id))
+      );
+
+      setMathTotalCount(Math.max(1, mathLessonIds.size));
+      setEnglishTotalCount(Math.max(1, englishLessonIds.size));
+
+      const completedLessonIds = new Set<string>();
+      for (const ev of eventsRes.data ?? []) {
+        const payload = (ev.payload ?? {}) as Record<string, unknown>;
+        if (ev.event_type === "lesson_completed" || payload.toStep === "completed") {
+          completedLessonIds.add(ev.lesson_id as string);
         }
       }
+
+      let mathDone = 0;
+      let englishDone = 0;
+      for (const id of completedLessonIds) {
+        if (mathLessonIds.has(id)) mathDone += 1;
+        if (englishLessonIds.has(id)) englishDone += 1;
+      }
+      setMathDoneCount(mathDone);
+      setEnglishDoneCount(englishDone);
+      setStarsCount(completedLessonIds.size * 50);
 
       setActiveChild({
         id: childRow.id as string,
@@ -104,21 +141,21 @@ export default function ChildHomePage() {
         firstName: childRow.first_name as string,
         avatar: childRow.avatar as string,
         gradeLevel: schoolGrade,
-        englishLevel,
-        mathLevel,
+        englishLevel: englishResult.workingLevel,
+        mathLevel: mathResult.workingLevel,
         dailyTimeLimitMinutes: childRow.daily_time_limit_minutes as number,
         createdAt: childRow.created_at as string,
         updatedAt: childRow.updated_at as string,
       });
     }
 
-    loadVerifiedChild();
+    loadChildHome();
   }, [router]);
 
   if (!activeChild) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 bg-cream font-heading text-h2 text-ink">
-        Opening your space...
+        Opening your treehouse...
       </div>
     );
   }
@@ -139,7 +176,7 @@ export default function ChildHomePage() {
       className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-treehouse-pattern"
     >
       <div className="space-y-6">
-        {/* Child Header & Parent Gate Exit */}
+        {/* Top Child Bar */}
         <header className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex items-center gap-3">
             <div className="w-16 h-16 bg-sun-tint rounded-md border-3 border-ink shadow-sm flex items-center justify-center shrink-0">
@@ -153,60 +190,56 @@ export default function ChildHomePage() {
             </div>
           </div>
 
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setIsGateOpen(true)}
-            icon={<LockIcon size={20} />}
-          >
-            Parents
-          </Button>
+          <div className="flex items-center gap-3">
+            <StarCounter count={starsCount} />
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setIsGateOpen(true)}
+              icon={<LockIcon size={20} />}
+            >
+              Parents
+            </Button>
+          </div>
         </header>
 
-        {/* Placeholder Child Home Card */}
-        <Card variant="sun-tint" className="space-y-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-2">
-              <span className="inline-block px-3 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption text-ink">
-                {formatGradeLabel(activeChild.gradeLevel)} • {activeChild.dailyTimeLimitMinutes} min
-                daily limit
-              </span>
-              <h2 className="font-heading text-h2 text-ink">Lessons are coming soon!</h2>
-            </div>
-
-            <SpeakerButton
-              label="Read greeting aloud"
-              textToRead={`Hi ${activeChild.firstName}! Welcome to KidHubby. Your English and Maths lessons are coming soon!`}
-            />
+        {/* Instructions Banner */}
+        <Card variant="sun-tint" className="flex items-center justify-between gap-4">
+          <div className="space-y-1">
+            <span className="inline-block px-3 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption text-ink">
+              Pick a room to learn
+            </span>
+            <h2 className="font-heading text-h2 text-ink">
+              Choose Mathematics or English below
+            </h2>
           </div>
 
-          <IllustrationPlaceholder label="Treehouse Learning Space" />
-
-          <p className="font-body text-lesson text-ink max-w-[60ch]">
-            Your profile is all set up, {activeChild.firstName}. Guided lessons will appear right
-            here soon.
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="p-4 bg-coral-tint border-3 border-ink rounded-md">
-              <span className="block font-heading text-caption uppercase text-ink-soft">
-                Mathematics Level
-              </span>
-              <span className="font-heading text-h2 text-ink">
-                {formatGradeLabel(activeChild.mathLevel)}
-              </span>
-            </div>
-
-            <div className="p-4 bg-teal-tint border-3 border-ink rounded-md">
-              <span className="block font-heading text-caption uppercase text-ink-soft">
-                English Level
-              </span>
-              <span className="font-heading text-h2 text-ink">
-                {formatGradeLabel(activeChild.englishLevel)}
-              </span>
-            </div>
-          </div>
+          <SpeakerButton
+            label="Read subject selection instructions aloud"
+            textToRead={`Hi ${activeChild.firstName}! Tap Mathematics or English to pick a lesson.`}
+          />
         </Card>
+
+        {/* Large Visual SubjectTiles (driven by working level per subject) */}
+        <section aria-label="Subjects" className="space-y-4">
+          <SubjectTile
+            subject="maths"
+            title="Mathematics"
+            roomName={`Number Workshop • ${formatGradeLabel(mathWorkingLevel)}`}
+            completedNodesCount={mathDoneCount}
+            totalNodesCount={mathTotalCount}
+            onClick={() => router.push("/child/subject/mathematics")}
+          />
+
+          <SubjectTile
+            subject="english"
+            title="English"
+            roomName={`Story Treehouse • ${formatGradeLabel(englishWorkingLevel)}`}
+            completedNodesCount={englishDoneCount}
+            totalNodesCount={englishTotalCount}
+            onClick={() => router.push("/child/subject/english")}
+          />
+        </section>
       </div>
 
       <ParentGateModal

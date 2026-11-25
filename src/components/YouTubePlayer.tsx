@@ -1,13 +1,80 @@
 "use client";
 
-import React, { useState } from "react";
-import { AlertCircle, RefreshCw, CheckCircle2 } from "lucide-react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { Button, Card, SpeakerButton } from "@/components/design";
+import { CheckIcon, IllustrationPlaceholder, RefreshIcon } from "@/components/icons";
 
-interface YouTubePlayerProps {
-  primaryVideoId: string;
+interface YTPlayerInstance {
+  destroy: () => void;
+}
+
+interface YTNamespace {
+  Player: new (
+    elementId: string | HTMLElement,
+    options: {
+      videoId: string;
+      host?: string;
+      playerVars?: Record<string, string | number>;
+      events?: {
+        onStateChange?: (event: { data: number }) => void;
+        onError?: () => void;
+      };
+    }
+  ) => YTPlayerInstance;
+  PlayerState?: {
+    ENDED: number;
+  };
+}
+
+declare global {
+  interface Window {
+    YT?: YTNamespace;
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+export interface YouTubePlayerProps {
+  primaryVideoId: string | null;
   fallbackVideoId?: string | null;
   title: string;
   onVideoEnd?: () => void;
+}
+
+let ytApiPromise: Promise<boolean> | null = null;
+
+function loadYouTubeIframeApi(): Promise<boolean> {
+  if (typeof window === "undefined") {
+    return Promise.resolve(false);
+  }
+  if (window.YT?.Player) {
+    return Promise.resolve(true);
+  }
+  if (ytApiPromise) {
+    return ytApiPromise;
+  }
+
+  ytApiPromise = new Promise<boolean>((resolve) => {
+    const existingCallback = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      existingCallback?.();
+      resolve(true);
+    };
+
+    if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+      const script = document.createElement("script");
+      script.src = "https://www.youtube.com/iframe_api";
+      script.async = true;
+      script.onerror = () => resolve(false);
+      document.head.appendChild(script);
+    }
+
+    // Timeout safety so offline/blocked environments never hang
+    window.setTimeout(() => {
+      resolve(Boolean(window.YT?.Player));
+    }, 6000);
+  });
+
+  return ytApiPromise;
 }
 
 export default function YouTubePlayer({
@@ -16,69 +83,195 @@ export default function YouTubePlayer({
   title,
   onVideoEnd,
 }: YouTubePlayerProps) {
-  const [currentVideoId, setCurrentVideoId] = useState(primaryVideoId);
+  const playerContainerId = useId().replace(/:/g, "_");
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<YTPlayerInstance | null>(null);
+  const onVideoEndRef = useRef(onVideoEnd);
+  onVideoEndRef.current = onVideoEnd;
+
+  const [activeVideoId, setActiveVideoId] = useState<string | null>(primaryVideoId);
   const [isUsingFallback, setIsUsingFallback] = useState(false);
+  const [isUnavailable, setIsUnavailable] = useState(!primaryVideoId && !fallbackVideoId);
   const [hasWatched, setHasWatched] = useState(false);
+
+  useEffect(() => {
+    if (primaryVideoId) {
+      setActiveVideoId(primaryVideoId);
+      setIsUsingFallback(false);
+      setIsUnavailable(false);
+    } else if (fallbackVideoId) {
+      setActiveVideoId(fallbackVideoId);
+      setIsUsingFallback(true);
+      setIsUnavailable(false);
+    } else {
+      setActiveVideoId(null);
+      setIsUsingFallback(false);
+      setIsUnavailable(true);
+    }
+    setHasWatched(false);
+  }, [primaryVideoId, fallbackVideoId]);
+
+  useEffect(() => {
+    if (!activeVideoId || isUnavailable) {
+      return;
+    }
+
+    let isCancelled = false;
+
+    async function initPlayer(videoId: string) {
+      const apiReady = await loadYouTubeIframeApi();
+      if (isCancelled) return;
+
+      if (!apiReady || !containerRef.current || !window.YT?.Player) {
+        if (!isUsingFallback && fallbackVideoId) {
+          setIsUsingFallback(true);
+          setActiveVideoId(fallbackVideoId);
+        } else {
+          setIsUnavailable(true);
+        }
+        return;
+      }
+
+      playerRef.current?.destroy();
+
+      playerRef.current = new window.YT.Player(containerRef.current, {
+        videoId,
+        host: "https://www.youtube-nocookie.com",
+        playerVars: {
+          autoplay: 0,
+          rel: 0,
+          modestbranding: 1,
+          controls: 1,
+          playsinline: 1,
+          fs: 0,
+          disablekb: 0,
+        },
+        events: {
+          onStateChange: (event) => {
+            const endedCode = window.YT?.PlayerState?.ENDED ?? 0;
+            if (event.data === endedCode) {
+              setHasWatched(true);
+              onVideoEndRef.current?.();
+            }
+          },
+          onError: () => {
+            if (!isUsingFallback && fallbackVideoId) {
+              setIsUsingFallback(true);
+              setActiveVideoId(fallbackVideoId);
+            } else {
+              setIsUnavailable(true);
+            }
+          },
+        },
+      });
+    }
+
+    initPlayer(activeVideoId);
+
+    return () => {
+      isCancelled = true;
+      playerRef.current?.destroy();
+      playerRef.current = null;
+    };
+  }, [activeVideoId, fallbackVideoId, isUnavailable, isUsingFallback]);
 
   const handleSwitchToFallback = () => {
     if (fallbackVideoId && !isUsingFallback) {
-      setCurrentVideoId(fallbackVideoId);
       setIsUsingFallback(true);
+      setActiveVideoId(fallbackVideoId);
+      setIsUnavailable(false);
+    } else {
+      setIsUnavailable(true);
     }
   };
 
   const handleMarkFinished = () => {
     setHasWatched(true);
-    if (onVideoEnd) {
-      onVideoEnd();
-    }
+    onVideoEnd?.();
   };
 
+  if (isUnavailable) {
+    return (
+      <Card variant="sun-tint" className="space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="font-heading text-h2 text-ink">Video unavailable right now</h2>
+            <p className="font-body text-body text-ink max-w-[60ch]">
+              The video could not load, and that is okay! You can continue straight to the lesson
+              explanation.
+            </p>
+          </div>
+          <SpeakerButton
+            label="Read video notice aloud"
+            textToRead="The video is unavailable right now, and that is okay! Tap I Finished Watching below to continue."
+          />
+        </div>
+
+        <IllustrationPlaceholder label="Video Unavailable" />
+
+        <Button
+          type="button"
+          variant={hasWatched ? "primary" : "secondary"}
+          onClick={handleMarkFinished}
+          icon={<CheckIcon size={20} />}
+          className="w-full"
+        >
+          {hasWatched ? "Ready to Continue" : "Continue Without Video"}
+        </Button>
+      </Card>
+    );
+  }
+
   return (
-    <div className="w-full flex flex-col gap-3">
-      {/* 16:9 Aspect Ratio IFrame Container */}
-      <div className="relative w-full pb-[56.25%] bg-slate-900 rounded-3xl overflow-hidden shadow-xl border-4 border-slate-100">
-        <iframe
-          src={`https://www.youtube-nocookie.com/embed/${currentVideoId}?enablejsapi=1&rel=0&modestbranding=1&controls=1`}
-          title={title}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          allowFullScreen
-          className="absolute top-0 left-0 w-full h-full border-0"
+    <div className="w-full flex flex-col gap-4">
+      {/* 16:9 YouTube IFrame Player API container (no autoplay, no looping animations near video) */}
+      <div className="relative w-full pb-[56.25%] bg-ink rounded-lg overflow-hidden border-3 border-ink shadow-md">
+        <div
+          id={playerContainerId}
+          ref={containerRef}
+          aria-label={title}
+          className="absolute inset-0 w-full h-full"
         />
       </div>
 
-      {/* Fallback Switcher and Completion Trigger */}
-      <div className="flex items-center justify-between px-1">
+      {isUsingFallback && (
+        <div
+          role="status"
+          className="px-4 py-3 bg-sun-tint border-2 border-ink rounded-sm font-body text-caption text-ink"
+        >
+          Playing our approved backup video for this lesson.
+        </div>
+      )}
+
+      {/* Controlled Fallback Switcher and Completion Trigger (no external links) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         {fallbackVideoId && !isUsingFallback ? (
-          <button
+          <Button
             type="button"
+            variant="secondary"
             onClick={handleSwitchToFallback}
-            className="text-xs text-slate-500 hover:text-blue-600 flex items-center gap-1.5 py-1 px-2 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+            icon={<RefreshIcon size={20} />}
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Video not playing? Switch to backup</span>
-          </button>
-        ) : isUsingFallback ? (
-          <span className="text-xs font-bold text-amber-600 flex items-center gap-1">
-            <AlertCircle className="w-3.5 h-3.5" />
-            Playing backup approved video
-          </span>
+            Try Backup Video
+          </Button>
         ) : (
-          <span />
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setIsUnavailable(true)}
+          >
+            Still Won&apos;t Play?
+          </Button>
         )}
 
-        <button
+        <Button
           type="button"
+          variant={hasWatched ? "primary" : "secondary"}
           onClick={handleMarkFinished}
-          className={`text-xs font-black py-2 px-3.5 rounded-xl flex items-center gap-1.5 transition-all shadow-sm cursor-pointer min-h-[40px] ${
-            hasWatched
-              ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-              : "bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200"
-          }`}
+          icon={<CheckIcon size={20} />}
         >
-          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          <span>{hasWatched ? "Watched!" : "Done Watching"}</span>
-        </button>
+          {hasWatched ? "Video Watched" : "Done Watching"}
+        </Button>
       </div>
     </div>
   );

@@ -1,10 +1,32 @@
 import { describe, it, expect } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  LESSON_STEP_SEQUENCE,
   canTransitionStep,
   assertValidTransition,
   getNextStep,
+  performLessonTransition,
   InvalidStateTransitionError,
+  ChildOwnershipMismatchError,
+  type LessonStep,
+  type TransitionEventRecord,
 } from "./index";
+
+function createMockSupabase() {
+  const insertedBatches: Array<{ table: string; rows: TransitionEventRecord[] }> = [];
+  const supabase = {
+    from(table: string) {
+      return {
+        insert: async (rows: TransitionEventRecord[]) => {
+          insertedBatches.push({ table, rows });
+          return { error: null };
+        },
+      };
+    },
+  } as unknown as SupabaseClient;
+
+  return { supabase, insertedBatches };
+}
 
 describe("Sessions Module - Lesson Player State Machine", () => {
   it("allows exact sequential teaching loop transitions", () => {
@@ -24,32 +46,84 @@ describe("Sessions Module - Lesson Player State Machine", () => {
     expect(getNextStep("completed")).toBeNull();
   });
 
-  it("strictly blocks skipping forward", () => {
-    expect(canTransitionStep("not_started", "completed")).toBe(false);
-    expect(canTransitionStep("not_started", "practising")).toBe(false);
-    expect(canTransitionStep("not_started", "assignment")).toBe(false);
-    expect(canTransitionStep("watching", "assignment")).toBe(false);
-    expect(canTransitionStep("watching", "completed")).toBe(false);
-    expect(canTransitionStep("explained", "completed")).toBe(false);
+  it("rejects all illegal transitions across the full 6x6 state matrix", () => {
+    const allowedPairs = new Set([
+      "not_started->watching",
+      "watching->explained",
+      "explained->practising",
+      "practising->assignment",
+      "assignment->completed",
+    ]);
+
+    for (const from of LESSON_STEP_SEQUENCE) {
+      for (const to of LESSON_STEP_SEQUENCE) {
+        const pair = `${from}->${to}`;
+        const expected = allowedPairs.has(pair);
+        expect(canTransitionStep(from, to)).toBe(expected);
+        if (!expected) {
+          expect(() => assertValidTransition(from, to)).toThrow(InvalidStateTransitionError);
+        }
+      }
+    }
   });
 
-  it("strictly blocks regressing backwards", () => {
-    expect(canTransitionStep("practising", "watching")).toBe(false);
-    expect(canTransitionStep("assignment", "explained")).toBe(false);
-    expect(canTransitionStep("completed", "not_started")).toBe(false);
-    expect(canTransitionStep("completed", "watching")).toBe(false);
-  });
+  it("writes an append-only learning_events row on every valid transition and blocks illegal or cross-child transitions", async () => {
+    const { supabase, insertedBatches } = createMockSupabase();
+    let step: LessonStep = "not_started";
 
-  it("assertValidTransition throws InvalidStateTransitionError on illegal transitions", () => {
-    expect(() => assertValidTransition("not_started", "completed")).toThrow(
-      InvalidStateTransitionError
-    );
-    expect(() => assertValidTransition("not_started", "completed")).toThrow(
-      "Illegal lesson state transition from 'not_started' to 'completed'."
-    );
+    while (true) {
+      const next = getNextStep(step);
+      if (!next) break;
+      const result = await performLessonTransition({
+        supabase,
+        activeChildId: "child-1",
+        targetChildId: "child-1",
+        lessonId: "lesson-1",
+        fromStep: step,
+        toStep: next,
+        assignmentScore: 3,
+        assignmentTotal: 3,
+      });
+      step = result.nextStep;
+    }
 
-    // Valid transitions do not throw
-    expect(() => assertValidTransition("not_started", "watching")).not.toThrow();
-    expect(() => assertValidTransition("watching", "explained")).not.toThrow();
+    expect(step).toBe("completed");
+    expect(insertedBatches).toHaveLength(5);
+    expect(insertedBatches.every((b) => b.table === "learning_events")).toBe(true);
+
+    // First 4 transitions write 1 step_transition event; final transition writes step_transition + lesson_completed
+    expect(insertedBatches[0].rows[0].payload).toMatchObject({
+      fromStep: "not_started",
+      toStep: "watching",
+    });
+    expect(insertedBatches[4].rows).toHaveLength(2);
+    expect(insertedBatches[4].rows[0].event_type).toBe("step_transition");
+    expect(insertedBatches[4].rows[1].event_type).toBe("lesson_completed");
+
+    // Illegal transition writes nothing and throws
+    await expect(
+      performLessonTransition({
+        supabase,
+        activeChildId: "child-1",
+        targetChildId: "child-1",
+        lessonId: "lesson-1",
+        fromStep: "not_started",
+        toStep: "completed",
+      })
+    ).rejects.toThrow(InvalidStateTransitionError);
+
+    // Cross-child attempt writes nothing and throws
+    await expect(
+      performLessonTransition({
+        supabase,
+        activeChildId: "child-1",
+        targetChildId: "child-2",
+        lessonId: "lesson-1",
+        fromStep: "not_started",
+        toStep: "watching",
+      })
+    ).rejects.toThrow(ChildOwnershipMismatchError);
+
+    expect(insertedBatches).toHaveLength(5);
   });
 });

@@ -4,6 +4,9 @@ import { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { middleware, ACTIVE_CHILD_COOKIE } from "../src/middleware";
+import { fetchLessonBundle, fetchLessonsForChildSubject } from "../src/modules/curriculum";
+import { performLessonTransition, getNextStep, type LessonStep } from "../src/modules/sessions";
+import { recordQuestionAttempt } from "../src/modules/assessment";
 import type { Database } from "../src/types/database.types";
 
 interface LocalSupabaseConfig {
@@ -1129,6 +1132,174 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
       if (prevAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
       else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
+    }
+  });
+
+  it("serves lessons by working level, filters out unapproved questions, and completes a full seeded lesson with events", async () => {
+    const runId = `${Date.now()}_lesson_loop`;
+    const parentUser = await createTestUserClient(
+      config,
+      serviceClient,
+      `loop_parent_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+    const adminUser = await createTestUserClient(
+      config,
+      serviceClient,
+      `loop_admin_${runId}@test.local`,
+      "admin",
+      cleanupUserIds
+    );
+
+    await parentUser.client.from("consents").insert({
+      parent_id: parentUser.userId,
+      consent_version: "placeholder-0.1",
+    });
+
+    // Child is Grade 3 at school, working at Grade 1 in Mathematics and Grade 2 in English
+    const { data: child } = await parentUser.client
+      .from("children")
+      .insert({
+        parent_id: parentUser.userId,
+        first_name: "Lola",
+        avatar: "avatar_turtle",
+        grade_level: "grade_3",
+        daily_time_limit_minutes: 20,
+      })
+      .select("id")
+      .single();
+
+    await parentUser.client.from("child_subject_levels").insert([
+      {
+        child_id: child!.id,
+        subject_code: "mathematics",
+        working_level: "grade_1",
+        source: "parent",
+      },
+      {
+        child_id: child!.id,
+        subject_code: "english",
+        working_level: "grade_2",
+        source: "parent",
+      },
+    ]);
+
+    // 1. Lessons offered come from working level (grade_1 math, grade_2 english), NOT school grade (grade_3)
+    const mathCatalog = await fetchLessonsForChildSubject({
+      supabase: parentUser.client,
+      childId: child!.id,
+      subjectCode: "mathematics",
+      schoolGrade: "grade_3",
+    });
+    expect(mathCatalog.workingLevel).toBe("grade_1");
+    expect(mathCatalog.topics.flatMap((t) => t.lessons).map((l) => l.id)).toContain(
+      "00000001-0000-0000-0000-000000000001"
+    );
+
+    const engCatalog = await fetchLessonsForChildSubject({
+      supabase: parentUser.client,
+      childId: child!.id,
+      subjectCode: "english",
+      schoolGrade: "grade_3",
+    });
+    expect(engCatalog.workingLevel).toBe("grade_2");
+    expect(engCatalog.topics.flatMap((t) => t.lessons).map((l) => l.id)).toContain(
+      "00000001-0000-0000-0000-000000000007"
+    );
+
+    // 2. Insert a temporary draft question on Lesson 1 and verify fetchLessonBundle hides it
+    const { data: tempDraftQ } = await adminUser.client
+      .from("questions")
+      .insert({
+        lesson_id: "00000001-0000-0000-0000-000000000001",
+        type: "true_false",
+        prompt: "Hidden draft question",
+        options: ["True", "False"],
+        correct_answer: "True",
+        explanation: "Should not appear",
+        is_assignment: false,
+        status: "draft",
+        order_index: 99,
+      })
+      .select("id")
+      .single();
+
+    try {
+      const bundle = await fetchLessonBundle(
+        parentUser.client,
+        "00000001-0000-0000-0000-000000000001"
+      );
+      expect(bundle).not.toBeNull();
+      expect(bundle!.practiceQuestions.some((q) => q.id === tempDraftQ!.id)).toBe(false);
+      expect(bundle!.practiceQuestions.every((q) => q.status === "approved")).toBe(true);
+      expect(bundle!.assignmentQuestions.every((q) => q.status === "approved")).toBe(true);
+
+      // 3. Complete Lesson 1 end-to-end and verify events + attempts are written
+      let step: LessonStep = "not_started";
+      while (true) {
+        const next = getNextStep(step);
+        if (!next) break;
+        const { nextStep } = await performLessonTransition({
+          supabase: parentUser.client,
+          activeChildId: child!.id,
+          targetChildId: child!.id,
+          lessonId: bundle!.id,
+          fromStep: step,
+          toStep: next,
+          assignmentScore: bundle!.assignmentQuestions.length,
+          assignmentTotal: bundle!.assignmentQuestions.length,
+        });
+        step = nextStep;
+      }
+
+      for (const q of bundle!.practiceQuestions) {
+        await recordQuestionAttempt({
+          supabase: parentUser.client,
+          activeChildId: child!.id,
+          targetChildId: child!.id,
+          lessonId: bundle!.id,
+          questionId: q.id,
+          givenAnswer: q.correctAnswer,
+          isCorrect: true,
+          isAssignment: false,
+        });
+      }
+
+      for (const q of bundle!.assignmentQuestions) {
+        await recordQuestionAttempt({
+          supabase: parentUser.client,
+          activeChildId: child!.id,
+          targetChildId: child!.id,
+          lessonId: bundle!.id,
+          questionId: q.id,
+          givenAnswer: q.correctAnswer,
+          isCorrect: true,
+          isAssignment: true,
+        });
+      }
+
+      const { data: recordedEvents } = await parentUser.client
+        .from("learning_events")
+        .select("event_type")
+        .eq("child_id", child!.id)
+        .eq("lesson_id", bundle!.id);
+
+      const { data: recordedAttempts } = await parentUser.client
+        .from("attempts")
+        .select("id")
+        .eq("child_id", child!.id)
+        .eq("lesson_id", bundle!.id);
+
+      expect(recordedEvents?.filter((e) => e.event_type === "step_transition")).toHaveLength(5);
+      expect(recordedEvents?.filter((e) => e.event_type === "lesson_completed")).toHaveLength(1);
+      expect(recordedAttempts).toHaveLength(
+        bundle!.practiceQuestions.length + bundle!.assignmentQuestions.length
+      );
+    } finally {
+      if (tempDraftQ?.id) {
+        await adminUser.client.from("questions").delete().eq("id", tempDraftQ.id);
+      }
     }
   });
 });

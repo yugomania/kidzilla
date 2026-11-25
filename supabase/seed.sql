@@ -192,7 +192,7 @@ INSERT INTO public.objective_prerequisites (objective_id, prerequisite_objective
 ('e0000010-0000-0000-0000-000000000001', 'e0000008-0000-0000-0000-000000000001'),
 ('e0000010-0000-0000-0000-000000000002', 'e0000010-0000-0000-0000-000000000001');
 
--- 8. Lesson Resources (Approved Sample Educational Videos with Fallbacks)
+-- 8. Lesson Resources (Clearly marked PLACEHOLDER YouTube IDs pending real vetted videos)
 INSERT INTO public.lesson_resources (lesson_id, primary_youtube_id, fallback_youtube_id, duration_seconds, status) VALUES
 ('00000001-0000-0000-0000-000000000001', 'DR-cfDsHCGA', '1dkPouLWCyc', 180, 'approved'),
 ('00000001-0000-0000-0000-000000000002', 'u9rhjFp3g3U', 'majL_2kH3uM', 210, 'approved'),
@@ -205,11 +205,11 @@ INSERT INTO public.lesson_resources (lesson_id, primary_youtube_id, fallback_you
 ('00000001-0000-0000-0000-000000000009', 'dpvWbN1x8y0', 'cpbvUZWq7rU', 310, 'approved'),
 ('00000001-0000-0000-0000-000000000010', '8jL1zD4w2oU', 'pW2P5m9x3vY', 220, 'approved');
 
--- 9. Questions (Approved Sample Practice and Assignment Questions for Lesson 1)
+-- 9. Questions (Approved Sample Practice and Assignment Questions across all 10 Sample Lessons)
 INSERT INTO public.questions (id, lesson_id, objective_id, type, prompt, options, correct_answer, explanation, is_assignment, is_sample, status, order_index) VALUES
 -- Lesson 1 Practice Questions (Math G1)
 ('f0000001-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000001', 'e0000001-0000-0000-0000-000000000001',
- 'multiple_choice', 'How many apples are here? 🍎 🍎 🍎',
+ 'multiple_choice', 'You see 3 red apples in a basket. How many apples are there?',
  '["2", "3", "4", "5"]'::jsonb,
  '3', 'Let us count together: one, two, three apples!', FALSE, TRUE, 'approved', 1),
 
@@ -219,7 +219,7 @@ INSERT INTO public.questions (id, lesson_id, objective_id, type, prompt, options
  'True', 'Yes! When counting up: 1, 2, 3, 4, 5.', FALSE, TRUE, 'approved', 2),
 
 ('f0000001-0000-0000-0000-000000000003', '00000001-0000-0000-0000-000000000001', 'e0000001-0000-0000-0000-000000000001',
- 'number_entry', 'Count the stars: ⭐ ⭐ ⭐ ⭐. Type the number:',
+ 'number_entry', 'If you count 4 stars one by one, what number do you land on?',
  '[]'::jsonb,
  '4', 'There are 4 bright stars: 1, 2, 3, 4!', FALSE, TRUE, 'approved', 3),
 
@@ -235,6 +235,108 @@ INSERT INTO public.questions (id, lesson_id, objective_id, type, prompt, options
  'False', '7 is bigger than 3! 3 comes earlier when counting.', TRUE, TRUE, 'approved', 2),
 
 ('f0000001-0000-0000-0000-000000000006', '00000001-0000-0000-0000-000000000001', 'e0000001-0000-0000-0000-000000000001',
- 'number_entry', 'Type the number that comes before 7:',
+ 'number_entry', 'Type the number that comes right before 7:',
  '[]'::jsonb,
- '6', '6 comes right before 7 (1, 2, 3, 4, 5, 6, 7).', TRUE, TRUE, 'approved', 3);
+ '6', '6 comes right before 7 (1, 2, 3, 4, 5, 6, 7).', TRUE, TRUE, 'approved', 3),
+
+-- Lesson 2 Questions (Math G1: Adding Small Sets)
+('f0000002-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000002', 'e0000002-0000-0000-0000-000000000001',
+ 'multiple_choice', 'You have 2 apples and get 1 more apple. How many apples in all?',
+ '["2", "3", "4", "5"]'::jsonb,
+ '3', '2 + 1 = 3 apples in total!', FALSE, TRUE, 'approved', 1),
+('f0000002-0000-0000-0000-000000000002', '00000001-0000-0000-0000-000000000002', 'e0000002-0000-0000-0000-000000000002',
+ 'true_false', 'The + sign means we put groups together.',
+ '["True", "False"]'::jsonb,
+ 'True', 'Yes! The plus sign (+) means addition.', FALSE, TRUE, 'approved', 2),
+('f0000002-0000-0000-0000-000000000003', '00000001-0000-0000-0000-000000000002', 'e0000002-0000-0000-0000-000000000001',
+ 'number_entry', 'What is 3 + 2?',
+ '[]'::jsonb,
+ '5', 'Count on from 3: 4, 5. So 3 + 2 = 5!', TRUE, TRUE, 'approved', 1),
+('f0000002-0000-0000-0000-000000000004', '00000001-0000-0000-0000-000000000002', 'e0000002-0000-0000-0000-000000000001',
+ 'multiple_choice', 'What is 4 + 3?',
+ '["5", "6", "7", "8"]'::jsonb,
+ '7', '4 + 3 = 7.', TRUE, TRUE, 'approved', 2),
+
+-- Lesson 3 Questions (English G1: Short A Sound)
+('f0000003-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000003', 'e0000003-0000-0000-0000-000000000001',
+ 'multiple_choice', 'Which word has the short A sound like in cat?',
+ '["dog", "hat", "sun", "bed"]'::jsonb,
+ 'hat', 'Hat has the short /a/ sound in the middle, just like cat!', FALSE, TRUE, 'approved', 1),
+('f0000003-0000-0000-0000-000000000002', '00000001-0000-0000-0000-000000000003', 'e0000003-0000-0000-0000-000000000002',
+ 'true_false', 'The word "map" has the short A sound.',
+ '["True", "False"]'::jsonb,
+ 'True', 'm-a-p has the short A sound in the middle.', TRUE, TRUE, 'approved', 1),
+('f0000003-0000-0000-0000-000000000003', '00000001-0000-0000-0000-000000000003', 'e0000003-0000-0000-0000-000000000002',
+ 'multiple_choice', 'Pick the word that rhymes with bat:',
+ '["mat", "sit", "top", "cup"]'::jsonb,
+ 'mat', 'Bat and mat both end with -at!', TRUE, TRUE, 'approved', 2),
+
+-- Lesson 4 Questions (English G1: Sight Words)
+('f0000004-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000004', 'e0000004-0000-0000-0000-000000000001',
+ 'multiple_choice', 'Choose the missing sight word: "___ cat sat on the mat."',
+ '["The", "Run", "Jump", "Red"]'::jsonb,
+ 'The', '"The cat sat on the mat." uses the sight word The.', FALSE, TRUE, 'approved', 1),
+('f0000004-0000-0000-0000-000000000002', '00000001-0000-0000-0000-000000000004', 'e0000004-0000-0000-0000-000000000002',
+ 'true_false', 'In "Sam and Pat", the sight word is "and".',
+ '["True", "False"]'::jsonb,
+ 'True', 'Yes, "and" joins Sam and Pat together.', TRUE, TRUE, 'approved', 1),
+
+-- Lesson 5 Questions (Math G2: Place Value)
+('f0000005-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000005', 'e0000005-0000-0000-0000-000000000001',
+ 'multiple_choice', 'In the number 24, what does the 2 stand for?',
+ '["2 ones", "2 tens (20)", "2 hundreds", "4 tens"]'::jsonb,
+ '2 tens (20)', 'The 2 is in the tens place, so it equals 20.', FALSE, TRUE, 'approved', 1),
+('f0000005-0000-0000-0000-000000000002', '00000001-0000-0000-0000-000000000005', 'e0000005-0000-0000-0000-000000000002',
+ 'number_entry', 'What number has 3 tens and 5 ones?',
+ '[]'::jsonb,
+ '35', '3 tens = 30, plus 5 ones = 35.', TRUE, TRUE, 'approved', 1),
+
+-- Lesson 6 Questions (Math G2: 2-Digit Addition)
+('f0000006-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000006', 'e0000006-0000-0000-0000-000000000001',
+ 'true_false', 'When adding 21 + 13, we add the ones column (1 + 3) first.',
+ '["True", "False"]'::jsonb,
+ 'True', 'Always start by adding the ones column, then the tens column!', FALSE, TRUE, 'approved', 1),
+('f0000006-0000-0000-0000-000000000002', '00000001-0000-0000-0000-000000000006', 'e0000006-0000-0000-0000-000000000002',
+ 'number_entry', 'Calculate 21 + 13:',
+ '[]'::jsonb,
+ '34', 'Ones: 1 + 3 = 4. Tens: 2 + 1 = 3. Total is 34!', TRUE, TRUE, 'approved', 1),
+
+-- Lesson 7 Questions (English G2: Digraphs SH and CH)
+('f0000007-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000007', 'e0000007-0000-0000-0000-000000000001',
+ 'multiple_choice', 'Which word starts with the /sh/ sound?',
+ '["chip", "ship", "cat", "chop"]'::jsonb,
+ 'ship', 'Ship starts with s-h (/sh/).', FALSE, TRUE, 'approved', 1),
+('f0000007-0000-0000-0000-000000000002', '00000001-0000-0000-0000-000000000007', 'e0000007-0000-0000-0000-000000000002',
+ 'true_false', 'The word "chop" starts with the ch digraph.',
+ '["True", "False"]'::jsonb,
+ 'True', 'Yes, c-h makes the /ch/ sound in chop.', TRUE, TRUE, 'approved', 1),
+
+-- Lesson 8 Questions (English G2: Finding the Main Character)
+('f0000008-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000008', 'e0000008-0000-0000-0000-000000000001',
+ 'multiple_choice', 'Who is the main character in: "Zara found a tiny lost puppy and carried it safely home"?',
+ '["The park", "Zara", "A tree", "The rain"]'::jsonb,
+ 'Zara', 'Zara is doing the main actions in the story!', FALSE, TRUE, 'approved', 1),
+('f0000008-0000-0000-0000-000000000002', '00000001-0000-0000-0000-000000000008', 'e0000008-0000-0000-0000-000000000002',
+ 'true_false', 'Asking "who is this story mostly about?" helps us find the main character.',
+ '["True", "False"]'::jsonb,
+ 'True', 'Yes! That question always points to the main character.', TRUE, TRUE, 'approved', 1),
+
+-- Lesson 9 Questions (Math G3: Multiplication as Equal Groups)
+('f0000009-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000009', 'e0000009-0000-0000-0000-000000000001',
+ 'multiple_choice', '3 groups of 4 stars is the same as:',
+ '["4 + 4", "4 + 4 + 4", "3 + 4", "4 + 4 + 4 + 4"]'::jsonb,
+ '4 + 4 + 4', '3 groups of 4 is 4 added 3 times: 4 + 4 + 4 = 12.', FALSE, TRUE, 'approved', 1),
+('f0000009-0000-0000-0000-000000000002', '00000001-0000-0000-0000-000000000009', 'e0000009-0000-0000-0000-000000000002',
+ 'number_entry', 'What is 3 × 5?',
+ '[]'::jsonb,
+ '15', '5 + 5 + 5 = 15, so 3 × 5 = 15.', TRUE, TRUE, 'approved', 1),
+
+-- Lesson 10 Questions (English G3: Capital Letters and Full Stops)
+('f0000010-0000-0000-0000-000000000001', '00000001-0000-0000-0000-000000000010', 'e0000010-0000-0000-0000-000000000001',
+ 'multiple_choice', 'Which sentence uses capital letters and a full stop correctly?',
+ '["the dog ran home", "The dog ran home.", "the Dog ran home.", "The dog ran home"]'::jsonb,
+ 'The dog ran home.', 'Start with a capital T and end with a full stop (.).', FALSE, TRUE, 'approved', 1),
+('f0000010-0000-0000-0000-000000000002', '00000001-0000-0000-0000-000000000010', 'e0000010-0000-0000-0000-000000000002',
+ 'true_false', 'Names of people always start with a capital letter.',
+ '["True", "False"]'::jsonb,
+ 'True', 'Yes! Names like Kofi, Ada, and Musa always start with a capital letter.', TRUE, TRUE, 'approved', 1);

@@ -1,229 +1,266 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
 import {
-  ArrowLeft,
-  ArrowRight,
-  Play,
-  CheckCircle2,
-  Sparkles,
-  BookOpen,
-  HelpCircle,
-  Award,
-  Video,
-} from "lucide-react";
+  Button,
+  Card,
+  FeedbackBanner,
+  SpeakerButton,
+  StarCounter,
+} from "@/components/design";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  PlayIcon,
+  StarIcon,
+} from "@/components/icons";
 import YouTubePlayer from "@/components/YouTubePlayer";
 import QuestionCard from "@/components/QuestionCard";
 import {
+  LESSON_STEP_SEQUENCE,
+  performLessonTransition,
   type LessonStep,
-  assertValidTransition,
 } from "@/modules/sessions";
-import { type Question } from "@/modules/assessment";
-import { createTransitionEvent } from "@/modules/analytics";
+import { fetchLessonBundle, type LessonBundle } from "@/modules/curriculum";
+import { recordQuestionAttempt } from "@/modules/assessment";
+import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
 import { createClient } from "@/lib/supabase/client";
-import type { ChildProfile } from "@/modules/identity";
+import type { GradeLevel } from "@/types/database.types";
 
-interface LessonData {
-  id: string;
-  title: string;
-  shortExplanation: string;
-  primaryYoutubeId: string;
-  fallbackYoutubeId: string;
-  objectives: string[];
-  practiceQuestions: Question[];
-  assignmentQuestions: Question[];
+const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
+
+function getCookieValue(name: string): string | null {
+  const prefix = `${name}=`;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
 }
 
-// Sample Seed Lesson Data (matches seed.sql Lesson 1)
-const SAMPLE_LESSON_1: LessonData = {
-  id: "00000001-0000-0000-0000-000000000001",
-  title: "Counting Objects from 1 to 10 (Sample)",
-  shortExplanation:
-    "We count things one by one: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10! The last number we say tells us how many items there are in total.",
-  primaryYoutubeId: "DR-cfDsHCGA",
-  fallbackYoutubeId: "1dkPouLWCyc",
-  objectives: [
-    "Count objects accurately from 1 to 10 without skipping",
-    "Match spoken numbers and written numerals to quantities",
-  ],
-  practiceQuestions: [
-    {
-      id: "q-p-1",
-      lessonId: "00000001-0000-0000-0000-000000000001",
-      type: "multiple_choice",
-      prompt: "How many apples are here? 🍎 🍎 🍎",
-      options: ["2", "3", "4", "5"],
-      correctAnswer: "3",
-      explanation: "Let us count together: one, two, three apples!",
-      isAssignment: false,
-      orderIndex: 1,
-    },
-    {
-      id: "q-p-2",
-      lessonId: "00000001-0000-0000-0000-000000000001",
-      type: "true_false",
-      prompt: "The number that comes right after 4 is 5.",
-      options: ["True", "False"],
-      correctAnswer: "True",
-      explanation: "Yes! When counting up: 1, 2, 3, 4, 5.",
-      isAssignment: false,
-      orderIndex: 2,
-    },
-    {
-      id: "q-p-3",
-      lessonId: "00000001-0000-0000-0000-000000000001",
-      type: "number_entry",
-      prompt: "Count the stars: ⭐ ⭐ ⭐ ⭐. Type the number:",
-      options: [],
-      correctAnswer: "4",
-      explanation: "There are 4 bright stars: 1, 2, 3, 4!",
-      isAssignment: false,
-      orderIndex: 3,
-    },
-  ],
-  assignmentQuestions: [
-    {
-      id: "q-a-1",
-      lessonId: "00000001-0000-0000-0000-000000000001",
-      type: "multiple_choice",
-      prompt: "Which number is bigger than 6?",
-      options: ["2", "4", "5", "8"],
-      correctAnswer: "8",
-      explanation: "8 is greater than 6 because it comes after 6 when we count.",
-      isAssignment: true,
-      orderIndex: 1,
-    },
-    {
-      id: "q-a-2",
-      lessonId: "00000001-0000-0000-0000-000000000001",
-      type: "true_false",
-      prompt: "7 is smaller than 3.",
-      options: ["True", "False"],
-      correctAnswer: "False",
-      explanation: "7 is bigger than 3! 3 comes earlier when counting.",
-      isAssignment: true,
-      orderIndex: 2,
-    },
-    {
-      id: "q-a-3",
-      lessonId: "00000001-0000-0000-0000-000000000001",
-      type: "number_entry",
-      prompt: "Type the number that comes before 7:",
-      options: [],
-      correctAnswer: "6",
-      explanation: "6 comes right before 7 (1, 2, 3, 4, 5, 6, 7).",
-      isAssignment: true,
-      orderIndex: 3,
-    },
-  ],
-};
-
 const STEP_LABELS: Record<LessonStep, { title: string; stepNumber: number }> = {
-  not_started: { title: "Overview", stepNumber: 1 },
+  not_started: { title: "Lesson Preview", stepNumber: 1 },
   watching: { title: "Watch Video", stepNumber: 2 },
   explained: { title: "Lesson Key", stepNumber: 3 },
   practising: { title: "Practice", stepNumber: 4 },
   assignment: { title: "Assignment", stepNumber: 5 },
-  completed: { title: "Super Star!", stepNumber: 6 },
+  completed: { title: "Lesson Complete", stepNumber: 6 },
 };
 
 export default function LessonPlayerPage() {
   const params = useParams();
   const router = useRouter();
-  const lessonId = (params.lessonId as string) || SAMPLE_LESSON_1.id;
+  const lessonId = (params.lessonId as string) || "";
 
   const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
+  const [lesson, setLesson] = useState<LessonBundle | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [currentStep, setCurrentStep] = useState<LessonStep>("not_started");
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+  const [answeredQuestionIds, setAnsweredQuestionIds] = useState<Set<string>>(new Set());
   const [assignmentScore, setAssignmentScore] = useState(0);
+  const [eventsRecordedCount, setEventsRecordedCount] = useState(0);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    const stored = localStorage.getItem("kidhubby_active_child");
-    if (stored) {
-      setActiveChild(JSON.parse(stored));
-    } else {
-      router.push("/family");
-    }
-  }, [router]);
-
-  // Record append-only learning event
-  const logLearningEvent = async (fromStep: LessonStep, toStep: LessonStep) => {
-    if (!activeChild) return;
-    const event = createTransitionEvent(activeChild.id, lessonId, fromStep, toStep);
-
-    // Save to local append-only event log
-    const existingEvents = JSON.parse(
-      localStorage.getItem(`kidhubby_events_${activeChild.id}`) || "[]"
-    );
-    existingEvents.push(event);
-    localStorage.setItem(`kidhubby_events_${activeChild.id}`, JSON.stringify(existingEvents));
-
-    // Persist to Supabase learning_events table
-    try {
+    async function loadPlayerData() {
+      setIsLoading(true);
+      setErrorMsg(null);
       const supabase = createClient();
-      await supabase.from("learning_events").insert({
-        child_id: activeChild.id,
-        lesson_id: lessonId,
-        event_type: "step_transition",
-        payload: { fromStep, toStep, timestamp: new Date().toISOString() },
+
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        router.replace("/auth/login");
+        return;
+      }
+
+      const selectedId =
+        getCookieValue(ACTIVE_CHILD_COOKIE) || localStorage.getItem(ACTIVE_CHILD_COOKIE);
+
+      if (!selectedId) {
+        router.replace("/family");
+        return;
+      }
+
+      const { data: childRow } = await supabase
+        .from("children")
+        .select("*")
+        .eq("id", selectedId)
+        .eq("parent_id", user.id)
+        .maybeSingle();
+
+      if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
+        router.replace("/family");
+        return;
+      }
+
+      const bundle = await fetchLessonBundle(supabase, lessonId);
+      setLesson(bundle);
+
+      const schoolGrade = childRow.grade_level as GradeLevel;
+      setActiveChild({
+        id: childRow.id as string,
+        parentId: childRow.parent_id as string,
+        firstName: childRow.first_name as string,
+        avatar: childRow.avatar as string,
+        gradeLevel: schoolGrade,
+        englishLevel: schoolGrade,
+        mathLevel: schoolGrade,
+        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes as number,
+        createdAt: childRow.created_at as string,
+        updatedAt: childRow.updated_at as string,
       });
-    } catch {
-      // Local fallback
+      setIsLoading(false);
     }
-  };
+
+    if (lessonId) {
+      loadPlayerData();
+    }
+  }, [lessonId, router]);
 
   const handleTransition = async (nextStep: LessonStep) => {
+    if (!activeChild || !lesson || isTransitioning) return;
+    setIsTransitioning(true);
+    setErrorMsg(null);
+
     try {
-      assertValidTransition(currentStep, nextStep);
-      await logLearningEvent(currentStep, nextStep);
+      const supabase = createClient();
+      const { writtenEvents } = await performLessonTransition({
+        supabase,
+        activeChildId: activeChild.id,
+        targetChildId: activeChild.id,
+        lessonId: lesson.id,
+        fromStep: currentStep,
+        toStep: nextStep,
+        assignmentScore,
+        assignmentTotal: lesson.assignmentQuestions.length,
+      });
+
+      setEventsRecordedCount((prev) => prev + writtenEvents.length);
       setCurrentStep(nextStep);
       setCurrentQuestionIndex(0);
-    } catch (err) {
-      console.error("Illegal transition blocked:", err);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not advance lesson step.");
+    } finally {
+      setIsTransitioning(false);
     }
   };
 
-  if (!activeChild) return null;
+  const handleAnswer = async (
+    questionId: string,
+    givenAnswer: string,
+    isCorrect: boolean,
+    isAssignment: boolean
+  ) => {
+    if (!activeChild || !lesson) return;
+    setErrorMsg(null);
 
-  const lesson = SAMPLE_LESSON_1;
+    setAnsweredQuestionIds((prev) => {
+      const next = new Set(prev);
+      next.add(questionId);
+      return next;
+    });
+
+    if (isAssignment && isCorrect) {
+      setAssignmentScore((prev) => prev + 1);
+    }
+
+    try {
+      const supabase = createClient();
+      await recordQuestionAttempt({
+        supabase,
+        activeChildId: activeChild.id,
+        targetChildId: activeChild.id,
+        lessonId: lesson.id,
+        questionId,
+        givenAnswer,
+        isCorrect,
+        isAssignment,
+      });
+      setEventsRecordedCount((prev) => prev + 1);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not save your answer.");
+    }
+  };
+
+  if (isLoading || !activeChild) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-6 bg-cream font-heading text-h2 text-ink">
+        Loading lesson...
+      </div>
+    );
+  }
+
+  const density = activeChild.gradeLevel === "grade_1" ? "early" : "standard";
+
+  if (!lesson) {
+    return (
+      <div data-density={density} className="flex flex-col flex-1 p-5 bg-cream gap-4">
+        <Link href="/child/home">
+          <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
+            Back to Subjects
+          </Button>
+        </Link>
+        <Card variant="sun-tint" className="space-y-2">
+          <h1 className="font-heading text-h2 text-ink">Lesson not found</h1>
+          <p className="font-body text-body text-ink">
+            Pick another lesson from your subject room.
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
+  const isMath = lesson.subjectCode === "mathematics";
+  const currentPracticeQ = lesson.practiceQuestions[currentQuestionIndex];
+  const currentAssignmentQ = lesson.assignmentQuestions[currentQuestionIndex];
+  const isCurrentPracticeAnswered = currentPracticeQ
+    ? answeredQuestionIds.has(currentPracticeQ.id)
+    : true;
+  const isCurrentAssignmentAnswered = currentAssignmentQ
+    ? answeredQuestionIds.has(currentAssignmentQ.id)
+    : true;
 
   return (
-    <div className="flex flex-col flex-1 p-5 max-w-md mx-auto w-full justify-between min-h-screen text-center bg-slate-50">
-      {/* Top Header & State Progress Bar */}
-      <div>
-        <header className="flex items-center justify-between pb-3">
-          <Link
-            href="/child/home"
-            className="p-2.5 bg-white border-2 border-slate-200 hover:bg-slate-50 text-slate-700 rounded-2xl flex items-center gap-1.5 text-xs font-black transition-all shadow-xs"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Quests</span>
+    <div
+      data-density={density}
+      className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-cream"
+    >
+      <div className="space-y-5">
+        {/* Top Bar & Step Indicator */}
+        <header className="flex items-center justify-between gap-3">
+          <Link href={`/child/subject/${lesson.subjectCode}`}>
+            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
+              Lessons
+            </Button>
           </Link>
 
           <div className="text-right">
-            <span className="text-xs font-black text-slate-800">
+            <span className="font-heading text-body text-ink block leading-tight">
               {STEP_LABELS[currentStep].title}
             </span>
-            <div className="text-[10px] text-slate-400 font-bold">
+            <span className="font-body text-caption text-ink-soft">
               Step {STEP_LABELS[currentStep].stepNumber} of 6
-            </div>
+            </span>
           </div>
         </header>
 
-        {/* State Machine Step Progress Indicators */}
-        <div className="grid grid-cols-6 gap-1.5 my-3">
-          {(
-            [
-              "not_started",
-              "watching",
-              "explained",
-              "practising",
-              "assignment",
-              "completed",
-            ] as LessonStep[]
-          ).map((step, idx) => {
+        {/* 6-Step Strip (flat color + ink border, no countdowns) */}
+        <div
+          className="grid grid-cols-6 gap-2"
+          aria-label={`Lesson progress: step ${STEP_LABELS[currentStep].stepNumber} of 6`}
+        >
+          {LESSON_STEP_SEQUENCE.map((step, idx) => {
             const currentIdx = STEP_LABELS[currentStep].stepNumber - 1;
             const isDone = idx < currentIdx;
             const isCurrent = idx === currentIdx;
@@ -231,248 +268,313 @@ export default function LessonPlayerPage() {
             return (
               <div
                 key={step}
-                className={`h-2 rounded-full transition-all ${
-                  isDone
-                    ? "bg-emerald-500"
-                    : isCurrent
-                      ? "bg-blue-600 ring-2 ring-blue-300"
-                      : "bg-slate-200"
+                className={`h-3 rounded-full border-2 border-ink ${
+                  isDone ? "bg-leaf" : isCurrent ? "bg-sun" : "bg-paper"
                 }`}
               />
             );
           })}
         </div>
 
-        {/* ========================================================================= */}
-        {/* STEP 1: NOT STARTED (Overview) */}
-        {/* ========================================================================= */}
+        {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
+
+        {/* STEP 1: NOT STARTED */}
         {currentStep === "not_started" && (
-          <div className="bg-white rounded-3xl p-6 shadow-md border-2 border-slate-100 text-left my-4 space-y-4">
-            <div>
-              <span className="text-xs font-black uppercase tracking-wider px-2.5 py-1 bg-blue-100 text-blue-700 rounded-lg">
-                Grade 1 Math Quest
-              </span>
-              <h1 className="text-2xl font-black text-slate-800 mt-2">{lesson.title}</h1>
+          <Card variant={isMath ? "coral-tint" : "teal-tint"} className="space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-2">
+                <span className="inline-block px-3 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption text-ink">
+                  {isMath ? "Mathematics" : "English"} •{" "}
+                  {lesson.gradeLevel.replace("_", " ").toUpperCase()}
+                </span>
+                <h1 className="font-heading text-h1 text-ink leading-tight">
+                  {lesson.title}
+                </h1>
+              </div>
+
+              <SpeakerButton
+                label="Read lesson goals aloud"
+                textToRead={`${lesson.title}. Today you will learn: ${lesson.objectives.join(". ")}`}
+              />
             </div>
 
-            <div className="p-4 bg-blue-50 border border-blue-200 rounded-2xl text-xs text-blue-900">
-              <span className="font-black block text-sm mb-1">What you will learn today:</span>
-              <ul className="list-disc pl-4 space-y-1 font-medium">
-                {lesson.objectives.map((obj, i) => (
-                  <li key={i}>{obj}</li>
+            <div className="p-4 bg-cream border-2 border-ink rounded-md space-y-2">
+              <h2 className="font-heading text-body text-ink">What you will learn today:</h2>
+              <ul className="list-disc pl-5 space-y-1 font-body text-body text-ink max-w-[60ch]">
+                {lesson.objectives.map((obj, idx) => (
+                  <li key={idx}>{obj}</li>
                 ))}
               </ul>
             </div>
 
-            <button
+            <Button
               type="button"
+              variant="primary"
+              size="main"
+              disabled={isTransitioning}
               onClick={() => handleTransition("watching")}
-              className="w-full min-h-[54px] py-3.5 px-6 bg-blue-600 hover:bg-blue-700 text-white font-black text-base rounded-2xl shadow-lg shadow-blue-200 flex items-center justify-center gap-2 cursor-pointer transition-all"
+              icon={<PlayIcon size={22} />}
+              className="w-full"
             >
-              <Play className="w-5 h-5 fill-white" />
-              <span>Start Quest & Watch Video</span>
-            </button>
-          </div>
+              Start &amp; Watch Video
+            </Button>
+          </Card>
         )}
 
-        {/* ========================================================================= */}
-        {/* STEP 2: WATCHING (Approved YouTube Video Player) */}
-        {/* ========================================================================= */}
+        {/* STEP 2: WATCHING */}
         {currentStep === "watching" && (
-          <div className="my-4 space-y-4 text-left">
-            <div className="bg-white rounded-3xl p-4 shadow-md border-2 border-slate-100">
-              <div className="flex items-center gap-2 mb-3">
-                <Video className="w-5 h-5 text-blue-600" />
-                <h2 className="text-base font-black text-slate-800">Approved Lesson Video</h2>
+          <div className="space-y-5">
+            <Card variant="cream" className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <h1 className="font-heading text-h2 text-ink">Watch the Lesson Video</h1>
+                <SpeakerButton
+                  label="Read video step instruction aloud"
+                  textToRead={`Watch the lesson video for ${lesson.title}, then tap I Finished Watching.`}
+                />
               </div>
+
               <YouTubePlayer
                 primaryVideoId={lesson.primaryYoutubeId}
                 fallbackVideoId={lesson.fallbackYoutubeId}
                 title={lesson.title}
-                onVideoEnd={() => {}}
+              />
+            </Card>
+
+            <Button
+              type="button"
+              variant="primary"
+              size="main"
+              disabled={isTransitioning}
+              onClick={() => handleTransition("explained")}
+              icon={<ArrowRightIcon size={22} />}
+              className="w-full"
+            >
+              I Finished Watching
+            </Button>
+          </div>
+        )}
+
+        {/* STEP 3: EXPLAINED (Static Lesson Text Only, No AI) */}
+        {currentStep === "explained" && (
+          <Card variant="sun-tint" className="space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="font-heading text-h2 text-ink">Lesson Key Idea</h1>
+              <SpeakerButton
+                label="Read lesson explanation aloud"
+                textToRead={lesson.shortExplanation}
               />
             </div>
 
-            <button
-              type="button"
-              onClick={() => handleTransition("explained")}
-              className="w-full min-h-[54px] py-3.5 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base rounded-2xl shadow-lg shadow-emerald-200 flex items-center justify-center gap-2 cursor-pointer transition-all"
-            >
-              <span>I Finished Watching! Read Lesson Key</span>
-              <ArrowRight className="w-5 h-5" />
-            </button>
-          </div>
-        )}
-
-        {/* ========================================================================= */}
-        {/* STEP 3: EXPLAINED (Static Lesson Text) */}
-        {/* ========================================================================= */}
-        {currentStep === "explained" && (
-          <div className="bg-white rounded-3xl p-6 shadow-md border-2 border-slate-100 text-left my-4 space-y-5">
-            <div className="flex items-center gap-2 text-slate-800">
-              <div className="p-2.5 bg-amber-100 text-amber-700 rounded-2xl">
-                <BookOpen className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className="text-lg font-black">Simple Explanation</h2>
-                <p className="text-xs text-slate-400">Remember this super rule!</p>
-              </div>
-            </div>
-
-            <div className="p-5 bg-amber-50/80 border-2 border-amber-200 rounded-3xl text-slate-800">
-              <p className="text-base font-bold leading-relaxed">{lesson.shortExplanation}</p>
-            </div>
-
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl flex items-center gap-2 text-xs text-slate-500 font-medium">
-              <HelpCircle className="w-4 h-4 text-blue-600 shrink-0" />
-              <span>AI Tutor hint chips will unlock here in Milestone 5!</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleTransition("practising")}
-              className="w-full min-h-[54px] py-3.5 px-6 bg-blue-600 hover:bg-blue-700 text-white font-black text-base rounded-2xl shadow-lg shadow-blue-200 flex items-center justify-center gap-2 cursor-pointer transition-all"
-            >
-              <span>Start Practice Questions</span>
-              <ArrowRight className="w-5 h-5" />
-            </button>
-          </div>
-        )}
-
-        {/* ========================================================================= */}
-        {/* STEP 4: PRACTISING (Practice Questions with Instant Feedback) */}
-        {/* ========================================================================= */}
-        {currentStep === "practising" && (
-          <div className="my-4 space-y-4">
-            <QuestionCard
-              key={lesson.practiceQuestions[currentQuestionIndex].id}
-              question={lesson.practiceQuestions[currentQuestionIndex]}
-              questionNumber={currentQuestionIndex + 1}
-              totalQuestions={lesson.practiceQuestions.length}
-              onAnswerSubmitted={() => {}}
-            />
-
-            <div className="flex gap-2">
-              {currentQuestionIndex < lesson.practiceQuestions.length - 1 ? (
-                <button
-                  type="button"
-                  onClick={() => setCurrentQuestionIndex((prev) => prev + 1)}
-                  className="w-full min-h-[52px] py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm rounded-2xl shadow-md shadow-emerald-200 flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>Next Practice Question</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handleTransition("assignment")}
-                  className="w-full min-h-[54px] py-3.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-base rounded-2xl shadow-lg shadow-indigo-200 flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Award className="w-5 h-5" />
-                  <span>Practice Complete! Take Assignment</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ========================================================================= */}
-        {/* STEP 5: ASSIGNMENT (Scored Assignment) */}
-        {/* ========================================================================= */}
-        {currentStep === "assignment" && (
-          <div className="my-4 space-y-4">
-            <QuestionCard
-              key={lesson.assignmentQuestions[currentQuestionIndex].id}
-              question={lesson.assignmentQuestions[currentQuestionIndex]}
-              questionNumber={currentQuestionIndex + 1}
-              totalQuestions={lesson.assignmentQuestions.length}
-              onAnswerSubmitted={(_, isCorrect) => {
-                if (isCorrect) {
-                  setAssignmentScore((prev) => prev + 1);
-                }
-              }}
-            />
-
-            <div className="flex gap-2">
-              {currentQuestionIndex < lesson.assignmentQuestions.length - 1 ? (
-                <button
-                  type="button"
-                  onClick={() => setCurrentQuestionIndex((prev) => prev + 1)}
-                  className="w-full min-h-[52px] py-3.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-sm rounded-2xl shadow-md shadow-indigo-200 flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>Next Assignment Question</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handleTransition("completed")}
-                  className="w-full min-h-[54px] py-3.5 px-4 bg-amber-500 hover:bg-amber-600 text-white font-black text-base rounded-2xl shadow-lg shadow-amber-200 flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Sparkles className="w-5 h-5" />
-                  <span>Submit Assignment & Finish</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ========================================================================= */}
-        {/* STEP 6: COMPLETED (Celebration Screen) */}
-        {/* ========================================================================= */}
-        {currentStep === "completed" && (
-          <div className="bg-white rounded-3xl p-6 shadow-xl border-2 border-slate-100 text-center my-4 space-y-5 animate-fade-in">
-            <div className="w-20 h-20 bg-amber-400 rounded-3xl flex items-center justify-center mx-auto shadow-lg shadow-amber-200">
-              <Sparkles className="w-12 h-12 text-slate-900 animate-spin" />
-            </div>
-
-            <div>
-              <span className="text-xs font-black uppercase tracking-wider text-amber-600">
-                Quest Completed!
-              </span>
-              <h2 className="text-2xl font-black text-slate-800 mt-1">
-                Outstanding Job, {activeChild.firstName}! 🎉
-              </h2>
-              <p className="text-xs text-slate-500 mt-1">
-                You finished the complete teaching loop for {lesson.title}!
+            <div className="p-5 bg-cream border-3 border-ink rounded-md">
+              <p className="font-body text-lesson text-ink leading-relaxed max-w-[60ch]">
+                {lesson.shortExplanation}
               </p>
             </div>
 
-            {/* Stars & Points Badges */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="p-4 bg-amber-50 border-2 border-amber-200 rounded-2xl">
-                <span className="text-2xl">⭐⭐⭐</span>
-                <span className="block font-black text-slate-800 text-sm mt-1">
+            <Button
+              type="button"
+              variant="primary"
+              size="main"
+              disabled={isTransitioning}
+              onClick={() => handleTransition("practising")}
+              icon={<ArrowRightIcon size={22} />}
+              className="w-full"
+            >
+              Start Practice Questions
+            </Button>
+          </Card>
+        )}
+
+        {/* STEP 4: PRACTISING (Approved Questions Only, One Per Screen) */}
+        {currentStep === "practising" && (
+          <div className="space-y-4">
+            {currentPracticeQ ? (
+              <>
+                <QuestionCard
+                  key={currentPracticeQ.id}
+                  question={currentPracticeQ}
+                  questionNumber={currentQuestionIndex + 1}
+                  totalQuestions={lesson.practiceQuestions.length}
+                  onAnswerSubmitted={(givenAnswer, isCorrect) => {
+                    void handleAnswer(currentPracticeQ.id, givenAnswer, isCorrect, false);
+                  }}
+                />
+
+                {currentQuestionIndex < lesson.practiceQuestions.length - 1 ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="main"
+                    disabled={!isCurrentPracticeAnswered}
+                    onClick={() => setCurrentQuestionIndex((prev) => prev + 1)}
+                    icon={<ArrowRightIcon size={22} />}
+                    className="w-full"
+                  >
+                    Next Practice Question
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="main"
+                    disabled={!isCurrentPracticeAnswered || isTransitioning}
+                    onClick={() => handleTransition("assignment")}
+                    icon={<ArrowRightIcon size={22} />}
+                    className="w-full"
+                  >
+                    Start Assignment
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Card variant="cream" className="space-y-4">
+                <p className="font-body text-lesson text-ink">
+                  No practice questions yet for this lesson. Continue to the assignment!
+                </p>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="main"
+                  disabled={isTransitioning}
+                  onClick={() => handleTransition("assignment")}
+                  icon={<ArrowRightIcon size={22} />}
+                  className="w-full"
+                >
+                  Continue to Assignment
+                </Button>
+              </Card>
+            )}
+          </div>
+        )}
+
+        {/* STEP 5: ASSIGNMENT (Approved Questions Only, One Per Screen) */}
+        {currentStep === "assignment" && (
+          <div className="space-y-4">
+            {currentAssignmentQ ? (
+              <>
+                <QuestionCard
+                  key={currentAssignmentQ.id}
+                  question={currentAssignmentQ}
+                  questionNumber={currentQuestionIndex + 1}
+                  totalQuestions={lesson.assignmentQuestions.length}
+                  onAnswerSubmitted={(givenAnswer, isCorrect) => {
+                    void handleAnswer(currentAssignmentQ.id, givenAnswer, isCorrect, true);
+                  }}
+                />
+
+                {currentQuestionIndex < lesson.assignmentQuestions.length - 1 ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="main"
+                    disabled={!isCurrentAssignmentAnswered}
+                    onClick={() => setCurrentQuestionIndex((prev) => prev + 1)}
+                    icon={<ArrowRightIcon size={22} />}
+                    className="w-full"
+                  >
+                    Next Assignment Question
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="main"
+                    disabled={!isCurrentAssignmentAnswered || isTransitioning}
+                    onClick={() => handleTransition("completed")}
+                    icon={<CheckIcon size={22} />}
+                    className="w-full"
+                  >
+                    Finish Lesson
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Card variant="cream" className="space-y-4">
+                <p className="font-body text-lesson text-ink">
+                  Great work! Tap below to complete this lesson.
+                </p>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="main"
+                  disabled={isTransitioning}
+                  onClick={() => handleTransition("completed")}
+                  icon={<CheckIcon size={22} />}
+                  className="w-full"
+                >
+                  Finish Lesson
+                </Button>
+              </Card>
+            )}
+          </div>
+        )}
+
+        {/* STEP 6: COMPLETED */}
+        {currentStep === "completed" && (
+          <Card variant="sun-tint" className="space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              {/* One celebration moment respecting prefers-reduced-motion */}
+              <div className="w-16 h-16 rounded-md bg-sun border-3 border-ink shadow-sm flex items-center justify-center motion-safe:animate-bounce">
+                <StarIcon size={36} className="text-ink fill-sun" />
+              </div>
+
+              <StarCounter count={50} size="large" />
+            </div>
+
+            <div className="space-y-2">
+              <h1 className="font-heading text-h1 text-ink leading-tight">
+                Well done, {activeChild.firstName}!
+              </h1>
+              <p className="font-body text-lesson text-ink max-w-[60ch]">
+                You completed {lesson.title}.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-4 bg-cream border-2 border-ink rounded-md space-y-1">
+                <span className="font-heading text-caption uppercase text-ink-soft block">
+                  Assignment Score
+                </span>
+                <span className="font-heading text-h2 text-ink">
                   {assignmentScore} / {lesson.assignmentQuestions.length} Correct
                 </span>
-                <span className="text-[10px] text-slate-500 font-bold">Assignment Score</span>
               </div>
 
-              <div className="p-4 bg-blue-50 border-2 border-blue-200 rounded-2xl">
-                <span className="text-2xl">🏆</span>
-                <span className="block font-black text-blue-700 text-sm mt-1">+50 Stars</span>
-                <span className="text-[10px] text-slate-500 font-bold">Quest Reward</span>
+              <div className="p-4 bg-leaf border-2 border-ink rounded-md space-y-1">
+                <span className="font-heading text-caption uppercase text-ink block">
+                  Lesson Status
+                </span>
+                <span className="font-heading text-h2 text-ink">
+                  Completed ({eventsRecordedCount} Events)
+                </span>
               </div>
             </div>
 
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-center gap-2 text-xs font-bold text-emerald-800">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>Event recorded to append-only learning log</span>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Link href={`/child/subject/${lesson.subjectCode}`} className="flex-1">
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="main"
+                  icon={<ArrowRightIcon size={22} />}
+                  className="w-full"
+                >
+                  Back to Lessons
+                </Button>
+              </Link>
+              <Link href="/child/home" className="flex-1">
+                <Button type="button" variant="secondary" size="main" className="w-full">
+                  Subjects Home
+                </Button>
+              </Link>
             </div>
-
-            <Link
-              href="/child/home"
-              className="w-full min-h-[54px] py-3.5 px-6 bg-blue-600 hover:bg-blue-700 text-white font-black text-base rounded-2xl shadow-lg shadow-blue-200 flex items-center justify-center gap-2 cursor-pointer transition-all block"
-            >
-              <span>Back to Quest Quarters</span>
-            </Link>
-          </div>
+          </Card>
         )}
       </div>
 
-      <footer className="pb-3 text-center">
-        <p className="text-[11px] text-slate-400">
-          KidHubby Lesson Loop Engine • Milestone 2 Part C
+      <footer className="pt-6 pb-2 text-center">
+        <p className="font-body text-caption text-ink-soft">
+          KidHubby Guided Lesson • Step {STEP_LABELS[currentStep].stepNumber} of 6
         </p>
       </footer>
     </div>

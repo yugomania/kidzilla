@@ -1,5 +1,7 @@
 // Module: curriculum
-// Public interface for curriculum levels, subjects, topics, and lessons
+// Public interface for curriculum levels, subjects, topics, and working-level-driven lesson loaders
+
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type GradeLevel = "grade_1" | "grade_2" | "grade_3";
 export type SubjectCode = "english" | "mathematics";
@@ -23,8 +25,312 @@ export interface LessonSummary {
   id: string;
   topicId: string;
   title: string;
+  shortExplanation: string;
   orderIndex: number;
-  objectivesCount: number;
+  durationMinutes: number;
+  isSample: boolean;
+}
+
+export interface TopicGroup {
+  id: string;
+  title: string;
+  description: string;
+  strandTitle: string;
+  lessons: LessonSummary[];
+}
+
+export interface ApprovedLessonQuestion {
+  id: string;
+  lessonId: string;
+  objectiveId?: string;
+  type: "multiple_choice" | "true_false" | "tap_to_match" | "number_entry";
+  prompt: string;
+  options: string[];
+  correctAnswer: string;
+  explanation: string;
+  isAssignment: boolean;
+  status: "approved";
+  orderIndex: number;
+}
+
+export interface LessonBundle {
+  id: string;
+  topicId: string;
+  subjectCode: SubjectCode;
+  gradeLevel: GradeLevel;
+  title: string;
+  shortExplanation: string;
+  orderIndex: number;
+  durationSeconds: number;
+  primaryYoutubeId: string | null;
+  fallbackYoutubeId: string | null;
+  objectives: string[];
+  practiceQuestions: ApprovedLessonQuestion[];
+  assignmentQuestions: ApprovedLessonQuestion[];
+}
+
+/**
+ * Resolves the child's WORKING LEVEL for a given subject from child_subject_levels,
+ * falling back to schoolGrade only when no subject working-level row exists.
+ */
+export async function resolveSubjectWorkingLevel(
+  supabase: SupabaseClient,
+  childId: string,
+  subjectCode: SubjectCode,
+  schoolGrade: GradeLevel
+): Promise<GradeLevel> {
+  const { data, error } = await supabase
+    .from("child_subject_levels")
+    .select("working_level")
+    .eq("child_id", childId)
+    .eq("subject_code", subjectCode)
+    .maybeSingle();
+
+  if (!error && data?.working_level) {
+    return data.working_level as GradeLevel;
+  }
+
+  return schoolGrade;
+}
+
+/**
+ * Fetches topics and lessons for the child's WORKING LEVEL in a subject
+ * (never using the child's school grade when a working level is stored).
+ */
+export async function fetchLessonsForChildSubject(params: {
+  supabase: SupabaseClient;
+  childId: string;
+  subjectCode: SubjectCode;
+  schoolGrade: GradeLevel;
+}): Promise<{ workingLevel: GradeLevel; topics: TopicGroup[] }> {
+  const workingLevel = await resolveSubjectWorkingLevel(
+    params.supabase,
+    params.childId,
+    params.subjectCode,
+    params.schoolGrade
+  );
+
+  const topics = await fetchTopicsAndLessonsByLevel(
+    params.supabase,
+    params.subjectCode,
+    workingLevel
+  );
+
+  return { workingLevel, topics };
+}
+
+/**
+ * Fetches topics and lessons for a specific subject + curriculum level.
+ */
+export async function fetchTopicsAndLessonsByLevel(
+  supabase: SupabaseClient,
+  subjectCode: SubjectCode,
+  levelCode: GradeLevel
+): Promise<TopicGroup[]> {
+  const { data: levelRow, error: levelErr } = await supabase
+    .from("levels")
+    .select("id")
+    .eq("code", levelCode)
+    .maybeSingle();
+
+  if (levelErr || !levelRow?.id) {
+    return [];
+  }
+
+  const { data: subjectRow, error: subjectErr } = await supabase
+    .from("subjects")
+    .select("id")
+    .eq("level_id", levelRow.id)
+    .eq("code", subjectCode)
+    .maybeSingle();
+
+  if (subjectErr || !subjectRow?.id) {
+    return [];
+  }
+
+  const { data: strands } = await supabase
+    .from("strands")
+    .select("id, title, order_index")
+    .eq("subject_id", subjectRow.id)
+    .order("order_index", { ascending: true });
+
+  if (!strands || strands.length === 0) {
+    return [];
+  }
+
+  const strandIds = strands.map((s) => s.id as string);
+  const strandTitleMap = new Map(strands.map((s) => [s.id as string, s.title as string]));
+
+  const { data: topics } = await supabase
+    .from("topics")
+    .select("id, strand_id, title, description, order_index")
+    .in("strand_id", strandIds)
+    .order("order_index", { ascending: true });
+
+  if (!topics || topics.length === 0) {
+    return [];
+  }
+
+  const topicIds = topics.map((t) => t.id as string);
+  const { data: lessons } = await supabase
+    .from("lessons")
+    .select("id, topic_id, title, short_explanation, order_index, is_sample")
+    .in("topic_id", topicIds)
+    .order("order_index", { ascending: true });
+
+  const lessonIds = (lessons ?? []).map((l) => l.id as string);
+  const durationMap = new Map<string, number>();
+  if (lessonIds.length > 0) {
+    const { data: resources } = await supabase
+      .from("lesson_resources")
+      .select("lesson_id, duration_seconds")
+      .in("lesson_id", lessonIds)
+      .eq("status", "approved");
+
+    for (const r of resources ?? []) {
+      durationMap.set(r.lesson_id as string, r.duration_seconds as number);
+    }
+  }
+
+  return topics
+    .map((topic) => {
+      const topicLessons: LessonSummary[] = (lessons ?? [])
+        .filter((l) => l.topic_id === topic.id)
+        .map((l) => ({
+          id: l.id as string,
+          topicId: l.topic_id as string,
+          title: l.title as string,
+          shortExplanation: l.short_explanation as string,
+          orderIndex: l.order_index as number,
+          durationMinutes: Math.max(
+            1,
+            Math.round((durationMap.get(l.id as string) ?? 180) / 60)
+          ),
+          isSample: Boolean(l.is_sample),
+        }));
+
+      return {
+        id: topic.id as string,
+        title: topic.title as string,
+        description: (topic.description as string | null) ?? "",
+        strandTitle: strandTitleMap.get(topic.strand_id as string) ?? "",
+        lessons: topicLessons,
+      };
+    })
+    .filter((group) => group.lessons.length > 0);
+}
+
+/**
+ * Loads a complete lesson bundle from Supabase, including ONLY approved
+ * lesson_resources and ONLY questions with status = 'approved'.
+ */
+export async function fetchLessonBundle(
+  supabase: SupabaseClient,
+  lessonId: string
+): Promise<LessonBundle | null> {
+  const { data: lessonRow, error: lessonErr } = await supabase
+    .from("lessons")
+    .select("id, topic_id, title, short_explanation, order_index")
+    .eq("id", lessonId)
+    .maybeSingle();
+
+  if (lessonErr || !lessonRow) {
+    return null;
+  }
+
+  // Resolve subject & grade level via topic -> strand -> subject -> level
+  let subjectCode: SubjectCode = "mathematics";
+  let gradeLevel: GradeLevel = "grade_1";
+
+  const { data: topicRow } = await supabase
+    .from("topics")
+    .select("strand_id")
+    .eq("id", lessonRow.topic_id)
+    .maybeSingle();
+
+  if (topicRow?.strand_id) {
+    const { data: strandRow } = await supabase
+      .from("strands")
+      .select("subject_id")
+      .eq("id", topicRow.strand_id)
+      .maybeSingle();
+
+    if (strandRow?.subject_id) {
+      const { data: subjectRow } = await supabase
+        .from("subjects")
+        .select("code, level_id")
+        .eq("id", strandRow.subject_id)
+        .maybeSingle();
+
+      if (subjectRow) {
+        subjectCode = subjectRow.code as SubjectCode;
+        const { data: levelRow } = await supabase
+          .from("levels")
+          .select("code")
+          .eq("id", subjectRow.level_id)
+          .maybeSingle();
+        if (levelRow?.code) {
+          gradeLevel = levelRow.code as GradeLevel;
+        }
+      }
+    }
+  }
+
+  const [{ data: objectiveRows }, { data: resourceRow }, { data: questionRows }] =
+    await Promise.all([
+      supabase
+        .from("objectives")
+        .select("description, order_index")
+        .eq("lesson_id", lessonId)
+        .order("order_index", { ascending: true }),
+      supabase
+        .from("lesson_resources")
+        .select("primary_youtube_id, fallback_youtube_id, duration_seconds, status")
+        .eq("lesson_id", lessonId)
+        .eq("status", "approved")
+        .maybeSingle(),
+      supabase
+        .from("questions")
+        .select(
+          "id, lesson_id, objective_id, type, prompt, options, correct_answer, explanation, is_assignment, status, order_index"
+        )
+        .eq("lesson_id", lessonId)
+        .eq("status", "approved")
+        .order("order_index", { ascending: true }),
+    ]);
+
+  const approvedQuestions: ApprovedLessonQuestion[] = (questionRows ?? [])
+    .filter((q) => q.status === "approved")
+    .map((q) => ({
+      id: q.id as string,
+      lessonId: q.lesson_id as string,
+      objectiveId: (q.objective_id as string | null) ?? undefined,
+      type: q.type as ApprovedLessonQuestion["type"],
+      prompt: q.prompt as string,
+      options: Array.isArray(q.options) ? (q.options as string[]) : [],
+      correctAnswer: q.correct_answer as string,
+      explanation: q.explanation as string,
+      isAssignment: Boolean(q.is_assignment),
+      status: "approved",
+      orderIndex: q.order_index as number,
+    }));
+
+  return {
+    id: lessonRow.id as string,
+    topicId: lessonRow.topic_id as string,
+    subjectCode,
+    gradeLevel,
+    title: lessonRow.title as string,
+    shortExplanation: lessonRow.short_explanation as string,
+    orderIndex: lessonRow.order_index as number,
+    durationSeconds: (resourceRow?.duration_seconds as number | undefined) ?? 180,
+    primaryYoutubeId: (resourceRow?.primary_youtube_id as string | undefined) ?? null,
+    fallbackYoutubeId:
+      (resourceRow?.fallback_youtube_id as string | null | undefined) ?? null,
+    objectives: (objectiveRows ?? []).map((o) => o.description as string),
+    practiceQuestions: approvedQuestions.filter((q) => !q.isAssignment),
+    assignmentQuestions: approvedQuestions.filter((q) => q.isAssignment),
+  };
 }
 
 export const CURRICULUM_MODULE = "curriculum";
