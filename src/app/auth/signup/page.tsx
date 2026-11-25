@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Sparkles, Mail, Lock, ShieldCheck, ArrowRight } from "lucide-react";
+import { Button, Card, FeedbackBanner } from "@/components/design";
+import { ArrowRightIcon, CheckIcon, LockIcon, StarIcon } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
 
 export default function SignUpPage() {
@@ -11,139 +12,203 @@ export default function SignUpPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [isResending, setIsResending] = useState(false);
+  const [awaitingVerification, setAwaitingVerification] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setErrorMsg(null);
-    setMessage(null);
+    setStatusMessage(null);
 
     try {
       const supabase = createClient();
+      const trimmedEmail = email.trim();
+      const emailRedirectTo = `${window.location.origin}/auth/callback`;
+
       const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
+        email: trimmedEmail,
         password,
+        options: {
+          emailRedirectTo,
+        },
       });
 
       if (error) {
-        // Provide friendly local handling or fallback
-        if (error.message.includes("fetch failed") || error.message.includes("network")) {
-          // Local fallback simulation for testing without Docker
-          localStorage.setItem("kidhubby_parent_session", JSON.stringify({ email, id: "local_parent_id" }));
-          router.push("/onboarding/consent");
-          return;
-        }
         setErrorMsg(error.message);
         return;
       }
 
-      if (data.session) {
-        // Direct session created
-        router.push("/onboarding/consent");
-      } else {
-        // Email verification required
-        setMessage(
-          "Verification email sent! Please check your inbox or proceed to consent for local evaluation."
+      if (data.session && data.user) {
+        // Confirm parent row exists when session is active immediately
+        await supabase.from("parents").upsert(
+          {
+            id: data.user.id,
+            email: data.user.email ?? trimmedEmail,
+            role: "parent",
+          },
+          { onConflict: "id", ignoreDuplicates: true }
         );
-        setTimeout(() => {
-          router.push("/onboarding/consent");
-        }, 1500);
+        router.push("/onboarding/consent");
+        return;
       }
+
+      // Local Supabase with enable_confirmations = true sends link to Mailpit
+      setAwaitingVerification(true);
+      setStatusMessage(
+        "Verification email sent. Open the confirmation link in your inbox (locally: Mailpit at http://127.0.0.1:54324) to verify and continue."
+      );
     } catch {
-      // Local fallback for testing
-      localStorage.setItem("kidhubby_parent_session", JSON.stringify({ email, id: "local_parent_id" }));
-      router.push("/onboarding/consent");
+      setErrorMsg("Could not reach local authentication service. Please check Supabase is running.");
     } finally {
       setIsLoading(false);
     }
   };
 
+  const handleResendVerification = async () => {
+    if (!email.trim()) return;
+    setIsResending(true);
+    setErrorMsg(null);
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email: email.trim(),
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+
+      if (error) {
+        setErrorMsg(error.message);
+      } else {
+        setStatusMessage(
+          "A fresh verification email has been sent. Check your inbox (or Mailpit at http://127.0.0.1:54324)."
+        );
+      }
+    } catch {
+      setErrorMsg("Unable to resend verification email right now.");
+    } finally {
+      setIsResending(false);
+    }
+  };
+
   return (
-    <div className="flex flex-col flex-1 p-6 justify-between max-w-md mx-auto w-full text-center">
-      {/* Top Header */}
-      <header className="pt-6 flex flex-col items-center">
-        <div className="w-16 h-16 bg-blue-600 rounded-3xl flex items-center justify-center shadow-lg shadow-blue-200 mb-3">
-          <Sparkles className="w-8 h-8 text-yellow-300" />
-        </div>
-        <h1 className="text-2xl font-black text-slate-800 tracking-tight">
-          Create Parent Account
-        </h1>
-        <p className="text-xs text-slate-500 mt-1 max-w-xs">
-          Accounts are parent-owned. Children have private profiles with no email required.
-        </p>
-      </header>
-
-      {/* Sign Up Form */}
-      <form onSubmit={handleSignUp} className="my-6 space-y-4 text-left">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-            Parent Email Address
-          </label>
-          <div className="relative">
-            <Mail className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="parent@example.com"
-              required
-              className="w-full pl-12 pr-4 py-3.5 bg-slate-50 border-2 border-slate-200 rounded-2xl focus:border-blue-600 focus:bg-white focus:outline-none font-bold text-slate-800 text-sm min-h-[52px]"
-            />
+    <div className="flex flex-col flex-1 p-6 justify-between bg-cream min-h-screen">
+      <div className="space-y-6">
+        <header className="pt-4 space-y-2">
+          <div className="w-14 h-14 bg-sun rounded-md border-3 border-ink shadow-sm flex items-center justify-center">
+            <StarIcon size={28} className="text-ink fill-sun" />
           </div>
+          <h1 className="font-heading text-h1 text-ink">Create Parent Account</h1>
+          <p className="font-body text-body text-ink-soft max-w-[46ch]">
+            Accounts belong to parents. Children get simple profiles with no email address.
+          </p>
+        </header>
+
+        <Card variant="paper" isParentMode>
+          {awaitingVerification ? (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-leaf border-2 border-ink flex items-center justify-center shrink-0">
+                  <CheckIcon size={20} className="text-ink" />
+                </div>
+                <h2 className="font-heading text-h2 text-ink">Verify Your Email</h2>
+              </div>
+
+              <p className="font-body text-body text-ink">{statusMessage}</p>
+
+              <div className="p-3 bg-sun-tint border-2 border-ink rounded-sm font-body text-caption text-ink">
+                After clicking the link in your email, you will continue straight to the parental consent step.
+              </div>
+
+              {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
+
+              <div className="flex flex-col gap-3 pt-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isResending}
+                  onClick={handleResendVerification}
+                  className="w-full"
+                >
+                  {isResending ? "Sending..." : "Resend Verification Email"}
+                </Button>
+                <Link href="/auth/login" className="block">
+                  <Button type="button" variant="primary" className="w-full">
+                    Go to Parent Log In
+                  </Button>
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSignUp} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="signup-email"
+                  className="block font-heading text-caption uppercase tracking-wider text-ink mb-1.5"
+                >
+                  Parent Email Address
+                </label>
+                <input
+                  id="signup-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="parent@example.com"
+                  required
+                  className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="signup-password"
+                  className="block font-heading text-caption uppercase tracking-wider text-ink mb-1.5"
+                >
+                  Choose Password
+                </label>
+                <input
+                  id="signup-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  minLength={6}
+                  required
+                  className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
+                />
+              </div>
+
+              {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
+
+              <Button
+                type="submit"
+                variant="primary"
+                size="main"
+                disabled={isLoading}
+                icon={<ArrowRightIcon size={20} />}
+                className="w-full"
+              >
+                {isLoading ? "Creating Account..." : "Sign Up & Verify Email"}
+              </Button>
+            </form>
+          )}
+        </Card>
+      </div>
+
+      <footer className="pt-6 pb-2 space-y-3 text-center">
+        <div className="inline-flex items-center gap-2 px-4 py-2 bg-sun-tint border-2 border-ink rounded-full font-body text-caption text-ink">
+          <LockIcon size={18} className="text-ink" />
+          <span>Parent-owned accounts • Child data minimised</span>
         </div>
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-            Choose Password
-          </label>
-          <div className="relative">
-            <Lock className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 6 characters"
-              minLength={6}
-              required
-              className="w-full pl-12 pr-4 py-3.5 bg-slate-50 border-2 border-slate-200 rounded-2xl focus:border-blue-600 focus:bg-white focus:outline-none font-bold text-slate-800 text-sm min-h-[52px]"
-            />
-          </div>
-        </div>
-
-        {errorMsg && (
-          <div className="p-3 bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold rounded-xl">
-            {errorMsg}
-          </div>
-        )}
-
-        {message && (
-          <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold rounded-xl">
-            {message}
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="w-full min-h-[54px] py-3.5 px-6 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-base rounded-2xl shadow-lg shadow-blue-200 flex items-center justify-center gap-2 cursor-pointer transition-all"
-        >
-          {isLoading ? "Creating Account..." : "Continue to Consent"}
-          <ArrowRight className="w-5 h-5" />
-        </button>
-      </form>
-
-      {/* Safety Notice & Footer Links */}
-      <footer className="pb-4 space-y-4">
-        <div className="flex items-center justify-center gap-2 text-xs font-medium text-slate-500 bg-slate-50 py-2.5 px-3 rounded-xl border border-slate-200">
-          <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>COPPA & NDPA child-privacy compliant design.</span>
-        </div>
-
-        <p className="text-xs text-slate-500">
+        <p className="font-body text-caption text-ink-soft">
           Already have an account?{" "}
-          <Link href="/auth/login" className="font-extrabold text-blue-600 hover:underline">
+          <Link href="/auth/login" className="font-heading text-ink underline">
             Log In
           </Link>
         </p>

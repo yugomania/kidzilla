@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
+import { NextRequest } from "next/server";
+import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { middleware, ACTIVE_CHILD_COOKIE } from "../src/middleware";
 import type { Database } from "../src/types/database.types";
 
 interface LocalSupabaseConfig {
@@ -36,10 +39,16 @@ function resolveLocalSupabaseConfig(): LocalSupabaseConfig {
 
   if (!url || !anonKey || !serviceRoleKey) {
     try {
-      const statusOutput = execFileSync("npx", ["supabase", "status", "-o", "env"], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const statusOutput = execFileSync(
+        process.platform === "win32"
+          ? "node_modules\\.bin\\supabase.cmd"
+          : "node_modules/.bin/supabase",
+        ["status", "-o", "env"],
+        {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        }
+      );
       const parsed = parseEnvLines(statusOutput);
       url = url || parsed.API_URL;
       anonKey = anonKey || parsed.ANON_KEY || parsed.PUBLISHABLE_KEY;
@@ -84,7 +93,7 @@ async function createTestUserClient(
 
   const { error: parentInsertErr } = await serviceClient
     .from("parents")
-    .insert({ id: userId, email, role });
+    .upsert({ id: userId, email, role }, { onConflict: "id" });
   expect(parentInsertErr).toBeNull();
 
   const client = createClient<Database>(config.url, config.anonKey, {
@@ -120,7 +129,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     serviceClient = createClient<Database>(config.url, config.serviceRoleKey, {
       auth: { persistSession: false },
     });
-  });
+  }, 30000);
 
   afterAll(async () => {
     for (const userId of cleanupUserIds) {
@@ -392,6 +401,58 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(deleteAttempt).toHaveLength(0);
   });
 
+  it("blocks child creation at the database level until a consent row exists for that parent", async () => {
+    const runId = `${Date.now()}_consent_gate`;
+    const parentUser = await createTestUserClient(
+      config,
+      serviceClient,
+      `consent_gate_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+
+    // 1. Verify auth sign-up created the parents row automatically
+    const { data: parentRow, error: parentReadErr } = await parentUser.client
+      .from("parents")
+      .select("id, role")
+      .eq("id", parentUser.userId)
+      .single();
+    expect(parentReadErr).toBeNull();
+    expect(parentRow?.role).toBe("parent");
+
+    // 2. Attempting to insert a child BEFORE consent MUST fail at DB RLS level
+    const { error: blockedChildErr } = await parentUser.client.from("children").insert({
+      parent_id: parentUser.userId,
+      first_name: "Blocked",
+      avatar: "avatar_lion",
+      grade_level: "grade_1",
+      daily_time_limit_minutes: 20,
+    });
+    expect(blockedChildErr).not.toBeNull();
+
+    // 3. Record placeholder consent
+    const { error: consentErr } = await parentUser.client.from("consents").insert({
+      parent_id: parentUser.userId,
+      consent_version: "placeholder-0.1",
+    });
+    expect(consentErr).toBeNull();
+
+    // 4. Child creation now succeeds
+    const { data: allowedChild, error: allowedErr } = await parentUser.client
+      .from("children")
+      .insert({
+        parent_id: parentUser.userId,
+        first_name: "Ada",
+        avatar: "avatar_owl",
+        grade_level: "grade_1",
+        daily_time_limit_minutes: 20,
+      })
+      .select()
+      .single();
+    expect(allowedErr).toBeNull();
+    expect(allowedChild?.first_name).toBe("Ada");
+  });
+
   it("stores school grade and per-subject working level separately and blocks cross-parent access to child_subject_levels", async () => {
     const runId = `${Date.now()}_levels`;
     const parentA = await createTestUserClient(
@@ -408,6 +469,15 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       "parent",
       cleanupUserIds
     );
+
+    await parentA.client.from("consents").insert({
+      parent_id: parentA.userId,
+      consent_version: "placeholder-0.1",
+    });
+    await parentB.client.from("consents").insert({
+      parent_id: parentB.userId,
+      consent_version: "placeholder-0.1",
+    });
 
     // Child A is in Grade 3 at school, working at Grade 2 in Mathematics and Grade 3 in English
     const { data: childA, error: childAErr } = await parentA.client
@@ -740,6 +810,11 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       cleanupUserIds
     );
 
+    await parentA.client.from("consents").insert({
+      parent_id: parentA.userId,
+      consent_version: "placeholder-0.1",
+    });
+
     const { data: childA } = await parentA.client
       .from("children")
       .insert({
@@ -870,6 +945,9 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     });
     cleanupUserIds.push(freshAuth.user!.id);
 
+    // Remove trigger-created parents row so freshClient tests INSERT RLS directly
+    await serviceClient.from("parents").delete().eq("id", freshAuth.user!.id);
+
     const freshClient = createClient<Database>(config.url, config.anonKey, {
       auth: { persistSession: false },
     });
@@ -892,6 +970,11 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       "parent",
       cleanupUserIds
     );
+
+    await parentUser.client.from("consents").insert({
+      parent_id: parentUser.userId,
+      consent_version: "placeholder-0.1",
+    });
 
     const { error: longNameErr } = await parentUser.client.from("children").insert({
       parent_id: parentUser.userId,
@@ -919,5 +1002,133 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       daily_time_limit_minutes: 200,
     });
     expect(badLimitErr).not.toBeNull();
+  });
+
+  it("enforces server-side route protection in middleware so a parent cannot open another parent's child", async () => {
+    const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const prevAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = config.url;
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = config.anonKey;
+
+    try {
+      const runId = `${Date.now()}_middleware`;
+      const emailA = `mw_a_${runId}@test.local`;
+      const emailB = `mw_b_${runId}@test.local`;
+      const password = "TestPassword123!";
+
+      const parentA = await createTestUserClient(
+        config,
+        serviceClient,
+        emailA,
+        "parent",
+        cleanupUserIds
+      );
+      const parentB = await createTestUserClient(
+        config,
+        serviceClient,
+        emailB,
+        "parent",
+        cleanupUserIds
+      );
+
+      await parentA.client.from("consents").insert({
+        parent_id: parentA.userId,
+        consent_version: "placeholder-0.1",
+      });
+      await parentB.client.from("consents").insert({
+        parent_id: parentB.userId,
+        consent_version: "placeholder-0.1",
+      });
+
+      const { data: childA } = await parentA.client
+        .from("children")
+        .insert({
+          parent_id: parentA.userId,
+          first_name: "Simi",
+          avatar: "avatar_owl",
+          grade_level: "grade_1",
+          daily_time_limit_minutes: 20,
+        })
+        .select("id")
+        .single();
+
+      const { data: childB } = await parentB.client
+        .from("children")
+        .insert({
+          parent_id: parentB.userId,
+          first_name: "Zain",
+          avatar: "avatar_lion",
+          grade_level: "grade_2",
+          daily_time_limit_minutes: 25,
+        })
+        .select("id")
+        .single();
+
+      // 1. Unauthenticated requests to /family and /child/home redirect to /auth/login
+      const unauthFamilyRes = await middleware(new NextRequest("http://127.0.0.1:3000/family"));
+      expect(unauthFamilyRes.status).toBe(307);
+      expect(unauthFamilyRes.headers.get("location")).toContain("/auth/login");
+
+      const unauthChildRes = await middleware(new NextRequest("http://127.0.0.1:3000/child/home"));
+      expect(unauthChildRes.status).toBe(307);
+      expect(unauthChildRes.headers.get("location")).toContain("/auth/login");
+
+      // 2. Sign in Parent B via @supabase/ssr to obtain real server auth cookies
+      const cookieJar = new Map<string, string>();
+      const ssrClientB = createServerClient<Database>(config.url, config.anonKey, {
+        cookies: {
+          getAll() {
+            return Array.from(cookieJar.entries()).map(([name, value]) => ({ name, value }));
+          },
+          setAll(cookiesToSet: Array<{ name: string; value: string }>) {
+            for (const { name, value } of cookiesToSet) {
+              if (value) {
+                cookieJar.set(name, value);
+              } else {
+                cookieJar.delete(name);
+              }
+            }
+          },
+        },
+      });
+      const { error: ssrLoginErr } = await ssrClientB.auth.signInWithPassword({
+        email: emailB,
+        password,
+      });
+      expect(ssrLoginErr).toBeNull();
+
+      const formatCookies = (extra: Record<string, string>) => {
+        const merged = new Map(cookieJar);
+        for (const [k, v] of Object.entries(extra)) merged.set(k, v);
+        return Array.from(merged.entries())
+          .map(([k, v]) => `${k}=${v}`)
+          .join("; ");
+      };
+
+      // 3. Parent B trying to open Parent A's child at /child/home MUST be redirected to /family
+      const crossChildReq = new NextRequest("http://127.0.0.1:3000/child/home", {
+        headers: {
+          cookie: formatCookies({ [ACTIVE_CHILD_COOKIE]: childA!.id }),
+        },
+      });
+      const crossChildRes = await middleware(crossChildReq);
+      expect(crossChildRes.status).toBe(307);
+      expect(new URL(crossChildRes.headers.get("location")!).pathname).toBe("/family");
+
+      // 4. Parent B opening their own child at /child/home passes server-side protection
+      const ownChildReq = new NextRequest("http://127.0.0.1:3000/child/home", {
+        headers: {
+          cookie: formatCookies({ [ACTIVE_CHILD_COOKIE]: childB!.id }),
+        },
+      });
+      const ownChildRes = await middleware(ownChildReq);
+      expect(ownChildRes.status).toBe(200);
+      expect(ownChildRes.headers.get("location")).toBeNull();
+    } finally {
+      if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+      if (prevAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
+    }
   });
 });

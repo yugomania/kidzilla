@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { Lock, RefreshCw, X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Button, Card, FeedbackBanner } from "@/components/design";
+import { CloseIcon, LockIcon, RefreshIcon } from "@/components/icons";
 import {
   generateParentGateChallenge,
   verifyParentGateResponse,
@@ -44,85 +45,95 @@ export default function ParentGateModal({
     if (verifyParentGateResponse(userAnswer, challenge.answer)) {
       onSuccess();
     } else {
-      setErrorMsg("That wasn't quite right. Please try another problem.");
-      refreshChallenge();
+      setChallenge(generateParentGateChallenge());
+      setUserAnswer("");
+      setErrorMsg("That answer did not match. Try the new question above.");
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-      <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl border-2 border-slate-100 flex flex-col">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2 text-slate-800">
-            <div className="p-2 bg-blue-100 text-blue-600 rounded-xl">
-              <Lock className="w-5 h-5" />
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/60"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="parent-gate-title"
+    >
+      <Card variant="paper" isParentMode className="w-full max-w-md space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b-2 border-ink/20">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-sm bg-sun-tint border-2 border-ink flex items-center justify-center shrink-0">
+              <LockIcon size={22} className="text-ink" />
             </div>
-            <h2 className="text-lg font-extrabold">{title}</h2>
+            <h2 id="parent-gate-title" className="font-heading text-h2 text-ink">
+              {title}
+            </h2>
           </div>
-          <button
+
+          <Button
             type="button"
+            variant="quiet"
             onClick={onCancel}
-            className="p-2 text-slate-400 hover:text-slate-600 rounded-xl"
             aria-label="Close parent gate"
+            className="min-h-[48px] px-3"
           >
-            <X className="w-5 h-5" />
-          </button>
+            <CloseIcon size={22} className="text-ink" />
+          </Button>
         </div>
 
-        <p className="text-xs text-slate-500 mt-3">
-          To exit Child Mode, please solve this math problem to prove you are an adult:
+        <p className="font-body text-body text-ink-soft">
+          To leave Child Mode, solve this question to confirm a grown-up is here:
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-4">
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center">
-            <span className="text-2xl font-black text-slate-800 tracking-wider">
-              {challenge.question}
-            </span>
-            <button
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="p-4 bg-sun-tint border-2 border-ink rounded-sm text-center space-y-2">
+            <span className="block font-heading text-h1 text-ink">{challenge.question}</span>
+            <Button
               type="button"
+              variant="quiet"
               onClick={refreshChallenge}
-              className="mt-2 text-xs text-blue-600 hover:text-blue-800 flex items-center justify-center gap-1 mx-auto"
+              icon={<RefreshIcon size={18} />}
+              className="min-h-[48px]"
             >
-              <RefreshCw className="w-3 h-3" /> New question
-            </button>
+              New Question
+            </Button>
           </div>
 
-          <input
-            type="number"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            value={userAnswer}
-            onChange={(e) => {
-              setUserAnswer(e.target.value);
-              setErrorMsg("");
-            }}
-            placeholder="Enter answer"
-            className="w-full text-center text-xl font-bold py-3.5 px-4 bg-white border-2 border-slate-300 rounded-2xl focus:border-blue-600 focus:outline-none min-h-[52px]"
-            autoFocus
-          />
+          <div>
+            <label htmlFor="parent-gate-answer" className="sr-only">
+              Your numeric answer
+            </label>
+            <input
+              id="parent-gate-answer"
+              type="number"
+              inputMode="numeric"
+              value={userAnswer}
+              onChange={(e) => {
+                setUserAnswer(e.target.value);
+                setErrorMsg("");
+              }}
+              placeholder="Enter answer"
+              autoFocus
+              className="w-full text-center font-body text-math text-ink py-3 px-4 bg-cream border-2 border-ink rounded-sm min-h-[56px] focus-ring"
+            />
+          </div>
 
-          {errorMsg && (
-            <p className="text-xs text-rose-600 font-semibold text-center">{errorMsg}</p>
-          )}
+          {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
 
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-sm min-h-[48px]"
-            >
-              Cancel
-            </button>
-            <button
+          <div className="flex gap-3">
+            <Button type="button" variant="secondary" onClick={onCancel} className="flex-1">
+              Stay in Child Mode
+            </Button>
+            <Button
               type="submit"
+              variant="primary"
               disabled={!userAnswer.trim()}
-              className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-bold rounded-xl text-sm min-h-[48px] shadow-md shadow-blue-200"
+              className="flex-1"
             >
               Unlock
-            </button>
+            </Button>
           </div>
         </form>
-      </div>
+      </Card>
     </div>
   );
 }

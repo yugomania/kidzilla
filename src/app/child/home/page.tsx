@@ -1,22 +1,45 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import {
-  Lock,
-  Clock,
-  Sparkles,
-  Calculator,
-  BookOpen,
-  ArrowRight,
-  ShieldCheck,
-} from "lucide-react";
+  AVATAR_PALETTE_OPTIONS,
+  Button,
+  Card,
+  SpeakerButton,
+} from "@/components/design";
+import { IllustrationPlaceholder, LockIcon } from "@/components/icons";
+import ParentGateModal from "@/components/ParentGateModal";
+import { createClient } from "@/lib/supabase/client";
 import {
-  AVATAR_OPTIONS,
+  canAccessChildProfile,
+  defaultWorkingLevels,
   type ChildProfile,
 } from "@/modules/identity";
-import ParentGateModal from "@/components/ParentGateModal";
+import type { GradeLevel } from "@/types/database.types";
+
+const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
+
+function getCookieValue(name: string): string | null {
+  const prefix = `${name}=`;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
+function clearActiveChildSelection() {
+  document.cookie = `${ACTIVE_CHILD_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+  localStorage.removeItem(ACTIVE_CHILD_COOKIE);
+}
+
+function formatGradeLabel(grade: GradeLevel): string {
+  return grade.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 export default function ChildHomePage() {
   const router = useRouter();
@@ -24,159 +47,178 @@ export default function ChildHomePage() {
   const [isGateOpen, setIsGateOpen] = useState(false);
 
   useEffect(() => {
-    const stored = localStorage.getItem("kidhubby_active_child");
-    if (stored) {
-      try {
-        setActiveChild(JSON.parse(stored));
-      } catch {
-        router.push("/family");
+    async function loadVerifiedChild() {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        router.replace("/auth/login");
+        return;
       }
-    } else {
-      router.push("/family");
+
+      const selectedId =
+        getCookieValue(ACTIVE_CHILD_COOKIE) || localStorage.getItem(ACTIVE_CHILD_COOKIE);
+
+      if (!selectedId) {
+        router.replace("/family");
+        return;
+      }
+
+      // RLS + explicit parent_id check ensure child belongs to the logged-in parent
+      const { data: childRow } = await supabase
+        .from("children")
+        .select("*")
+        .eq("id", selectedId)
+        .eq("parent_id", user.id)
+        .maybeSingle();
+
+      if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
+        clearActiveChildSelection();
+        router.replace("/family");
+        return;
+      }
+
+      const schoolGrade = childRow.grade_level as GradeLevel;
+      const defaults = defaultWorkingLevels(schoolGrade);
+
+      const { data: subjectLevels } = await supabase
+        .from("child_subject_levels")
+        .select("subject_code, working_level")
+        .eq("child_id", childRow.id);
+
+      let englishLevel = defaults.english;
+      let mathLevel = defaults.mathematics;
+      for (const row of subjectLevels ?? []) {
+        if (row.subject_code === "english") {
+          englishLevel = row.working_level as GradeLevel;
+        } else if (row.subject_code === "mathematics") {
+          mathLevel = row.working_level as GradeLevel;
+        }
+      }
+
+      setActiveChild({
+        id: childRow.id as string,
+        parentId: childRow.parent_id as string,
+        firstName: childRow.first_name as string,
+        avatar: childRow.avatar as string,
+        gradeLevel: schoolGrade,
+        englishLevel,
+        mathLevel,
+        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes as number,
+        createdAt: childRow.created_at as string,
+        updatedAt: childRow.updated_at as string,
+      });
     }
+
+    loadVerifiedChild();
   }, [router]);
 
   if (!activeChild) {
     return (
-      <div className="flex flex-1 items-center justify-center p-6 text-slate-500 font-bold">
-        Loading Child Home...
+      <div className="flex flex-1 items-center justify-center p-6 bg-cream font-heading text-h2 text-ink">
+        Opening your space...
       </div>
     );
   }
 
-  const avatarMeta =
-    AVATAR_OPTIONS.find((a) => a.id === activeChild.avatar) || AVATAR_OPTIONS[0];
+  const avatarOption =
+    AVATAR_PALETTE_OPTIONS.find((a) => a.id === activeChild.avatar) || AVATAR_PALETTE_OPTIONS[0];
+  const density = activeChild.gradeLevel === "grade_1" ? "early" : "standard";
 
   const handleExitSuccess = () => {
     setIsGateOpen(false);
-    localStorage.removeItem("kidhubby_active_child");
+    clearActiveChildSelection();
     router.push("/family");
   };
 
   return (
-    <div className="flex flex-col flex-1 p-5 max-w-md mx-auto w-full justify-between bg-gradient-to-b from-sky-50 via-white to-amber-50 min-h-screen text-center">
-      {/* Child Header Banner */}
-      <div>
-        <header className="flex items-center justify-between pt-2 pb-4">
-          <div className="flex items-center gap-3 text-left">
-            <div
-              className={`w-14 h-14 ${avatarMeta.bg} rounded-3xl flex items-center justify-center text-3xl shadow-md border-2 border-white ring-2 ring-blue-200`}
-            >
-              {avatarMeta.emoji}
+    <div
+      data-density={density}
+      className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-treehouse-pattern"
+    >
+      <div className="space-y-6">
+        {/* Child Header & Parent Gate Exit */}
+        <header className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-3">
+            <div className="w-16 h-16 bg-sun-tint rounded-md border-3 border-ink shadow-sm flex items-center justify-center shrink-0">
+              {avatarOption.svg(true)}
             </div>
             <div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-black text-blue-600 uppercase tracking-wider">
-                  Hi there,
-                </span>
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              </div>
-              <h1 className="text-2xl font-black text-slate-800 leading-tight">
+              <span className="font-body text-caption text-ink-soft block">Hi there,</span>
+              <h1 className="font-heading text-h1 text-ink leading-tight">
                 {activeChild.firstName}!
               </h1>
             </div>
           </div>
 
-          {/* Grown-Ups Gate Exit Button */}
-          <button
+          <Button
             type="button"
+            variant="secondary"
             onClick={() => setIsGateOpen(true)}
-            className="flex items-center gap-1.5 py-2 px-3 bg-white hover:bg-slate-50 border-2 border-slate-200 text-slate-700 text-xs font-extrabold rounded-2xl shadow-sm transition-all min-h-[44px] cursor-pointer"
+            icon={<LockIcon size={20} />}
           >
-            <Lock className="w-3.5 h-3.5 text-slate-500" />
-            <span>Parents</span>
-          </button>
+            Parents
+          </Button>
         </header>
 
-        {/* Daily Time & Level Badge */}
-        <div className="flex items-center justify-between bg-white/80 backdrop-blur-sm border-2 border-slate-200/80 rounded-2xl px-4 py-2.5 my-3 shadow-sm text-left">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-black px-2.5 py-1 bg-amber-400 text-slate-900 rounded-xl shadow-xs">
-              {activeChild.gradeLevel.replace("_", " ").toUpperCase()}
-            </span>
-            <span className="text-xs font-bold text-slate-600">Daily Adventure</span>
-          </div>
-          <div className="flex items-center gap-1 text-xs font-bold text-slate-500">
-            <Clock className="w-3.5 h-3.5 text-blue-600" />
-            <span>{activeChild.dailyTimeLimitMinutes}m limit</span>
-          </div>
-        </div>
-
-        {/* Subject Selection Tiles */}
-        <section className="my-6 space-y-4">
-          <h2 className="text-sm font-black text-slate-600 uppercase tracking-widest text-left">
-            Pick Today&apos;s Quest
-          </h2>
-
-          {/* Mathematics Subject Card */}
-          <Link
-            href="/child/subject/mathematics"
-            className="w-full bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 active:scale-98 text-white rounded-3xl p-5 shadow-xl shadow-blue-200 transition-all text-left flex flex-col justify-between min-h-[120px] relative overflow-hidden group block cursor-pointer"
-          >
-            <div className="flex items-start justify-between">
-              <div className="p-3 bg-white/20 rounded-2xl backdrop-blur-xs">
-                <Calculator className="w-8 h-8 text-white" />
-              </div>
-              <span className="text-[11px] font-black uppercase tracking-wider px-2.5 py-1 bg-white/25 rounded-full text-white">
-                Math
+        {/* Placeholder Child Home Card */}
+        <Card variant="sun-tint" className="space-y-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-2">
+              <span className="inline-block px-3 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption text-ink">
+                {formatGradeLabel(activeChild.gradeLevel)} • {activeChild.dailyTimeLimitMinutes} min
+                daily limit
               </span>
+              <h2 className="font-heading text-h2 text-ink">Lessons are coming soon!</h2>
             </div>
-            <div className="mt-4 flex items-end justify-between">
-              <div>
-                <h3 className="text-xl font-black">Mathematics</h3>
-                <p className="text-xs text-blue-100 font-medium">Numbers, counting & fun puzzles</p>
-              </div>
-              <div className="p-2.5 bg-white text-blue-600 rounded-2xl group-hover:translate-x-1 transition-transform">
-                <ArrowRight className="w-5 h-5 font-bold" />
-              </div>
-            </div>
-          </Link>
 
-          {/* English Subject Card */}
-          <Link
-            href="/child/subject/english"
-            className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-98 text-white rounded-3xl p-5 shadow-xl shadow-emerald-200 transition-all text-left flex flex-col justify-between min-h-[120px] relative overflow-hidden group block cursor-pointer"
-          >
-            <div className="flex items-start justify-between">
-              <div className="p-3 bg-white/20 rounded-2xl backdrop-blur-xs">
-                <BookOpen className="w-8 h-8 text-white" />
-              </div>
-              <span className="text-[11px] font-black uppercase tracking-wider px-2.5 py-1 bg-white/25 rounded-full text-white">
-                Reading
-              </span>
-            </div>
-            <div className="mt-4 flex items-end justify-between">
-              <div>
-                <h3 className="text-xl font-black">English</h3>
-                <p className="text-xs text-emerald-100 font-medium">Phonics, sight words & stories</p>
-              </div>
-              <div className="p-2.5 bg-white text-emerald-600 rounded-2xl group-hover:translate-x-1 transition-transform">
-                <ArrowRight className="w-5 h-5 font-bold" />
-              </div>
-            </div>
-          </Link>
-        </section>
+            <SpeakerButton
+              label="Read greeting aloud"
+              textToRead={`Hi ${activeChild.firstName}! Welcome to KidHubby. Your English and Maths lessons are coming soon!`}
+            />
+          </div>
 
-        {/* Milestone 2 Scope Banner */}
-        <div className="p-4 bg-white/90 border border-slate-200 rounded-2xl text-xs text-slate-500 font-medium text-left flex items-start gap-2.5">
-          <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-          <p>
-            <strong>Milestone 2 Complete:</strong> Lesson player active. Tap a subject above to start a complete teaching loop with vetted video, practice, and assignment.
+          <IllustrationPlaceholder label="Treehouse Learning Space" />
+
+          <p className="font-body text-lesson text-ink max-w-[60ch]">
+            Your profile is all set up, {activeChild.firstName}. Guided lessons will appear right
+            here soon.
           </p>
-        </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="p-4 bg-coral-tint border-3 border-ink rounded-md">
+              <span className="block font-heading text-caption uppercase text-ink-soft">
+                Mathematics Level
+              </span>
+              <span className="font-heading text-h2 text-ink">
+                {formatGradeLabel(activeChild.mathLevel)}
+              </span>
+            </div>
+
+            <div className="p-4 bg-teal-tint border-3 border-ink rounded-md">
+              <span className="block font-heading text-caption uppercase text-ink-soft">
+                English Level
+              </span>
+              <span className="font-heading text-h2 text-ink">
+                {formatGradeLabel(activeChild.englishLevel)}
+              </span>
+            </div>
+          </div>
+        </Card>
       </div>
 
-      {/* Parent Gate Modal for Exiting */}
       <ParentGateModal
         isOpen={isGateOpen}
         onSuccess={handleExitSuccess}
         onCancel={() => setIsGateOpen(false)}
-        title="Exit to Grown-Up Area"
+        title="Exit to Family Hub"
       />
 
-      <footer className="pb-3 text-center">
-        <p className="text-[11px] text-slate-400">
-          KidHubby Walled Garden • Safe & Grounded
+      <footer className="pt-6 pb-2 text-center">
+        <p className="font-body text-caption text-ink-soft">
+          KidHubby Child Mode • Ask a grown-up to tap Parents to switch profiles
         </p>
       </footer>
     </div>

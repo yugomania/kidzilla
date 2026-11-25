@@ -1,21 +1,33 @@
 "use client";
 
-import React, { useState } from "react";
-import { X, Check } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { AvatarPicker, Button, Card, FeedbackBanner } from "@/components/design";
+import { CheckIcon, CloseIcon } from "@/components/icons";
 import {
-  AVATAR_OPTIONS,
+  defaultWorkingLevels,
+  validateChildInput,
   type ChildProfile,
   type CreateChildInput,
-  validateChildInput,
 } from "@/modules/identity";
 import type { GradeLevel } from "@/types/database.types";
 
 interface ChildFormModalProps {
   isOpen: boolean;
   initialChild?: ChildProfile | null;
-  onSave: (data: Omit<CreateChildInput, "parentId">) => Promise<void> | void;
+  onSave: (
+    data: Omit<CreateChildInput, "parentId"> & {
+      englishLevel: GradeLevel;
+      mathLevel: GradeLevel;
+    }
+  ) => Promise<void> | void;
   onClose: () => void;
 }
+
+const GRADE_OPTIONS: ReadonlyArray<{ code: GradeLevel; label: string; age: string }> = [
+  { code: "grade_1", label: "Grade 1", age: "Ages 5–6" },
+  { code: "grade_2", label: "Grade 2", age: "Ages 6–7" },
+  { code: "grade_3", label: "Grade 3", age: "Ages 7–8" },
+];
 
 export default function ChildFormModal({
   isOpen,
@@ -23,18 +35,54 @@ export default function ChildFormModal({
   onSave,
   onClose,
 }: ChildFormModalProps) {
-  const [firstName, setFirstName] = useState(initialChild?.firstName || "");
-  const [avatar, setAvatar] = useState(initialChild?.avatar || AVATAR_OPTIONS[0].id);
-  const [gradeLevel, setGradeLevel] = useState<GradeLevel>(
-    initialChild?.gradeLevel || "grade_1"
-  );
-  const [dailyTimeLimitMinutes, setDailyTimeLimitMinutes] = useState(
-    initialChild?.dailyTimeLimitMinutes || 20
-  );
+  const [firstName, setFirstName] = useState("");
+  const [avatar, setAvatar] = useState("avatar_lion");
+  const [gradeLevel, setGradeLevel] = useState<GradeLevel>("grade_1");
+  const [englishLevel, setEnglishLevel] = useState<GradeLevel>("grade_1");
+  const [mathLevel, setMathLevel] = useState<GradeLevel>("grade_1");
+  const [englishCustomized, setEnglishCustomized] = useState(false);
+  const [mathCustomized, setMathCustomized] = useState(false);
+  const [dailyTimeLimitMinutes, setDailyTimeLimitMinutes] = useState(20);
   const [errorMsg, setErrorMsg] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialChild) {
+      setFirstName(initialChild.firstName);
+      setAvatar(initialChild.avatar);
+      setGradeLevel(initialChild.gradeLevel);
+      setEnglishLevel(initialChild.englishLevel);
+      setMathLevel(initialChild.mathLevel);
+      setEnglishCustomized(initialChild.englishLevel !== initialChild.gradeLevel);
+      setMathCustomized(initialChild.mathLevel !== initialChild.gradeLevel);
+      setDailyTimeLimitMinutes(initialChild.dailyTimeLimitMinutes);
+    } else {
+      const defaults = defaultWorkingLevels("grade_1");
+      setFirstName("");
+      setAvatar("avatar_lion");
+      setGradeLevel("grade_1");
+      setEnglishLevel(defaults.english);
+      setMathLevel(defaults.mathematics);
+      setEnglishCustomized(false);
+      setMathCustomized(false);
+      setDailyTimeLimitMinutes(20);
+    }
+    setErrorMsg("");
+  }, [isOpen, initialChild]);
+
   if (!isOpen) return null;
+
+  const handleGradeChange = (nextGrade: GradeLevel) => {
+    setGradeLevel(nextGrade);
+    const defaults = defaultWorkingLevels(nextGrade);
+    if (!englishCustomized) {
+      setEnglishLevel(defaults.english);
+    }
+    if (!mathCustomized) {
+      setMathLevel(defaults.mathematics);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,6 +94,8 @@ export default function ChildFormModal({
         firstName,
         avatar,
         gradeLevel,
+        englishLevel,
+        mathLevel,
         dailyTimeLimitMinutes,
       });
 
@@ -54,123 +104,167 @@ export default function ChildFormModal({
         firstName: firstName.trim(),
         avatar,
         gradeLevel,
+        englishLevel,
+        mathLevel,
         dailyTimeLimitMinutes,
       });
       onClose();
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setErrorMsg(err.message);
-      } else {
-        setErrorMsg("Failed to save child profile.");
-      }
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save child profile.");
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-      <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border-2 border-slate-100 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <h2 className="text-xl font-black text-slate-800">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/60"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="child-modal-title"
+    >
+      <Card
+        variant="paper"
+        isParentMode
+        className="w-full max-w-lg max-h-[92vh] overflow-y-auto space-y-4"
+      >
+        <div className="flex items-center justify-between pb-3 border-b-2 border-ink/20">
+          <h2 id="child-modal-title" className="font-heading text-h2 text-ink">
             {initialChild ? "Edit Child Profile" : "Add Child Profile"}
           </h2>
-          <button
+          <Button
             type="button"
+            variant="quiet"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-600 rounded-xl"
+            aria-label="Close child profile modal"
+            className="min-h-[48px] px-3"
           >
-            <X className="w-5 h-5" />
-          </button>
+            <CloseIcon size={22} className="text-ink" />
+          </Button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-4 text-left">
+        <form onSubmit={handleSubmit} className="space-y-5">
           {/* First Name */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Child&apos;s First Name (No Last Name)
+            <label
+              htmlFor="child-first-name"
+              className="block font-heading text-caption uppercase tracking-wider text-ink mb-1.5"
+            >
+              First Name (No Last Name or Email)
             </label>
             <input
+              id="child-first-name"
               type="text"
               value={firstName}
               onChange={(e) => setFirstName(e.target.value)}
-              placeholder="e.g. Leo, Zara, David"
+              placeholder="e.g. Chiamaka, Tariq"
               maxLength={30}
-              className="w-full py-3 px-4 bg-slate-50 border-2 border-slate-200 rounded-2xl focus:border-blue-600 focus:bg-white focus:outline-none font-bold text-slate-800 min-h-[48px]"
               required
+              className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
             />
-            <p className="text-[11px] text-slate-400 mt-1">
-              Data minimisation: do not enter full names, email addresses, or personal info.
-            </p>
           </div>
 
           {/* Avatar Picker */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+          <div className="space-y-2">
+            <span className="block font-heading text-caption uppercase tracking-wider text-ink">
               Choose Avatar
-            </label>
-            <div className="grid grid-cols-3 gap-2.5">
-              {AVATAR_OPTIONS.map((av) => {
-                const isSelected = avatar === av.id;
-                return (
-                  <button
-                    key={av.id}
-                    type="button"
-                    onClick={() => setAvatar(av.id)}
-                    className={`flex flex-col items-center p-3 rounded-2xl border-2 transition-all min-h-[64px] ${
-                      isSelected
-                        ? "border-blue-600 bg-blue-50 ring-2 ring-blue-300"
-                        : "border-slate-200 bg-slate-50 hover:bg-slate-100"
-                    }`}
-                  >
-                    <span className="text-3xl">{av.emoji}</span>
-                    <span className="text-[11px] font-bold text-slate-700 mt-1 truncate w-full text-center">
-                      {av.label.split(" ")[0]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            </span>
+            <AvatarPicker selectedId={avatar} onSelect={setAvatar} />
           </div>
 
-          {/* Grade Level Picker */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-              Grade Level
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { code: "grade_1", label: "Grade 1", age: "Ages 5–6" },
-                  { code: "grade_2", label: "Grade 2", age: "Ages 6–7" },
-                  { code: "grade_3", label: "Grade 3", age: "Ages 7–8" },
-                ] as const
-              ).map((g) => {
+          {/* School Grade */}
+          <div className="space-y-2">
+            <span className="block font-heading text-caption uppercase tracking-wider text-ink">
+              School Grade
+            </span>
+            <div className="grid grid-cols-3 gap-2.5">
+              {GRADE_OPTIONS.map((g) => {
                 const isSelected = gradeLevel === g.code;
                 return (
                   <button
                     key={g.code}
                     type="button"
-                    onClick={() => setGradeLevel(g.code)}
-                    className={`p-3 rounded-2xl border-2 text-center transition-all min-h-[56px] flex flex-col justify-center ${
-                      isSelected
-                        ? "border-blue-600 bg-blue-50 ring-2 ring-blue-300"
-                        : "border-slate-200 bg-slate-50 hover:bg-slate-100"
+                    onClick={() => handleGradeChange(g.code)}
+                    className={`min-h-[56px] p-2.5 rounded-sm border-2 border-ink text-center focus-ring cursor-pointer ${
+                      isSelected ? "bg-sun shadow-sm" : "bg-cream hover:bg-sun-tint"
                     }`}
                   >
-                    <span className="font-extrabold text-sm text-slate-800">{g.label}</span>
-                    <span className="text-[10px] text-slate-500 font-medium">{g.age}</span>
+                    <span className="block font-heading text-body text-ink leading-tight">
+                      {g.label}
+                    </span>
+                    <span className="block font-body text-caption text-ink-soft">{g.age}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Daily Limit Picker */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+          {/* Per-Subject Working Levels (default to school grade) */}
+          <div className="p-4 bg-cream border-2 border-ink rounded-sm space-y-4">
+            <div>
+              <span className="block font-heading text-caption uppercase tracking-wider text-ink">
+                Working Level per Subject
+              </span>
+              <p className="font-body text-caption text-ink-soft">
+                Defaults to school grade. Adjust if your child needs a different level in English or
+                Mathematics.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <span className="block font-heading text-caption text-ink">English Level</span>
+              <div className="grid grid-cols-3 gap-2">
+                {GRADE_OPTIONS.map((g) => {
+                  const isSelected = englishLevel === g.code;
+                  return (
+                    <button
+                      key={`eng-${g.code}`}
+                      type="button"
+                      onClick={() => {
+                        setEnglishLevel(g.code);
+                        setEnglishCustomized(true);
+                      }}
+                      className={`min-h-[48px] px-2 py-2 rounded-sm border-2 border-ink font-heading text-caption text-ink focus-ring cursor-pointer ${
+                        isSelected ? "bg-teal shadow-sm" : "bg-paper hover:bg-teal-tint"
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="block font-heading text-caption text-ink">Mathematics Level</span>
+              <div className="grid grid-cols-3 gap-2">
+                {GRADE_OPTIONS.map((g) => {
+                  const isSelected = mathLevel === g.code;
+                  return (
+                    <button
+                      key={`math-${g.code}`}
+                      type="button"
+                      onClick={() => {
+                        setMathLevel(g.code);
+                        setMathCustomized(true);
+                      }}
+                      className={`min-h-[48px] px-2 py-2 rounded-sm border-2 border-ink font-heading text-caption text-ink focus-ring cursor-pointer ${
+                        isSelected ? "bg-coral shadow-sm" : "bg-paper hover:bg-coral-tint"
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Daily Time Limit */}
+          <div className="space-y-2">
+            <span className="block font-heading text-caption uppercase tracking-wider text-ink">
               Daily Time Limit
-            </label>
+            </span>
             <div className="grid grid-cols-4 gap-2">
               {[15, 20, 30, 45].map((mins) => {
                 const isSelected = dailyTimeLimitMinutes === mins;
@@ -179,44 +273,35 @@ export default function ChildFormModal({
                     key={mins}
                     type="button"
                     onClick={() => setDailyTimeLimitMinutes(mins)}
-                    className={`py-2.5 px-2 rounded-xl border-2 text-center transition-all min-h-[44px] font-bold text-xs ${
-                      isSelected
-                        ? "border-blue-600 bg-blue-600 text-white"
-                        : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                    className={`min-h-[48px] px-2 py-2 rounded-sm border-2 border-ink font-heading text-caption text-ink focus-ring cursor-pointer ${
+                      isSelected ? "bg-sun shadow-sm" : "bg-cream hover:bg-sun-tint"
                     }`}
                   >
-                    {mins} mins
+                    {mins} min
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {errorMsg && (
-            <p className="text-xs text-rose-600 font-bold bg-rose-50 p-2.5 rounded-xl border border-rose-200">
-              {errorMsg}
-            </p>
-          )}
+          {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
 
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-2xl text-sm min-h-[48px]"
-            >
+          <div className="flex gap-3 pt-1">
+            <Button type="button" variant="secondary" onClick={onClose} className="flex-1">
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              variant="primary"
               disabled={isSaving}
-              className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl text-sm min-h-[48px] shadow-md shadow-blue-200 flex items-center justify-center gap-1.5"
+              icon={<CheckIcon size={20} />}
+              className="flex-1"
             >
-              <Check className="w-4 h-4" />
-              {isSaving ? "Saving..." : initialChild ? "Update Profile" : "Add Child"}
-            </button>
+              {isSaving ? "Saving..." : initialChild ? "Save Changes" : "Add Child"}
+            </Button>
           </div>
         </form>
-      </div>
+      </Card>
     </div>
   );
 }

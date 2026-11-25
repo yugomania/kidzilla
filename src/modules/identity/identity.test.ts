@@ -4,6 +4,8 @@ import {
   ConsentRequiredError,
   validateChildInput,
   InvalidChildProfileError,
+  defaultWorkingLevels,
+  canAccessChildProfile,
   generateParentGateChallenge,
   verifyParentGateResponse,
   CURRENT_CONSENT_VERSION,
@@ -21,23 +23,42 @@ describe("Identity Module - Parental Consent & Child Profiles", () => {
     expect(() => assertConsentGranted(true)).not.toThrow();
   });
 
-  it("validates current consent version constant", () => {
-    expect(CURRENT_CONSENT_VERSION).toBe("v1.0-pilot");
+  it("uses placeholder consent version string", () => {
+    expect(CURRENT_CONSENT_VERSION).toBe("placeholder-0.1");
   });
 
-  it("validates child input and prevents PII / email leakage", () => {
-    // Valid input
+  it("defaults English and Mathematics working levels to the child's school grade", () => {
+    expect(defaultWorkingLevels("grade_1")).toEqual({
+      english: "grade_1",
+      mathematics: "grade_1",
+    });
+    expect(defaultWorkingLevels("grade_3")).toEqual({
+      english: "grade_3",
+      mathematics: "grade_3",
+    });
+  });
+
+  it("prevents a parent from opening another parent's child profile", () => {
+    const parentAChild = { parentId: "parent-a-uuid" };
+    expect(canAccessChildProfile(parentAChild, "parent-a-uuid")).toBe(true);
+    expect(canAccessChildProfile(parentAChild, "parent-b-uuid")).toBe(false);
+    expect(canAccessChildProfile(parentAChild, null)).toBe(false);
+    expect(canAccessChildProfile(null, "parent-a-uuid")).toBe(false);
+  });
+
+  it("validates child input, working levels, and prevents PII / email leakage", () => {
     expect(() =>
       validateChildInput({
         parentId: "11111111-1111-1111-1111-111111111111",
         firstName: "Tariq",
         avatar: "avatar_lion",
-        gradeLevel: "grade_1",
+        gradeLevel: "grade_3",
+        englishLevel: "grade_3",
+        mathLevel: "grade_2",
         dailyTimeLimitMinutes: 20,
       })
     ).not.toThrow();
 
-    // Rejects empty name
     expect(() =>
       validateChildInput({
         parentId: "11111111-1111-1111-1111-111111111111",
@@ -48,7 +69,6 @@ describe("Identity Module - Parental Consent & Child Profiles", () => {
       })
     ).toThrow(InvalidChildProfileError);
 
-    // Rejects email in name (data minimisation)
     expect(() =>
       validateChildInput({
         parentId: "11111111-1111-1111-1111-111111111111",
@@ -59,7 +79,17 @@ describe("Identity Module - Parental Consent & Child Profiles", () => {
       })
     ).toThrow("Child first name must not contain contact information");
 
-    // Rejects invalid time limits
+    expect(() =>
+      validateChildInput({
+        parentId: "11111111-1111-1111-1111-111111111111",
+        firstName: "Amara",
+        avatar: "avatar_owl",
+        gradeLevel: "grade_2",
+        mathLevel: "grade_9" as "grade_1",
+        dailyTimeLimitMinutes: 20,
+      })
+    ).toThrow("Mathematics working level must be Grade 1, Grade 2, or Grade 3.");
+
     expect(() =>
       validateChildInput({
         parentId: "11111111-1111-1111-1111-111111111111",
@@ -83,14 +113,17 @@ describe("Identity Module - Parental Consent & Child Profiles", () => {
 });
 
 describe("Identity Module - Parent Gate Protection", () => {
-  it("generates an arithmetic challenge with a solvable answer", () => {
-    for (let i = 0; i < 20; i++) {
+  it("generates varied adult-level arithmetic challenges", () => {
+    const questions = new Set<string>();
+    for (let i = 0; i < 25; i++) {
       const challenge = generateParentGateChallenge();
       expect(challenge.id).toBeDefined();
       expect(challenge.question).toMatch(/What is \d+ [+\−×] \d+\?/);
       expect(typeof challenge.answer).toBe("number");
       expect(Number.isInteger(challenge.answer)).toBe(true);
+      questions.add(challenge.question);
     }
+    expect(questions.size).toBeGreaterThan(3);
   });
 
   it("verifies correct answer unlocks the parent gate", () => {
