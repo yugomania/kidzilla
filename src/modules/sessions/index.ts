@@ -142,4 +142,151 @@ export async function performLessonTransition(params: {
   };
 }
 
+export interface LearningEventSnapshot {
+  event_type: string;
+  payload: Record<string, unknown> | null;
+  created_at?: string;
+}
+
+export interface AttemptSnapshot {
+  question_id: string;
+  is_correct: boolean;
+  created_at?: string;
+}
+
+export interface ResumableLessonState {
+  currentStep: LessonStep;
+  answeredQuestionIds: Set<string>;
+  assignmentScore: number;
+  currentQuestionIndex: number;
+  eventsRecordedCount: number;
+}
+
+/**
+ * Pure helper deriving where a child should resume a lesson based on append-only
+ * learning_events and attempts. Resumes mid-lesson steps ('watching', 'explained',
+ * 'practising', 'assignment'); starts at 'not_started' if no run or already completed.
+ */
+export function deriveResumableLessonState(params: {
+  events: LearningEventSnapshot[];
+  attempts: AttemptSnapshot[];
+  practiceQuestionIds: string[];
+  assignmentQuestionIds: string[];
+}): ResumableLessonState {
+  const emptyState: ResumableLessonState = {
+    currentStep: "not_started",
+    answeredQuestionIds: new Set<string>(),
+    assignmentScore: 0,
+    currentQuestionIndex: 0,
+    eventsRecordedCount: 0,
+  };
+
+  if (params.events.length === 0) return emptyState;
+
+  let runStartIdx = -1;
+  for (let i = params.events.length - 1; i >= 0; i--) {
+    const ev = params.events[i];
+    if (
+      ev.event_type === "step_transition" &&
+      ev.payload?.fromStep === "not_started" &&
+      ev.payload?.toStep === "watching"
+    ) {
+      runStartIdx = i;
+      break;
+    }
+  }
+
+  if (runStartIdx === -1) return emptyState;
+
+  const runEvents = params.events.slice(runStartIdx);
+  let latestStep: LessonStep = "not_started";
+  for (const ev of runEvents) {
+    if (ev.event_type === "lesson_completed") {
+      latestStep = "completed";
+    } else if (ev.event_type === "step_transition") {
+      const toStep = ev.payload?.toStep;
+      if (
+        typeof toStep === "string" &&
+        LESSON_STEP_SEQUENCE.includes(toStep as LessonStep)
+      ) {
+        latestStep = toStep as LessonStep;
+      }
+    }
+  }
+
+  if (latestStep === "completed" || latestStep === "not_started") {
+    return emptyState;
+  }
+
+  const runStartAt = runEvents[0]?.created_at;
+  const runAttempts = params.attempts.filter((a) => {
+    if (!runStartAt || !a.created_at) return true;
+    return a.created_at >= runStartAt;
+  });
+
+  const answeredQuestionIds = new Set(runAttempts.map((a) => a.question_id));
+  const assignmentSet = new Set(params.assignmentQuestionIds);
+  const correctAssignmentIds = new Set(
+    runAttempts
+      .filter((a) => a.is_correct && assignmentSet.has(a.question_id))
+      .map((a) => a.question_id)
+  );
+
+  let currentQuestionIndex = 0;
+  if (latestStep === "practising" && params.practiceQuestionIds.length > 0) {
+    const firstUnanswered = params.practiceQuestionIds.findIndex(
+      (id) => !answeredQuestionIds.has(id)
+    );
+    currentQuestionIndex =
+      firstUnanswered === -1 ? params.practiceQuestionIds.length - 1 : firstUnanswered;
+  } else if (latestStep === "assignment" && params.assignmentQuestionIds.length > 0) {
+    const firstUnanswered = params.assignmentQuestionIds.findIndex(
+      (id) => !answeredQuestionIds.has(id)
+    );
+    currentQuestionIndex =
+      firstUnanswered === -1 ? params.assignmentQuestionIds.length - 1 : firstUnanswered;
+  }
+
+  return {
+    currentStep: latestStep,
+    answeredQuestionIds,
+    assignmentScore: correctAssignmentIds.size,
+    currentQuestionIndex,
+    eventsRecordedCount: runEvents.length + runAttempts.length,
+  };
+}
+
+/**
+ * Loads existing learning_events and attempts for (childId, lessonId) to resume mid-lesson.
+ */
+export async function fetchLessonSessionProgress(
+  supabase: SupabaseClient,
+  childId: string,
+  lessonId: string,
+  practiceQuestionIds: string[],
+  assignmentQuestionIds: string[]
+): Promise<ResumableLessonState> {
+  const [{ data: events }, { data: attempts }] = await Promise.all([
+    supabase
+      .from("learning_events")
+      .select("event_type, payload, created_at")
+      .eq("child_id", childId)
+      .eq("lesson_id", lessonId)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("attempts")
+      .select("question_id, is_correct, created_at")
+      .eq("child_id", childId)
+      .eq("lesson_id", lessonId)
+      .order("created_at", { ascending: true }),
+  ]);
+
+  return deriveResumableLessonState({
+    events: (events ?? []) as LearningEventSnapshot[],
+    attempts: (attempts ?? []) as AttemptSnapshot[],
+    practiceQuestionIds,
+    assignmentQuestionIds,
+  });
+}
+
 export const SESSIONS_MODULE = "sessions";

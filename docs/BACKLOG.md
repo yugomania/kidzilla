@@ -9,3 +9,6 @@ Items proposed outside current agreed MVP milestones are recorded here and delib
 - **Phase 2 - Additional Subjects:** Science, Social Studies, Art, and Coding.
 - **Phase 2 - Native App Packaging:** Capacitor / React Native wrapper for Google Play & Apple App Store.
 - **Phase 2 - In-App Subscription & Payment Gateway:** Stripe / Paystack integrations.
+
+## Pre-Launch Checklist
+- **Content & Pipeline Launch Gate:** Replace all `PLACEHOLDER` YouTube video IDs in `lesson_resources` (seeded sample lessons flagged in `/admin/content` as `PLACEHOLDER, replace me`) with human-approved Made-for-Kids videos, and confirm `YOUTUBE_API_KEY` and `CRON_SECRET` are set in production server environment variables before pilot launch.

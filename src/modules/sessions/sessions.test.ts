@@ -6,6 +6,7 @@ import {
   assertValidTransition,
   getNextStep,
   performLessonTransition,
+  deriveResumableLessonState,
   InvalidStateTransitionError,
   ChildOwnershipMismatchError,
   type LessonStep,
@@ -125,5 +126,82 @@ describe("Sessions Module - Lesson Player State Machine", () => {
     ).rejects.toThrow(ChildOwnershipMismatchError);
 
     expect(insertedBatches).toHaveLength(5);
+  });
+
+  it("resumes mid-lesson from append-only learning_events and attempts, and starts fresh after completion", () => {
+    const inPractice = deriveResumableLessonState({
+      events: [
+        {
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+          created_at: "2026-11-25T10:00:00.000Z",
+        },
+        {
+          event_type: "step_transition",
+          payload: { fromStep: "watching", toStep: "explained" },
+          created_at: "2026-11-25T10:03:00.000Z",
+        },
+        {
+          event_type: "step_transition",
+          payload: { fromStep: "explained", toStep: "practising" },
+          created_at: "2026-11-25T10:04:00.000Z",
+        },
+      ],
+      attempts: [
+        { question_id: "p1", is_correct: true, created_at: "2026-11-25T10:04:30.000Z" },
+      ],
+      practiceQuestionIds: ["p1", "p2", "p3"],
+      assignmentQuestionIds: ["a1", "a2"],
+    });
+
+    expect(inPractice.currentStep).toBe("practising");
+    expect(inPractice.currentQuestionIndex).toBe(1);
+    expect(inPractice.answeredQuestionIds.has("p1")).toBe(true);
+
+    const inAssignment = deriveResumableLessonState({
+      events: [
+        {
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+          created_at: "2026-11-25T11:00:00.000Z",
+        },
+        {
+          event_type: "step_transition",
+          payload: { fromStep: "practising", toStep: "assignment" },
+          created_at: "2026-11-25T11:05:00.000Z",
+        },
+      ],
+      attempts: [
+        { question_id: "a1", is_correct: true, created_at: "2026-11-25T11:05:30.000Z" },
+      ],
+      practiceQuestionIds: ["p1"],
+      assignmentQuestionIds: ["a1", "a2"],
+    });
+
+    expect(inAssignment.currentStep).toBe("assignment");
+    expect(inAssignment.assignmentScore).toBe(1);
+    expect(inAssignment.currentQuestionIndex).toBe(1);
+
+    const afterCompletion = deriveResumableLessonState({
+      events: [
+        {
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+          created_at: "2026-11-25T09:00:00.000Z",
+        },
+        {
+          event_type: "lesson_completed",
+          payload: { starsEarned: 50 },
+          created_at: "2026-11-25T09:10:00.000Z",
+        },
+      ],
+      attempts: [{ question_id: "a1", is_correct: true, created_at: "2026-11-25T09:09:00.000Z" }],
+      practiceQuestionIds: ["p1"],
+      assignmentQuestionIds: ["a1"],
+    });
+
+    expect(afterCompletion.currentStep).toBe("not_started");
+    expect(afterCompletion.answeredQuestionIds.size).toBe(0);
+    expect(afterCompletion.assignmentScore).toBe(0);
   });
 });

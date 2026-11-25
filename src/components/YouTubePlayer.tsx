@@ -6,6 +6,7 @@ import { CheckIcon, IllustrationPlaceholder, RefreshIcon } from "@/components/ic
 
 interface YTPlayerInstance {
   destroy: () => void;
+  stopVideo?: () => void;
 }
 
 interface YTNamespace {
@@ -112,7 +113,7 @@ export default function YouTubePlayer({
   }, [primaryVideoId, fallbackVideoId]);
 
   useEffect(() => {
-    if (!activeVideoId || isUnavailable) {
+    if (!activeVideoId || isUnavailable || hasWatched) {
       return;
     }
 
@@ -143,13 +144,18 @@ export default function YouTubePlayer({
           modestbranding: 1,
           controls: 1,
           playsinline: 1,
-          fs: 0,
+          fs: 1,
           disablekb: 0,
         },
         events: {
           onStateChange: (event) => {
             const endedCode = window.YT?.PlayerState?.ENDED ?? 0;
             if (event.data === endedCode) {
+              try {
+                playerRef.current?.stopVideo?.();
+              } catch {
+                // Ignore if player is already tearing down
+              }
               setHasWatched(true);
               onVideoEndRef.current?.();
             }
@@ -173,7 +179,7 @@ export default function YouTubePlayer({
       playerRef.current?.destroy();
       playerRef.current = null;
     };
-  }, [activeVideoId, fallbackVideoId, isUnavailable, isUsingFallback]);
+  }, [activeVideoId, fallbackVideoId, isUnavailable, isUsingFallback, hasWatched]);
 
   const handleSwitchToFallback = () => {
     if (fallbackVideoId && !isUsingFallback) {
@@ -224,15 +230,36 @@ export default function YouTubePlayer({
 
   return (
     <div className="w-full flex flex-col gap-4">
-      {/* 16:9 YouTube IFrame Player API container (no autoplay, no looping animations near video) */}
-      <div className="relative w-full pb-[56.25%] bg-ink rounded-lg overflow-hidden border-3 border-ink shadow-md">
-        <div
-          id={playerContainerId}
-          ref={containerRef}
-          aria-label={title}
-          className="absolute inset-0 w-full h-full"
-        />
-      </div>
+      {hasWatched ? (
+        <Card variant="sun-tint" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-heading text-h2 text-ink">Video Finished!</h2>
+              <p className="font-body text-body text-ink">
+                Great watching! Tap I Finished Watching below to continue, or watch again.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setHasWatched(false)}
+              icon={<RefreshIcon size={20} />}
+            >
+              Watch Again
+            </Button>
+          </div>
+        </Card>
+      ) : (
+        /* 16:9 YouTube IFrame Player API container (no autoplay, fullscreen enabled, stops on end) */
+        <div className="relative w-full pb-[56.25%] bg-ink rounded-lg overflow-hidden border-3 border-ink shadow-md">
+          <div
+            id={playerContainerId}
+            ref={containerRef}
+            aria-label={title}
+            className="absolute inset-0 w-full h-full"
+          />
+        </div>
+      )}
 
       {isUsingFallback && (
         <div

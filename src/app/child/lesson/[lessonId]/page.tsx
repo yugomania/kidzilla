@@ -20,6 +20,7 @@ import {
 import YouTubePlayer from "@/components/YouTubePlayer";
 import QuestionCard from "@/components/QuestionCard";
 import {
+  fetchLessonSessionProgress,
   LESSON_STEP_SEQUENCE,
   performLessonTransition,
   type LessonStep,
@@ -106,6 +107,21 @@ export default function LessonPlayerPage() {
 
       const bundle = await fetchLessonBundle(supabase, lessonId);
       setLesson(bundle);
+
+      if (bundle) {
+        const resumed = await fetchLessonSessionProgress(
+          supabase,
+          childRow.id as string,
+          lessonId,
+          bundle.practiceQuestions.map((q) => q.id),
+          bundle.assignmentQuestions.map((q) => q.id)
+        );
+        setCurrentStep(resumed.currentStep);
+        setCurrentQuestionIndex(resumed.currentQuestionIndex);
+        setAnsweredQuestionIds(resumed.answeredQuestionIds);
+        setAssignmentScore(resumed.assignmentScore);
+        setEventsRecordedCount(resumed.eventsRecordedCount);
+      }
 
       const schoolGrade = childRow.grade_level as GradeLevel;
       setActiveChild({
