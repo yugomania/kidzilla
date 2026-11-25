@@ -10,6 +10,7 @@ import { recordQuestionAttempt } from "../src/modules/assessment";
 import {
   addManualCandidate,
   approveCandidate,
+  reorderLessonCandidates,
   runDiscoveryJob,
   runRevalidationJob,
   type YouTubeClient,
@@ -1497,12 +1498,42 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       const cand1 = cands!.find((c) => c.youtube_id === "vidValid0001")!;
       const cand2 = cands!.find((c) => c.youtube_id === "vidValid0002")!;
       await approveCandidate({ supabase: admin.client, candidateId: cand1.id });
+      // Even if a second candidate has rank=1 pre-set, approving re-ranks it to rank=2 (never duplicates)
+      await admin.client.from("video_candidates").update({ rank: 1 }).eq("id", cand2.id);
       await approveCandidate({ supabase: admin.client, candidateId: cand2.id });
+
+      const { data: approvedCands } = await admin.client
+        .from("video_candidates")
+        .select("id, rank")
+        .eq("lesson_id", tempLesson!.id)
+        .eq("status", "approved")
+        .order("rank", { ascending: true });
+      expect(approvedCands?.map((c) => c.rank)).toEqual([1, 2]);
+
+      // DB constraint lesson_resources_lesson_rank_unique rejects direct duplicate (lesson_id, rank) insert
+      const { error: dupRankErr } = await admin.client.from("lesson_resources").insert({
+        lesson_id: tempLesson!.id,
+        primary_youtube_id: "dupRank0001",
+        duration_seconds: 120,
+        status: "approved",
+        rank: 1,
+      });
+      expect(dupRankErr).not.toBeNull();
 
       // Child lesson bundle now reads the newly approved primary and backup videos
       const bundle = await fetchLessonBundle(nonAdmin.client, tempLesson!.id);
       expect(bundle?.primaryYoutubeId).toBe("vidValid0001");
       expect(bundle?.fallbackYoutubeId).toBe("vidValid0002");
+
+      // Reordering swaps primary and backup without violating UNIQUE(lesson_id, rank)
+      await reorderLessonCandidates({
+        supabase: admin.client,
+        lessonId: tempLesson!.id,
+        orderedCandidateIds: [cand2.id, cand1.id],
+      });
+      const swappedBundle = await fetchLessonBundle(nonAdmin.client, tempLesson!.id);
+      expect(swappedBundle?.primaryYoutubeId).toBe("vidValid0002");
+      expect(swappedBundle?.fallbackYoutubeId).toBe("vidValid0001");
 
       // 5. Re-validation marks removed/private/non-embeddable videos as stale
       videoHealthy = false;

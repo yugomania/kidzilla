@@ -1,19 +1,26 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   calculateMaxDiscoverableLessons,
+  CANDIDATE_METADATA_RETENTION_DAYS,
   createYouTubeApiClient,
   DAILY_YOUTUBE_QUOTA_LIMIT,
   evaluateCandidateFilters,
   extractYouTubeVideoId,
+  getYouTubeQuotaDateString,
   isApprovedVideoStillValid,
+  isSeededPlaceholderYoutubeId,
   parseIsoDurationSeconds,
   runDiscoveryJob,
+  runRevalidationJob,
   type YouTubeClient,
   type YouTubeVideoMetadata,
 } from "./index";
+import { POST as cronDiscoverPost } from "@/app/api/cron/discover/route";
+import { POST as cronRevalidatePost } from "@/app/api/cron/revalidate/route";
 import { scoreVideoCandidate } from "@/modules/tutor";
 
 function makeValidVideo(overrides: Partial<YouTubeVideoMetadata> = {}): YouTubeVideoMetadata {
@@ -241,5 +248,119 @@ describe("Content Module - Filters, Manual Links, Quota & Secret Safety", () => 
         expect(contents).not.toContain("NEXT_PUBLIC_YOUTUBE_API_KEY");
       }
     }
+  });
+
+  it("refuses all cron route requests when CRON_SECRET is unset or blank", async () => {
+    const prevSecret = process.env.CRON_SECRET;
+    try {
+      delete process.env.CRON_SECRET;
+      const reqUnset = new NextRequest("http://127.0.0.1:3000/api/cron/discover", {
+        method: "POST",
+        headers: { authorization: "Bearer undefined" },
+      });
+      const resDiscoverUnset = await cronDiscoverPost(reqUnset);
+      const resRevalidateUnset = await cronRevalidatePost(reqUnset);
+      expect(resDiscoverUnset.status).toBe(503);
+      expect(resRevalidateUnset.status).toBe(503);
+
+      process.env.CRON_SECRET = "   ";
+      const resDiscoverBlank = await cronDiscoverPost(reqUnset);
+      expect(resDiscoverBlank.status).toBe(503);
+
+      process.env.CRON_SECRET = "real-cron-secret";
+      const reqWrong = new NextRequest("http://127.0.0.1:3000/api/cron/discover", {
+        method: "POST",
+        headers: { authorization: "Bearer wrong-secret" },
+      });
+      const resWrong = await cronDiscoverPost(reqWrong);
+      expect(resWrong.status).toBe(401);
+    } finally {
+      if (prevSecret === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = prevSecret;
+    }
+  });
+
+  it("aligns api_usage date boundary to midnight Pacific time (America/Los_Angeles)", () => {
+    // 2026-11-25 07:59 UTC is 23:59 PST on 2026-11-24; 08:01 UTC is 00:01 PST on 2026-11-25
+    expect(getYouTubeQuotaDateString(new Date("2026-11-25T07:59:00.000Z"))).toBe("2026-11-24");
+    expect(getYouTubeQuotaDateString(new Date("2026-11-25T08:01:00.000Z"))).toBe("2026-11-25");
+
+    // DST check: 2026-07-01 06:59 UTC is 23:59 PDT on 2026-06-30; 07:01 UTC is 00:01 PDT on 2026-07-01
+    expect(getYouTubeQuotaDateString(new Date("2026-07-01T06:59:00.000Z"))).toBe("2026-06-30");
+    expect(getYouTubeQuotaDateString(new Date("2026-07-01T07:01:00.000Z"))).toBe("2026-07-01");
+  });
+
+  it("identifies seeded placeholder YouTube IDs and purges expired candidate metadata during re-validation", async () => {
+    expect(isSeededPlaceholderYoutubeId("DR-cfDsHCGA")).toBe(true);
+    expect(isSeededPlaceholderYoutubeId("realVettedId")).toBe(false);
+    expect(CANDIDATE_METADATA_RETENTION_DAYS).toBe(30);
+
+    let deletedCandCutoff: string | null = null;
+    let deletedCacheCutoff: string | null = null;
+
+    const mockSupabase = {
+      from(table: string) {
+        if (table === "api_usage") {
+          return {
+            select: () => ({
+              eq: () => ({ maybeSingle: async () => ({ data: { units_used: 0 }, error: null }) }),
+            }),
+          };
+        }
+        if (table === "video_candidates") {
+          return {
+            select: () => ({
+              eq: async () => ({ data: [], error: null }),
+            }),
+            delete: () => ({
+              in: () => ({
+                lt: (_col: string, cutoff: string) => {
+                  deletedCandCutoff = cutoff;
+                  return { select: async () => ({ data: [{ id: "expired-1" }], error: null }) };
+                },
+              }),
+            }),
+          };
+        }
+        if (table === "lesson_resources") {
+          return {
+            select: () => ({
+              eq: async () => ({ data: [], error: null }),
+            }),
+          };
+        }
+        if (table === "youtube_search_cache") {
+          return {
+            delete: () => ({
+              lt: (_col: string, cutoff: string) => {
+                deletedCacheCutoff = cutoff;
+                return { select: async () => ({ data: [{ query_key: "old" }], error: null }) };
+              },
+            }),
+          };
+        }
+        return {};
+      },
+    } as unknown as SupabaseClient;
+
+    const mockYoutube: YouTubeClient = {
+      async searchVideos() {
+        return { videoIds: [], unitsUsed: 0 };
+      },
+      async getVideoDetails() {
+        return { items: [], unitsUsed: 0 };
+      },
+    };
+
+    const reval = await runRevalidationJob({
+      supabase: mockSupabase,
+      youtubeClient: mockYoutube,
+      dateStr: "2026-11-25",
+    });
+
+    expect(deletedCandCutoff).not.toBeNull();
+    expect(deletedCacheCutoff).not.toBeNull();
+    expect(reval.deletedExpiredCandidatesCount).toBe(1);
+    expect(reval.deletedExpiredCacheCount).toBe(1);
   });
 });

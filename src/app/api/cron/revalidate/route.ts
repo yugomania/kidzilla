@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { runRevalidationJob } from "@/modules/content";
-import { requireSchedulerOrAdminClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
+import { requireCronClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
 
 export async function POST(request: NextRequest) {
-  const auth = await requireSchedulerOrAdminClient(request);
+  const auth = requireCronClient(request);
   if (!auth.ok) return auth.response;
 
   try {

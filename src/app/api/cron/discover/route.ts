@@ -1,13 +1,26 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { runDiscoveryJob } from "@/modules/content";
-import { requireSchedulerOrAdminClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
+import { requireCronClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
 
 export async function POST(request: NextRequest) {
-  const auth = await requireSchedulerOrAdminClient(request);
+  const auth = requireCronClient(request);
   if (!auth.ok) return auth.response;
 
   try {
-    const result = await runDiscoveryJob({ supabase: auth.supabase });
+    let lessonIds: string[] | undefined;
+    try {
+      const body = (await request.json()) as { lessonIds?: string[] };
+      if (Array.isArray(body?.lessonIds) && body.lessonIds.length > 0) {
+        lessonIds = body.lessonIds;
+      }
+    } catch {
+      // Empty body checks all lessons lacking an approved video
+    }
+
+    const result = await runDiscoveryJob({
+      supabase: auth.supabase,
+      lessonIds,
+    });
     return NextResponse.json(result);
   } catch (err) {
     return NextResponse.json({ error: sanitizeServerError(err) }, { status: 500 });

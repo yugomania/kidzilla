@@ -4,9 +4,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { scoreVideoCandidate } from "@/modules/tutor";
 import {
   calculateMaxDiscoverableLessons,
+  CANDIDATE_METADATA_RETENTION_DAYS,
   DAILY_YOUTUBE_QUOTA_LIMIT,
   evaluateCandidateFilters,
   extractYouTubeVideoId,
+  getYouTubeQuotaDateString,
   isApprovedVideoStillValid,
   METADATA_REFRESH_TTL_HOURS,
   normalizeSearchQuery,
@@ -38,13 +40,15 @@ export interface RevalidationJobResult {
   date: string;
   checkedCount: number;
   markedStaleCount: number;
+  deletedExpiredCandidatesCount: number;
+  deletedExpiredCacheCount: number;
   unitsSpent: number;
   remainingQuota: number;
   stoppedDueToQuota: boolean;
 }
 
 function getTodayDateString(explicitDate?: string): string {
-  return explicitDate ?? new Date().toISOString().slice(0, 10);
+  return explicitDate ?? getYouTubeQuotaDateString();
 }
 
 export async function getQuotaStatus(
@@ -434,6 +438,44 @@ export async function syncLessonResourcesForLesson(
     .order("updated_at", { ascending: true });
 
   const ordered = approvedCandidates ?? [];
+  const approvedCandidateIds = new Set(ordered.map((c) => c.id as string));
+
+  if (ordered.length === 0) {
+    // Delete any candidate-linked resources that are no longer approved so rank slots stay free
+    await supabase
+      .from("lesson_resources")
+      .delete()
+      .eq("lesson_id", lessonId)
+      .not("candidate_id", "is", null);
+    return;
+  }
+
+  // Delete superseded seeded placeholders (candidate_id IS NULL) or unapproved/removed candidate rows
+  // so UNIQUE(lesson_id, rank) is never violated when attaching approved replacements.
+  const { data: existingResources } = await supabase
+    .from("lesson_resources")
+    .select("id, candidate_id")
+    .eq("lesson_id", lessonId);
+
+  const idsToDelete = (existingResources ?? [])
+    .filter((r) => !r.candidate_id || !approvedCandidateIds.has(r.candidate_id as string))
+    .map((r) => r.id as string);
+
+  if (idsToDelete.length > 0) {
+    await supabase.from("lesson_resources").delete().in("id", idsToDelete);
+  }
+
+  // Temporarily shift remaining rows out of 1..N rank range so swaps never hit UNIQUE(lesson_id, rank)
+  const keptRows = (existingResources ?? []).filter(
+    (r) => r.candidate_id && approvedCandidateIds.has(r.candidate_id as string)
+  );
+  for (let i = 0; i < keptRows.length; i++) {
+    await supabase
+      .from("lesson_resources")
+      .update({ rank: 10000 + i + 1 })
+      .eq("id", keptRows[i].id);
+  }
+
   const backupYoutubeId = ordered[1]?.youtube_id ?? null;
 
   for (let i = 0; i < ordered.length; i++) {
@@ -446,7 +488,7 @@ export async function syncLessonResourcesForLesson(
         .eq("id", candidate.id);
     }
 
-    await supabase.from("lesson_resources").upsert(
+    const { error: upsertErr } = await supabase.from("lesson_resources").upsert(
       {
         lesson_id: lessonId,
         primary_youtube_id: candidate.youtube_id,
@@ -459,26 +501,9 @@ export async function syncLessonResourcesForLesson(
       },
       { onConflict: "lesson_id,primary_youtube_id" }
     );
-  }
 
-  // Mark any candidate-linked resources whose candidate is no longer approved as rejected/stale
-  const approvedCandidateIds = new Set(ordered.map((c) => c.id as string));
-  const { data: existingResources } = await supabase
-    .from("lesson_resources")
-    .select("id, candidate_id, status")
-    .eq("lesson_id", lessonId)
-    .not("candidate_id", "is", null);
-
-  for (const resRow of existingResources ?? []) {
-    if (
-      resRow.candidate_id &&
-      !approvedCandidateIds.has(resRow.candidate_id as string) &&
-      resRow.status === "approved"
-    ) {
-      await supabase
-        .from("lesson_resources")
-        .update({ status: "rejected" })
-        .eq("id", resRow.id);
+    if (upsertErr) {
+      throw new Error(`Failed to sync lesson resource: ${upsertErr.message}`);
     }
   }
 }
@@ -499,15 +524,23 @@ export async function approveCandidate(params: {
 
   const { data: existingApproved } = await params.supabase
     .from("video_candidates")
-    .select("rank")
+    .select("id, rank")
     .eq("lesson_id", candidate.lesson_id)
     .eq("status", "approved");
+
+  const takenRanks = new Set(
+    (existingApproved ?? [])
+      .filter((r) => r.id !== params.candidateId && r.rank != null)
+      .map((r) => r.rank as number)
+  );
 
   const maxRank = (existingApproved ?? []).reduce(
     (max, r) => Math.max(max, (r.rank as number | null) ?? 0),
     0
   );
-  const assignedRank = candidate.rank ?? maxRank + 1;
+  const candidateRank = candidate.rank as number | null;
+  const assignedRank =
+    candidateRank != null && !takenRanks.has(candidateRank) ? candidateRank : maxRank + 1;
 
   const { error: updErr } = await params.supabase
     .from("video_candidates")
@@ -674,10 +707,45 @@ export async function runRevalidationJob(params: {
     }
   }
 
+  // Enforce YouTube API metadata retention limits:
+  // - Delete non-approved video_candidates older than CANDIDATE_METADATA_RETENTION_DAYS (30 days)
+  // - Delete youtube_search_cache entries older than METADATA_REFRESH_TTL_HOURS (24 hours)
+  const retentionCutoffIso = new Date(
+    Date.now() - CANDIDATE_METADATA_RETENTION_DAYS * 24 * 60 * 60 * 1000
+  ).toISOString();
+  const cacheCutoffIso = new Date(
+    Date.now() - METADATA_REFRESH_TTL_HOURS * 60 * 60 * 1000
+  ).toISOString();
+
+  let expiredCandDelete = params.supabase
+    .from("video_candidates")
+    .delete()
+    .in("status", ["discovered", "in_review", "rejected", "stale"])
+    .lt("last_refreshed_at", retentionCutoffIso);
+
+  if (params.lessonIds && params.lessonIds.length > 0) {
+    expiredCandDelete = expiredCandDelete.in("lesson_id", params.lessonIds);
+  }
+
+  const { data: deletedCands } = await expiredCandDelete.select("id");
+  const deletedExpiredCandidatesCount = deletedCands?.length ?? 0;
+
+  let deletedExpiredCacheCount = 0;
+  if (!params.lessonIds || params.lessonIds.length === 0) {
+    const { data: deletedCache } = await params.supabase
+      .from("youtube_search_cache")
+      .delete()
+      .lt("cached_at", cacheCutoffIso)
+      .select("query_key");
+    deletedExpiredCacheCount = deletedCache?.length ?? 0;
+  }
+
   return {
     date: quota.date,
     checkedCount,
     markedStaleCount,
+    deletedExpiredCandidatesCount,
+    deletedExpiredCacheCount,
     unitsSpent,
     remainingQuota: quota.remaining,
     stoppedDueToQuota,

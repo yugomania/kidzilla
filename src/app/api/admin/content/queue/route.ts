@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getQuotaStatus } from "@/modules/content";
+import { getQuotaStatus, isSeededPlaceholderYoutubeId } from "@/modules/content";
 import { requireAdminApiClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
 
 export async function GET() {
@@ -27,11 +27,16 @@ export async function GET() {
         .order("created_at", { ascending: false }),
     ]);
 
+    const enrichedResources = (resourcesRes.data ?? []).map((r) => ({
+      ...r,
+      isPlaceholder: r.candidate_id === null && isSeededPlaceholderYoutubeId(r.primary_youtube_id),
+    }));
+
     return NextResponse.json({
       quota,
       lessons: lessonsRes.data ?? [],
       candidates: candidatesRes.data ?? [],
-      resources: resourcesRes.data ?? [],
+      resources: enrichedResources,
       trustedChannels: channelsRes.data ?? [],
     });
   } catch (err) {

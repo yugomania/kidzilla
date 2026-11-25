@@ -35,6 +35,7 @@ interface QueueResource {
   status: string;
   rank: number;
   candidate_id: string | null;
+  isPlaceholder?: boolean;
 }
 
 interface QueueResponse {
@@ -138,6 +139,16 @@ export default function AdminContentQueuePage() {
   const staleCount = useMemo(
     () => (queue?.candidates ?? []).filter((c) => c.status === "stale").length,
     [queue]
+  );
+
+  const placeholderResources = useMemo(
+    () =>
+      (queue?.resources ?? []).filter(
+        (r) =>
+          r.isPlaceholder &&
+          (selectedLessonFilter === "all" || r.lesson_id === selectedLessonFilter)
+      ),
+    [queue, selectedLessonFilter]
   );
 
   const handleRunDiscovery = async (targetLessonId?: string) => {
@@ -369,7 +380,7 @@ export default function AdminContentQueuePage() {
           <div>
             <h2 className="font-heading text-h2 text-ink">YouTube Quota &amp; Jobs</h2>
             <p className="font-body text-caption text-ink-soft">
-              Used today ({queue?.quota.date}):{" "}
+              Used today ({queue?.quota.date} PT):{" "}
               <strong>
                 {queue?.quota.unitsUsed ?? 0} / {queue?.quota.limit ?? 8000}
               </strong>{" "}
@@ -487,6 +498,73 @@ export default function AdminContentQueuePage() {
             ))}
           </select>
         </div>
+
+        {placeholderResources.length > 0 && (
+          <Card variant="sun-tint" isParentMode className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-heading text-h2 text-ink">
+                  Seeded Placeholder Videos ({placeholderResources.length})
+                </h2>
+                <p className="font-body text-caption text-ink-soft">
+                  These sample lessons currently use seeded placeholder YouTube IDs. Replace them
+                  with vetted videos before pilot launch.
+                </p>
+              </div>
+              <span className="px-2.5 py-0.5 bg-tangerine border-2 border-ink rounded-full font-heading text-caption text-ink">
+                PLACEHOLDER, replace me
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {placeholderResources.map((resRow) => {
+                const lessonTitle = lessonTitleMap.get(resRow.lesson_id) ?? "Lesson";
+                return (
+                  <div
+                    key={resRow.id}
+                    className="flex flex-wrap items-center justify-between gap-2 p-3 bg-paper border-2 border-ink rounded-sm"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 bg-tangerine border-2 border-ink rounded-full font-heading text-caption text-ink">
+                          PLACEHOLDER, replace me
+                        </span>
+                        <strong className="font-heading text-body text-ink">{lessonTitle}</strong>
+                      </div>
+                      <p className="font-body text-caption text-ink-soft">
+                        Primary ID: <code>{resRow.primary_youtube_id}</code>
+                        {resRow.fallback_youtube_id ? (
+                          <>
+                            {" "}
+                            • Backup ID: <code>{resRow.fallback_youtube_id}</code>
+                          </>
+                        ) : null}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={isWorking}
+                        onClick={() => handleRunDiscovery(resRow.lesson_id)}
+                      >
+                        Discover Replacement
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => setManualLessonId(resRow.lesson_id)}
+                      >
+                        Select for Manual Paste
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        )}
 
         {sortedCandidates.length === 0 ? (
           <Card variant="paper" isParentMode>
