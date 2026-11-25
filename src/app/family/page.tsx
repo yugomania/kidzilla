@@ -41,6 +41,7 @@ export default function FamilyDashboardPage() {
   const router = useRouter();
   const [parentId, setParentId] = useState<string | null>(null);
   const [parentEmail, setParentEmail] = useState<string>("");
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [hasConsent, setHasConsent] = useState<boolean>(false);
   const [childrenList, setChildrenList] = useState<ChildProfile[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -65,7 +66,7 @@ export default function FamilyDashboardPage() {
     setParentId(user.id);
     setParentEmail(user.email ?? "");
 
-    // Ensure parent profile row exists
+    // Ensure parent profile row exists and read role
     await supabase.from("parents").upsert(
       {
         id: user.id,
@@ -74,6 +75,14 @@ export default function FamilyDashboardPage() {
       },
       { onConflict: "id", ignoreDuplicates: true }
     );
+
+    const { data: parentProfile } = await supabase
+      .from("parents")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    setIsAdmin(parentProfile?.role === "admin");
 
     // Check consent status in Postgres
     const { data: consentRows } = await supabase
@@ -255,9 +264,18 @@ export default function FamilyDashboardPage() {
             <p className="font-body text-caption text-ink-soft">{parentEmail}</p>
           </div>
 
-          <Button type="button" variant="secondary" onClick={handleSignOut}>
-            Log Out
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {isAdmin && (
+              <Link href="/admin/content">
+                <Button type="button" variant="primary">
+                  Admin Content Queue
+                </Button>
+              </Link>
+            )}
+            <Button type="button" variant="secondary" onClick={handleSignOut}>
+              Log Out
+            </Button>
+          </div>
         </header>
 
         {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}

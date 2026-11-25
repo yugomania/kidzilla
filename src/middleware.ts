@@ -16,12 +16,17 @@ export async function middleware(request: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+  const isParentProtectedRoute =
+    pathname.startsWith("/family") || pathname.startsWith("/onboarding");
+  const isChildProtectedRoute = pathname.startsWith("/child");
+  const isAdminPageRoute = pathname.startsWith("/admin");
+  const isAdminApiRoute = pathname.startsWith("/api/admin");
+
   if (!supabaseUrl || !supabaseKey) {
-    if (
-      pathname.startsWith("/family") ||
-      pathname.startsWith("/onboarding") ||
-      pathname.startsWith("/child")
-    ) {
+    if (isAdminApiRoute) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (isParentProtectedRoute || isChildProtectedRoute || isAdminPageRoute) {
       return NextResponse.redirect(new URL("/auth/login", request.url));
     }
     return response;
@@ -46,17 +51,37 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const isParentProtectedRoute =
-    pathname.startsWith("/family") || pathname.startsWith("/onboarding");
-  const isChildProtectedRoute = pathname.startsWith("/child");
-
-  if (!user && (isParentProtectedRoute || isChildProtectedRoute)) {
-    const loginUrl = new URL("/auth/login", request.url);
-    loginUrl.searchParams.set("next", pathname);
-    return NextResponse.redirect(loginUrl);
+  if (!user) {
+    if (isAdminApiRoute) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (isParentProtectedRoute || isChildProtectedRoute || isAdminPageRoute) {
+      const loginUrl = new URL("/auth/login", request.url);
+      loginUrl.searchParams.set("next", pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+    return response;
   }
 
-  if (user && isChildProtectedRoute) {
+  if (isAdminPageRoute || isAdminApiRoute) {
+    const { data: parentRow } = await supabase
+      .from("parents")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (parentRow?.role !== "admin") {
+      if (isAdminApiRoute) {
+        return NextResponse.json(
+          { error: "Forbidden: admin role required" },
+          { status: 403 }
+        );
+      }
+      return NextResponse.redirect(new URL("/family", request.url));
+    }
+  }
+
+  if (isChildProtectedRoute) {
     const activeChildId = request.cookies.get(ACTIVE_CHILD_COOKIE)?.value;
     if (!activeChildId) {
       return NextResponse.redirect(new URL("/family", request.url));
@@ -80,5 +105,11 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/family/:path*", "/onboarding/:path*", "/child/:path*"],
+  matcher: [
+    "/family/:path*",
+    "/onboarding/:path*",
+    "/child/:path*",
+    "/admin/:path*",
+    "/api/admin/:path*",
+  ],
 };

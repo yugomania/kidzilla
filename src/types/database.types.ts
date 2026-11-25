@@ -12,6 +12,9 @@ export type ResourceStatus = "approved" | "pending_review" | "rejected" | "stale
 export type ParentRole = "parent" | "admin";
 export type WorkingLevelSource = "parent" | "assessment";
 export type QuestionStatus = "draft" | "approved" | "rejected";
+export type VideoCandidateStatus = "discovered" | "in_review" | "approved" | "rejected" | "stale";
+export type VideoCandidateSource = "search" | "manual";
+export type VideoScoringStatus = "unscored" | "scored";
 
 export interface ParentRow {
   id: string;
@@ -100,8 +103,49 @@ export interface LessonResourceRow {
   fallback_youtube_id: string | null;
   duration_seconds: number;
   status: ResourceStatus;
+  rank: number;
+  candidate_id: string | null;
   approved_at: string | null;
   created_at: string;
+}
+
+export interface TrustedChannelRow {
+  id: string;
+  channel_id: string;
+  channel_title: string;
+  notes: string | null;
+  is_active: boolean;
+  added_by: string | null;
+  created_at: string;
+}
+
+export interface VideoCandidateRow {
+  id: string;
+  youtube_id: string;
+  lesson_id: string;
+  channel_id: string;
+  channel_title: string;
+  title: string;
+  duration_seconds: number;
+  made_for_kids: boolean;
+  has_captions: boolean;
+  embeddable: boolean;
+  relevance_score: number | null;
+  age_fit_score: number | null;
+  scoring_status: VideoScoringStatus;
+  status: VideoCandidateStatus;
+  rejection_reason: string | null;
+  rank: number | null;
+  source: VideoCandidateSource;
+  last_refreshed_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiUsageRow {
+  date: string;
+  units_used: number;
+  updated_at: string;
 }
 
 // Supabase client Database interface

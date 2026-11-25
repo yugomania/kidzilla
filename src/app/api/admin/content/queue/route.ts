@@ -1,0 +1,40 @@
+import { NextResponse } from "next/server";
+import { getQuotaStatus } from "@/modules/content";
+import { requireAdminApiClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
+
+export async function GET() {
+  const auth = await requireAdminApiClient();
+  if (!auth.ok) return auth.response;
+
+  try {
+    const [quota, lessonsRes, candidatesRes, resourcesRes, channelsRes] = await Promise.all([
+      getQuotaStatus(auth.supabase),
+      auth.supabase
+        .from("lessons")
+        .select("id, topic_id, title, order_index, is_sample")
+        .order("order_index", { ascending: true }),
+      auth.supabase
+        .from("video_candidates")
+        .select("*")
+        .order("last_refreshed_at", { ascending: false }),
+      auth.supabase
+        .from("lesson_resources")
+        .select("id, lesson_id, primary_youtube_id, fallback_youtube_id, duration_seconds, status, rank, candidate_id")
+        .order("rank", { ascending: true }),
+      auth.supabase
+        .from("trusted_channels")
+        .select("*")
+        .order("created_at", { ascending: false }),
+    ]);
+
+    return NextResponse.json({
+      quota,
+      lessons: lessonsRes.data ?? [],
+      candidates: candidatesRes.data ?? [],
+      resources: resourcesRes.data ?? [],
+      trustedChannels: channelsRes.data ?? [],
+    });
+  } catch (err) {
+    return NextResponse.json({ error: sanitizeServerError(err) }, { status: 500 });
+  }
+}

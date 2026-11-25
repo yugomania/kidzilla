@@ -276,7 +276,7 @@ export async function fetchLessonBundle(
     }
   }
 
-  const [{ data: objectiveRows }, { data: resourceRow }, { data: questionRows }] =
+  const [{ data: objectiveRows }, { data: resourceRows }, { data: questionRows }] =
     await Promise.all([
       supabase
         .from("objectives")
@@ -285,10 +285,10 @@ export async function fetchLessonBundle(
         .order("order_index", { ascending: true }),
       supabase
         .from("lesson_resources")
-        .select("primary_youtube_id, fallback_youtube_id, duration_seconds, status")
+        .select("primary_youtube_id, fallback_youtube_id, duration_seconds, status, rank")
         .eq("lesson_id", lessonId)
         .eq("status", "approved")
-        .maybeSingle(),
+        .order("rank", { ascending: true }),
       supabase
         .from("questions")
         .select(
@@ -298,6 +298,10 @@ export async function fetchLessonBundle(
         .eq("status", "approved")
         .order("order_index", { ascending: true }),
     ]);
+
+  const approvedResources = (resourceRows ?? []).filter((r) => r.status === "approved");
+  const primaryResource = approvedResources[0];
+  const backupResource = approvedResources[1];
 
   const approvedQuestions: ApprovedLessonQuestion[] = (questionRows ?? [])
     .filter((q) => q.status === "approved")
@@ -323,10 +327,12 @@ export async function fetchLessonBundle(
     title: lessonRow.title as string,
     shortExplanation: lessonRow.short_explanation as string,
     orderIndex: lessonRow.order_index as number,
-    durationSeconds: (resourceRow?.duration_seconds as number | undefined) ?? 180,
-    primaryYoutubeId: (resourceRow?.primary_youtube_id as string | undefined) ?? null,
+    durationSeconds: (primaryResource?.duration_seconds as number | undefined) ?? 180,
+    primaryYoutubeId: (primaryResource?.primary_youtube_id as string | undefined) ?? null,
     fallbackYoutubeId:
-      (resourceRow?.fallback_youtube_id as string | null | undefined) ?? null,
+      (backupResource?.primary_youtube_id as string | undefined) ??
+      (primaryResource?.fallback_youtube_id as string | null | undefined) ??
+      null,
     objectives: (objectiveRows ?? []).map((o) => o.description as string),
     practiceQuestions: approvedQuestions.filter((q) => !q.isAssignment),
     assignmentQuestions: approvedQuestions.filter((q) => q.isAssignment),

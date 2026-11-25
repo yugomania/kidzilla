@@ -1,0 +1,184 @@
+// Pure, client-safe helpers for YouTube URL parsing, quota limits, and automatic filters
+
+export const DAILY_YOUTUBE_QUOTA_LIMIT = 8000;
+export const YOUTUBE_SEARCH_UNIT_COST = 100;
+export const YOUTUBE_VIDEO_DETAILS_UNIT_COST = 1;
+export const MIN_VIDEO_DURATION_SECONDS = 60; // 1 minute
+export const MAX_VIDEO_DURATION_SECONDS = 720; // 12 minutes
+export const METADATA_REFRESH_TTL_HOURS = 24;
+
+export interface YouTubeVideoMetadata {
+  youtubeId: string;
+  channelId: string;
+  channelTitle: string;
+  title: string;
+  durationSeconds: number;
+  madeForKids: boolean;
+  hasCaptions: boolean;
+  embeddable: boolean;
+  privacyStatus: string;
+}
+
+export interface CandidateFilterResult {
+  passed: boolean;
+  reason: string | null;
+}
+
+const YOUTUBE_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
+const YOUTUBE_CHANNEL_ID_REGEX = /^UC[A-Za-z0-9_-]{22}$/;
+
+/**
+ * Parses an ISO 8601 duration string (e.g. "PT4M15S", "PT1H2M3S", "PT45S") into seconds.
+ */
+export function parseIsoDurationSeconds(isoDuration: string): number {
+  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i.exec(isoDuration.trim());
+  if (!match) return 0;
+  const hours = match[1] ? parseInt(match[1], 10) : 0;
+  const minutes = match[2] ? parseInt(match[2], 10) : 0;
+  const seconds = match[3] ? parseInt(match[3], 10) : 0;
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
+/**
+ * Extracts and validates an 11-character YouTube video ID from a raw ID or YouTube URL.
+ * Rejects non-YouTube domains and malformed strings.
+ */
+export function extractYouTubeVideoId(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  if (YOUTUBE_ID_REGEX.test(trimmed)) {
+    return trimmed;
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  const host = parsedUrl.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "youtu.be") {
+    const candidate = parsedUrl.pathname.split("/").filter(Boolean)[0] ?? "";
+    return YOUTUBE_ID_REGEX.test(candidate) ? candidate : null;
+  }
+
+  if (
+    host === "youtube.com" ||
+    host === "m.youtube.com" ||
+    host === "youtube-nocookie.com"
+  ) {
+    const vParam = parsedUrl.searchParams.get("v");
+    if (vParam && YOUTUBE_ID_REGEX.test(vParam)) {
+      return vParam;
+    }
+
+    const segments = parsedUrl.pathname.split("/").filter(Boolean);
+    if (
+      segments.length >= 2 &&
+      (segments[0] === "embed" || segments[0] === "shorts" || segments[0] === "live")
+    ) {
+      return YOUTUBE_ID_REGEX.test(segments[1]) ? segments[1] : null;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Extracts a YouTube channel ID (UC...) from a raw channel ID or youtube.com/channel/UC... URL.
+ */
+export function extractYouTubeChannelId(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (YOUTUBE_CHANNEL_ID_REGEX.test(trimmed)) {
+    return trimmed;
+  }
+
+  try {
+    const parsedUrl = new URL(trimmed);
+    const host = parsedUrl.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "youtube.com" || host === "m.youtube.com") {
+      const segments = parsedUrl.pathname.split("/").filter(Boolean);
+      if (segments[0] === "channel" && segments[1] && YOUTUBE_CHANNEL_ID_REGEX.test(segments[1])) {
+        return segments[1];
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * Applies automatic safety & curriculum fit filters per PRD 8.3:
+ * - public privacy status
+ * - made for kids
+ * - embeddable
+ * - duration between 1 and 12 minutes (60s..720s)
+ * - captions available
+ */
+export function evaluateCandidateFilters(meta: YouTubeVideoMetadata): CandidateFilterResult {
+  if (meta.privacyStatus !== "public") {
+    return { passed: false, reason: `Video is not public (${meta.privacyStatus})` };
+  }
+  if (!meta.madeForKids) {
+    return { passed: false, reason: "Not marked as Made for Kids" };
+  }
+  if (!meta.embeddable) {
+    return { passed: false, reason: "Video is not embeddable" };
+  }
+  if (meta.durationSeconds < MIN_VIDEO_DURATION_SECONDS) {
+    return {
+      passed: false,
+      reason: `Duration under 1 minute (${meta.durationSeconds}s)`,
+    };
+  }
+  if (meta.durationSeconds > MAX_VIDEO_DURATION_SECONDS) {
+    return {
+      passed: false,
+      reason: `Duration over 12 minutes (${meta.durationSeconds}s)`,
+    };
+  }
+  if (!meta.hasCaptions) {
+    return { passed: false, reason: "Captions are not available" };
+  }
+  return { passed: true, reason: null };
+}
+
+/**
+ * Checks whether an already-approved video is still healthy during re-validation.
+ */
+export function isApprovedVideoStillValid(
+  meta: YouTubeVideoMetadata | null | undefined
+): { valid: boolean; reason: string | null } {
+  if (!meta) {
+    return { valid: false, reason: "Video was removed or unavailable" };
+  }
+  if (meta.privacyStatus !== "public") {
+    return { valid: false, reason: `Video privacy changed to ${meta.privacyStatus}` };
+  }
+  if (!meta.embeddable) {
+    return { valid: false, reason: "Video is no longer embeddable" };
+  }
+  if (!meta.madeForKids) {
+    return { valid: false, reason: "Video is no longer marked Made for Kids" };
+  }
+  return { valid: true, reason: null };
+}
+
+export function calculateMaxDiscoverableLessons(remainingUnits: number): number {
+  const perLessonCost = YOUTUBE_SEARCH_UNIT_COST + YOUTUBE_VIDEO_DETAILS_UNIT_COST;
+  if (remainingUnits < perLessonCost) return 0;
+  return Math.floor(remainingUnits / perLessonCost);
+}
+
+export function normalizeSearchQuery(
+  gradeName: string,
+  subjectName: string,
+  lessonTitle: string
+): string {
+  const cleanTitle = lessonTitle.replace(/\(sample\)/gi, "").trim();
+  return `${gradeName} ${subjectName} ${cleanTitle} for kids`.toLowerCase().replace(/\s+/g, " ");
+}

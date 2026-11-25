@@ -7,6 +7,13 @@ import { middleware, ACTIVE_CHILD_COOKIE } from "../src/middleware";
 import { fetchLessonBundle, fetchLessonsForChildSubject } from "../src/modules/curriculum";
 import { performLessonTransition, getNextStep, type LessonStep } from "../src/modules/sessions";
 import { recordQuestionAttempt } from "../src/modules/assessment";
+import {
+  addManualCandidate,
+  approveCandidate,
+  runDiscoveryJob,
+  runRevalidationJob,
+  type YouTubeClient,
+} from "../src/modules/content";
 import type { Database } from "../src/types/database.types";
 
 interface LocalSupabaseConfig {
@@ -1300,6 +1307,234 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       if (tempDraftQ?.id) {
         await adminUser.client.from("questions").delete().eq("id", tempDraftQ.id);
       }
+    }
+  });
+
+  it("enforces admin-only RLS on content tables and runs discovery, approval, child playback, and stale re-validation", async () => {
+    const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const prevAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = config.url;
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = config.anonKey;
+
+    const runId = `${Date.now()}_content_pipeline`;
+    const parentEmail = `content_non_admin_${runId}@test.local`;
+    const adminEmail = `content_admin_${runId}@test.local`;
+    const password = "TestPassword123!";
+
+    const nonAdmin = await createTestUserClient(
+      config,
+      serviceClient,
+      parentEmail,
+      "parent",
+      cleanupUserIds
+    );
+    const admin = await createTestUserClient(
+      config,
+      serviceClient,
+      adminEmail,
+      "admin",
+      cleanupUserIds
+    );
+
+    // Create a temporary lesson with NO approved video so discovery picks it up
+    const { data: tempLesson, error: tempLessonErr } = await admin.client
+      .from("lessons")
+      .insert({
+        topic_id: "d0000000-0000-0000-0000-000000000001",
+        title: "Counting 11 to 20 (Pipeline Test)",
+        short_explanation: "Counting past ten!",
+        order_index: 99,
+        is_sample: true,
+      })
+      .select("id")
+      .single();
+    expect(tempLessonErr).toBeNull();
+
+    const testDate = "2099-01-01";
+    let videoHealthy = true;
+
+    const mockYoutube: YouTubeClient = {
+      async searchVideos() {
+        return {
+          videoIds: ["vidValid0001", "vidValid0002", "vidBadShort"],
+          unitsUsed: 100,
+        };
+      },
+      async getVideoDetails(ids) {
+        return {
+          unitsUsed: 1,
+          items: ids
+            .map((id) => {
+              if (id === "vidBadShort") {
+                return {
+                  youtubeId: id,
+                  channelId: "UC0000000000000000000001",
+                  channelTitle: "Short Channel",
+                  title: "Too Short Clip",
+                  durationSeconds: 30,
+                  madeForKids: true,
+                  hasCaptions: true,
+                  embeddable: true,
+                  privacyStatus: "public",
+                };
+              }
+              return {
+                youtubeId: id,
+                channelId: "UC0000000000000000000002",
+                channelTitle: "Trusted Math Channel",
+                title: `Approved Video ${id}`,
+                durationSeconds: 180,
+                madeForKids: videoHealthy,
+                hasCaptions: true,
+                embeddable: videoHealthy,
+                privacyStatus: videoHealthy ? "public" : "private",
+              };
+            })
+            .filter(Boolean),
+        };
+      },
+    };
+
+    try {
+      // 1. Run discovery job as admin -> populates in_review and rejected candidates
+      const discovery = await runDiscoveryJob({
+        supabase: admin.client,
+        youtubeClient: mockYoutube,
+        lessonIds: [tempLesson!.id],
+        dateStr: testDate,
+      });
+      expect(discovery.lessonsChecked).toBe(1);
+      expect(discovery.candidatesSaved).toBe(3);
+      expect(discovery.approvedReadyCount).toBe(2);
+      expect(discovery.rejectedCount).toBe(1);
+      expect(discovery.unitsSpent).toBe(101);
+
+      // 2. Non-admin CANNOT read or write video_candidates, trusted_channels, api_usage, or youtube_search_cache
+      const { data: nonAdminCandidates } = await nonAdmin.client
+        .from("video_candidates")
+        .select("*");
+      expect(nonAdminCandidates).toHaveLength(0);
+
+      const { error: nonAdminInsertCandErr } = await nonAdmin.client
+        .from("video_candidates")
+        .insert({
+          youtube_id: "hack0000001",
+          lesson_id: tempLesson!.id,
+          channel_id: "UC0000000000000000000099",
+          channel_title: "Hack",
+          title: "Hack",
+          duration_seconds: 120,
+          made_for_kids: true,
+          has_captions: true,
+          embeddable: true,
+          status: "approved",
+          source: "manual",
+        });
+      expect(nonAdminInsertCandErr).not.toBeNull();
+
+      const { error: nonAdminChannelErr } = await nonAdmin.client
+        .from("trusted_channels")
+        .insert({
+          channel_id: "UC0000000000000000000099",
+          channel_title: "Unauthorized Channel",
+        });
+      expect(nonAdminChannelErr).not.toBeNull();
+
+      const { data: nonAdminUsage } = await nonAdmin.client.from("api_usage").select("*");
+      expect(nonAdminUsage).toHaveLength(0);
+
+      // 3. Middleware blocks non-admins from /admin/content and /api/admin/content/queue
+      const cookieJar = new Map<string, string>();
+      const ssrNonAdmin = createServerClient<Database>(config.url, config.anonKey, {
+        cookies: {
+          getAll() {
+            return Array.from(cookieJar.entries()).map(([name, value]) => ({ name, value }));
+          },
+          setAll(cookiesToSet: Array<{ name: string; value: string }>) {
+            for (const { name, value } of cookiesToSet) {
+              if (value) cookieJar.set(name, value);
+              else cookieJar.delete(name);
+            }
+          },
+        },
+      });
+      await ssrNonAdmin.auth.signInWithPassword({ email: parentEmail, password });
+      const nonAdminCookieHeader = Array.from(cookieJar.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join("; ");
+
+      const adminPageRes = await middleware(
+        new NextRequest("http://127.0.0.1:3000/admin/content", {
+          headers: { cookie: nonAdminCookieHeader },
+        })
+      );
+      expect(adminPageRes.status).toBe(307);
+      expect(new URL(adminPageRes.headers.get("location")!).pathname).toBe("/family");
+
+      const adminApiRes = await middleware(
+        new NextRequest("http://127.0.0.1:3000/api/admin/content/queue", {
+          headers: { cookie: nonAdminCookieHeader },
+        })
+      );
+      expect(adminApiRes.status).toBe(403);
+
+      // 4. Admin adds a manual candidate (bad link rejected) & approves primary + backup
+      await expect(
+        addManualCandidate({
+          supabase: admin.client,
+          lessonId: tempLesson!.id,
+          youtubeInput: "https://notyoutube.example/watch?v=123",
+          youtubeClient: mockYoutube,
+          dateStr: testDate,
+        })
+      ).rejects.toThrow();
+
+      const { data: cands } = await admin.client
+        .from("video_candidates")
+        .select("id, youtube_id, status")
+        .eq("lesson_id", tempLesson!.id);
+
+      const cand1 = cands!.find((c) => c.youtube_id === "vidValid0001")!;
+      const cand2 = cands!.find((c) => c.youtube_id === "vidValid0002")!;
+      await approveCandidate({ supabase: admin.client, candidateId: cand1.id });
+      await approveCandidate({ supabase: admin.client, candidateId: cand2.id });
+
+      // Child lesson bundle now reads the newly approved primary and backup videos
+      const bundle = await fetchLessonBundle(nonAdmin.client, tempLesson!.id);
+      expect(bundle?.primaryYoutubeId).toBe("vidValid0001");
+      expect(bundle?.fallbackYoutubeId).toBe("vidValid0002");
+
+      // 5. Re-validation marks removed/private/non-embeddable videos as stale
+      videoHealthy = false;
+      const reval = await runRevalidationJob({
+        supabase: admin.client,
+        youtubeClient: mockYoutube,
+        dateStr: testDate,
+        lessonIds: [tempLesson!.id],
+      });
+      expect(reval.markedStaleCount).toBe(2);
+
+      const { data: staleRows } = await admin.client
+        .from("video_candidates")
+        .select("status")
+        .in("id", [cand1.id, cand2.id]);
+      expect(staleRows?.every((r) => r.status === "stale")).toBe(true);
+
+      // Child player no longer receives stale videos
+      const staleBundle = await fetchLessonBundle(nonAdmin.client, tempLesson!.id);
+      expect(staleBundle?.primaryYoutubeId).toBeNull();
+    } finally {
+      await serviceClient.from("api_usage").delete().eq("date", testDate);
+      await serviceClient
+        .from("youtube_search_cache")
+        .delete()
+        .eq("query_key", "grade 1 mathematics counting 11 to 20 (pipeline test) for kids");
+      await admin.client.from("lessons").delete().eq("id", tempLesson!.id);
+
+      if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+      if (prevAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
     }
   });
 });
