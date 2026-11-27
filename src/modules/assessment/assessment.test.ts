@@ -7,10 +7,10 @@ import {
   computeObjectiveMasteryStatus,
   evaluateWorkingLevelProposal,
   isProposalInDismissalCooldown,
-  batchGenerateDraftQuestions,
   type Question,
 } from "./index";
 import {
+  batchGenerateDraftQuestions,
   buildQuestionGenerationPayload,
   generateDraftQuestionsForObjective,
   GeminiQuestionGenerationProvider,

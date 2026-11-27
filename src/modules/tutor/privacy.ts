@@ -1,3 +1,5 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
 import type { TutorPresetMode } from "@/types/database.types";
 import { TUTOR_MAX_FREE_TEXT_CHARS, TUTOR_MODES } from "./constants";
 
@@ -109,27 +111,11 @@ export function normalizePresetRequest(
 }
 
 /**
- * Generates an opaque, non-reversible pseudonymous session identifier per child + lesson + UTC day
- * so models never receive a persistent child ID or DB primary key.
+ * Generates a fresh random server-generated session UUID (`crypto.randomUUID`),
+ * stored in `tutor_sessions` and never derived from child_id or lesson_id.
  */
-export function createPseudonymousSessionId(
-  childId: string,
-  lessonId: string,
-  dateStr: string,
-  salt = process.env.TUTOR_PSEUDONYM_SALT || "kidhubby-tutor-pseudonym-v1"
-): string {
-  const input = `${salt}:${childId}:${lessonId}:${dateStr}`;
-  const mix32 = (seed: number, str: string): string => {
-    let h = seed >>> 0;
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = Math.imul(h, 0x01000193) >>> 0;
-    }
-    return h.toString(16).padStart(8, "0");
-  };
-  const partA = mix32(0x811c9dc5, input);
-  const partB = mix32(0x9e3779b9, `${input}:b`);
-  return `sess_${partA}${partB}`;
+export function createPseudonymousSessionId(): string {
+  return `sess_${randomUUID()}`;
 }
 
 /**

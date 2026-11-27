@@ -6,6 +6,7 @@ export const TUTOR_PROVIDER_TIMEOUT_MS = 8_000;
 export const TUTOR_MAX_FREE_TEXT_CHARS = 200;
 export const TUTOR_MAX_REPLY_WORDS = 60;
 export const TUTOR_MESSAGE_RETENTION_DAYS = 90;
+export const TUTOR_FLAG_RETENTION_DAYS = 365; // 12 months without full message content
 export const TUTOR_CIRCUIT_BREAKER_THRESHOLD = 3;
 
 export const TUTOR_MODES: readonly TutorPresetMode[] = [
@@ -20,6 +21,7 @@ export interface ProviderPolicyConfig {
   displayName: string;
   allowChildTraffic: boolean;
   devOnly: boolean;
+  isFreeTier: boolean;
   defaultModel: string;
   estimatedCostPer1kTokensUsd: number;
   dailySpendCapUsd: number;
@@ -30,6 +32,7 @@ export function getProviderPolicyCatalog(
 ): Record<AIProviderId, ProviderPolicyConfig> {
   const spendOverride = Number(env.TUTOR_DAILY_SPEND_CAP_USD);
   const customCap = Number.isFinite(spendOverride) && spendOverride >= 0 ? spendOverride : null;
+  const huggingfacePaid = env.HUGGINGFACE_PAID_TIER === "true";
 
   return {
     stub: {
@@ -37,6 +40,7 @@ export function getProviderPolicyCatalog(
       displayName: "Deterministic Stub",
       allowChildTraffic: false,
       devOnly: true,
+      isFreeTier: false,
       defaultModel: "stub-v1",
       estimatedCostPer1kTokensUsd: 0,
       dailySpendCapUsd: customCap ?? 0,
@@ -46,6 +50,7 @@ export function getProviderPolicyCatalog(
       displayName: "Local OpenAI-Compatible (Ollama)",
       allowChildTraffic: false,
       devOnly: true,
+      isFreeTier: false,
       defaultModel: env.LOCAL_LLM_MODEL?.trim() || "llama3.2:3b",
       estimatedCostPer1kTokensUsd: 0,
       dailySpendCapUsd: customCap ?? 0,
@@ -53,12 +58,9 @@ export function getProviderPolicyCatalog(
     gemini: {
       id: "gemini",
       displayName: "Google Gemini",
-      // Free-tier keys or explicit false disallow production child traffic
-      allowChildTraffic:
-        env.GEMINI_FREE_TIER === "true" || env.GEMINI_ALLOW_CHILD_TRAFFIC === "false"
-          ? false
-          : true,
+      allowChildTraffic: true,
       devOnly: false,
+      isFreeTier: false,
       defaultModel: env.GEMINI_MODEL?.trim() || "gemini-2.0-flash",
       estimatedCostPer1kTokensUsd: 0.0003,
       dailySpendCapUsd: customCap ?? 5,
@@ -66,8 +68,9 @@ export function getProviderPolicyCatalog(
     huggingface: {
       id: "huggingface",
       displayName: "Hugging Face Inference",
-      allowChildTraffic: env.HUGGINGFACE_ALLOW_CHILD_TRAFFIC === "true",
+      allowChildTraffic: huggingfacePaid,
       devOnly: false,
+      isFreeTier: !huggingfacePaid,
       defaultModel: env.HUGGINGFACE_MODEL?.trim() || "Qwen/Qwen2.5-7B-Instruct",
       estimatedCostPer1kTokensUsd: 0.0005,
       dailySpendCapUsd: customCap ?? 2,
@@ -75,8 +78,9 @@ export function getProviderPolicyCatalog(
     openai: {
       id: "openai",
       displayName: "OpenAI",
-      allowChildTraffic: env.OPENAI_ALLOW_CHILD_TRAFFIC === "false" ? false : true,
+      allowChildTraffic: true,
       devOnly: false,
+      isFreeTier: false,
       defaultModel: env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
       estimatedCostPer1kTokensUsd: 0.0006,
       dailySpendCapUsd: customCap ?? 5,

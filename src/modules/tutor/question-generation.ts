@@ -1,10 +1,10 @@
-// Batch question generation orchestrator (delegates AI/stub calls strictly to @/modules/tutor).
-
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  generateDraftQuestionsForObjective,
-  type QuestionGenerationProvider,
-} from "@/modules/tutor";
+import type {
+  GeneratedDraftQuestion,
+  QuestionGenerationProvider,
+  QuestionGenerationRequest,
+  QuestionGenerationResult,
+} from "./index";
 
 export interface BatchGenerateResult {
   objectivesProcessed: number;
@@ -15,14 +15,17 @@ export interface BatchGenerateResult {
 
 /**
  * Generates draft questions per objective for the given lessons (or all lessons if omitted).
- * - Sends ONLY curriculum metadata (lesson & objective text), never child data.
- * - Always inserts generated questions with status = 'draft'.
+ * Runs inside the server-only Tutor Gateway module; never transmits child data.
  */
-export async function batchGenerateDraftQuestions(params: {
+export async function runBatchGenerateDraftQuestions(params: {
   supabase: SupabaseClient;
   lessonIds?: string[];
   questionsPerObjective?: number;
   provider?: QuestionGenerationProvider;
+  generateFn: (
+    req: QuestionGenerationRequest,
+    provider?: QuestionGenerationProvider
+  ) => Promise<QuestionGenerationResult>;
 }): Promise<BatchGenerateResult> {
   const countPerObjective = Math.max(1, Math.min(4, params.questionsPerObjective ?? 2));
 
@@ -83,7 +86,10 @@ export async function batchGenerateDraftQuestions(params: {
   const maxOrderByLesson = new Map<string, number>();
   for (const q of existingQuestions ?? []) {
     const lid = q.lesson_id as string;
-    maxOrderByLesson.set(lid, Math.max(maxOrderByLesson.get(lid) ?? 0, (q.order_index as number) ?? 0));
+    maxOrderByLesson.set(
+      lid,
+      Math.max(maxOrderByLesson.get(lid) ?? 0, (q.order_index as number) ?? 0)
+    );
   }
 
   const lessonMap = new Map(lessonRows.map((l) => [l.id as string, l]));
@@ -99,7 +105,7 @@ export async function batchGenerateDraftQuestions(params: {
 
     const subjectInfo = topicMap.get(lesson.topic_id as string);
 
-    const generated = await generateDraftQuestionsForObjective(
+    const generated = await params.generateFn(
       {
         lessonTitle: lesson.title as string,
         lessonExplanation: lesson.short_explanation as string,
@@ -116,7 +122,7 @@ export async function batchGenerateDraftQuestions(params: {
     lastStatus = generated.generationStatus;
 
     let nextOrder = (maxOrderByLesson.get(lesson.id as string) ?? 0) + 1;
-    const rowsToInsert = generated.questions.map((q) => {
+    const rowsToInsert = generated.questions.map((q: GeneratedDraftQuestion) => {
       const orderIndex = nextOrder++;
       return {
         lesson_id: lesson.id,

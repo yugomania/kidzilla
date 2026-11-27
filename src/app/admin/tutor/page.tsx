@@ -87,6 +87,7 @@ export default function AdminTutorPage() {
       const res = await fetch("/api/admin/tutor/purge", { method: "POST" });
       const json = (await res.json()) as {
         purgedCount?: number;
+        purgedFlagsCount?: number;
         cutoffIso?: string;
         error?: string;
       };
@@ -94,7 +95,7 @@ export default function AdminTutorPage() {
         setErrorMsg(json.error ?? "Retention purge failed.");
       } else {
         setNoticeMsg(
-          `Purged ${json.purgedCount ?? 0} message content row(s) older than 90 days (cost totals preserved).`
+          `Purged ${json.purgedCount ?? 0} message content row(s) older than 90 days and ${json.purgedFlagsCount ?? 0} flag row(s) older than 12 months (cost totals preserved).`
         );
         await loadMonitor();
       }

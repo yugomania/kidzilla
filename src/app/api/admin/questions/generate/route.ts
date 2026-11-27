@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAdminApiClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
-import { batchGenerateDraftQuestions } from "@/modules/assessment";
+import { batchGenerateDraftQuestions } from "@/modules/tutor";
 
 export async function POST(request: NextRequest) {
   const auth = await requireAdminApiClient();

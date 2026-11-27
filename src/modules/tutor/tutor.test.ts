@@ -1,9 +1,12 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
 import { ESLint } from "eslint";
 import {
   assertProviderAllowedForEnvironment,
   buildSanitizedModelPayload,
   buildTutorSystemPromptV1,
+  createPseudonymousSessionId,
   FreeTextDisabledError,
   GatewayVideoScoringProvider,
   InMemoryTutorCacheStore,
@@ -58,6 +61,36 @@ describe("Milestone 5A: Tutor Gateway Core", () => {
       { filePath: "src/modules/tutor/allowed-url.ts" }
     );
     expect(allowedRes.errorCount).toBe(0);
+
+    // Server-only check: importing @/modules/tutor in client UI files fails ESLint,
+    // tutor barrel imports "server-only", and no "use client" file imports @/modules/tutor
+    const [clientImportRes] = await eslint.lintText(
+      `import { processTutorHintRequest } from "@/modules/tutor";\nexport const fn = processTutorHintRequest;\n`,
+      { filePath: "src/components/BadClientTutor.tsx" }
+    );
+    expect(clientImportRes.errorCount).toBeGreaterThan(0);
+
+    const tutorIndex = fs.readFileSync(
+      path.join(process.cwd(), "src/modules/tutor/index.ts"),
+      "utf8"
+    );
+    expect(tutorIndex).toContain('import "server-only"');
+
+    const walk = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) return walk(full);
+        return entry.name.endsWith(".ts") || entry.name.endsWith(".tsx") ? [full] : [];
+      });
+    for (const file of [
+      ...walk(path.join(process.cwd(), "src/app")),
+      ...walk(path.join(process.cwd(), "src/components")),
+    ]) {
+      const code = fs.readFileSync(file, "utf8");
+      if (code.includes('"use client"') || code.includes("'use client'")) {
+        expect(code).not.toContain("@/modules/tutor");
+      }
+    }
   }, 20_000);
 
   it("strips all personal/person-mapping fields from outbound model payloads and logs prompt version", async () => {
@@ -116,7 +149,13 @@ describe("Milestone 5A: Tutor Gateway Core", () => {
     const serialized = JSON.stringify(capturedPayload);
     expect(serialized).not.toContain("child-secret-uuid-999");
     expect(serialized).not.toContain("lesson-uuid-111");
-    expect(capturedPayload!.pseudonymousSessionId).toMatch(/^sess_[0-9a-f]{16}$/);
+    expect(capturedPayload!.pseudonymousSessionId).toMatch(
+      /^sess_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    );
+    // Two calls generate independent random UUIDs (never derived from child or lesson IDs)
+    const randA = createPseudonymousSessionId();
+    const randB = createPseudonymousSessionId();
+    expect(randA).not.toBe(randB);
 
     // Also verifies direct guard strips unexpected PII fields from context
     const stripped = buildSanitizedModelPayload({
@@ -479,30 +518,71 @@ describe("Milestone 5A: Tutor Gateway Core", () => {
     expect(cache.size()).toBe(1);
   });
 
-  it("refuses starting the tutor in production with any provider where allowChildTraffic is false", async () => {
+  it("refuses starting the tutor in production unless TUTOR_APPROVED_PROVIDER names a non-free, non-dev provider", async () => {
+    // stub & local always refused in production, even if named by TUTOR_APPROVED_PROVIDER
     expect(() =>
       assertProviderAllowedForEnvironment(
-        { provider: "stub", allowChildTraffic: false, devOnly: true },
-        "production"
+        { provider: "stub", allowChildTraffic: false, devOnly: true, isFreeTier: false },
+        "production",
+        { TUTOR_APPROVED_PROVIDER: "stub" }
       )
     ).toThrow(ProviderConfigurationError);
 
     expect(() =>
       assertProviderAllowedForEnvironment(
-        { provider: "local", allowChildTraffic: false, devOnly: true },
-        "production"
+        { provider: "local", allowChildTraffic: false, devOnly: true, isFreeTier: false },
+        "production",
+        { TUTOR_APPROVED_PROVIDER: "local" }
       )
     ).toThrow(ProviderConfigurationError);
 
+    // Free-tier huggingface refused in production even if named
     await expect(
       processTutorHintRequest({
         request: { childId: "c1", lessonId: "l1", mode: "hint", presetId: "p1", hintLevel: 0 },
         lessonContext: SAMPLE_LESSON_CONTEXT,
         providerOverride: "huggingface",
         apiKeyOverride: "hf-free-tier",
-        env: { NODE_ENV: "production", HUGGINGFACE_ALLOW_CHILD_TRAFFIC: "false" },
+        env: { NODE_ENV: "production", TUTOR_APPROVED_PROVIDER: "huggingface" },
       })
     ).rejects.toThrow(ProviderConfigurationError);
+
+    // Commercial providers (gemini/openai) refused in production when TUTOR_APPROVED_PROVIDER is unset or mismatches
+    await expect(
+      processTutorHintRequest({
+        request: { childId: "c1", lessonId: "l1", mode: "hint", presetId: "p1", hintLevel: 0 },
+        lessonContext: SAMPLE_LESSON_CONTEXT,
+        providerOverride: "gemini",
+        apiKeyOverride: "gemini-prod-key",
+        env: { NODE_ENV: "production" },
+      })
+    ).rejects.toThrow(ProviderConfigurationError);
+
+    await expect(
+      processTutorHintRequest({
+        request: { childId: "c1", lessonId: "l1", mode: "hint", presetId: "p1", hintLevel: 0 },
+        lessonContext: SAMPLE_LESSON_CONTEXT,
+        providerOverride: "gemini",
+        apiKeyOverride: "gemini-prod-key",
+        env: { NODE_ENV: "production", TUTOR_APPROVED_PROVIDER: "openai" },
+      })
+    ).rejects.toThrow(ProviderConfigurationError);
+
+    // Approved non-free-tier provider allowed in production when TUTOR_APPROVED_PROVIDER matches exactly
+    const approvedProd = await processTutorHintRequest({
+      request: { childId: "c1", lessonId: "l1", mode: "hint", presetId: "p1", hintLevel: 0 },
+      lessonContext: SAMPLE_LESSON_CONTEXT,
+      providerOverride: "openai",
+      apiKeyOverride: "sk-prod-ok",
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "Count on your fingers!" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        ),
+      env: { NODE_ENV: "production", TUTOR_APPROVED_PROVIDER: "openai" },
+    });
+    expect(approvedProd.provider).toBe("openai");
+    expect(approvedProd.reply).toContain("fingers");
 
     // Allowed in development
     const devStub = await processTutorHintRequest({

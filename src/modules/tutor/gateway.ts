@@ -1,3 +1,4 @@
+import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AIProviderId, TutorFlagSource, TutorPresetMode } from "@/types/database.types";
 import { TUTOR_PROVIDER_TIMEOUT_MS } from "./constants";
@@ -44,6 +45,7 @@ export interface TutorGatewayResponse {
   flagged: boolean;
   flagReason: string | null;
   flagSource: TutorFlagSource | null;
+  firedRules: string[];
   usedFallback: boolean;
   cached: boolean;
   provider: AIProviderId;
@@ -194,18 +196,13 @@ export async function processTutorHintRequest(
 ): Promise<TutorGatewayResponse> {
   const env = params.env ?? process.env;
   const now = params.now ?? new Date();
-  const utcDateStr = now.toISOString().slice(0, 10);
 
   const runtime = resolveTaskProviderConfig("tutor", params.providerOverride, env);
-  // Production refuses to start with any provider where allowChildTraffic is false
-  assertProviderAllowedForEnvironment(runtime, env.NODE_ENV);
+  // Production refuses every provider unless TUTOR_APPROVED_PROVIDER names it (and never stub/local/free-tier)
+  assertProviderAllowedForEnvironment(runtime, env.NODE_ENV, env);
 
   const normalized = normalizePresetRequest(params.request, env);
-  const pseudonymousSessionId = createPseudonymousSessionId(
-    normalized.childId,
-    normalized.lessonId,
-    utcDateStr
-  );
+  const pseudonymousSessionId = createPseudonymousSessionId();
 
   const cannedHint = buildCannedLessonHint({
     lessonTitle: params.lessonContext.lessonTitle,
@@ -259,6 +256,7 @@ export async function processTutorHintRequest(
         flagged: true,
         flagReason: inputCheck.flagReason,
         flagSource: "input_moderation",
+        firedRules: inputCheck.firedRules.map((r) => `input:${r}`),
         usedFallback: true,
         cached: false,
         provider: runtime.provider,
@@ -319,6 +317,7 @@ export async function processTutorHintRequest(
         flagged: true,
         flagReason: limitStatus.reason,
         flagSource,
+        firedRules: [`limit:${limitStatus.reason}`],
         usedFallback: true,
         cached: false,
         provider: runtime.provider,
@@ -374,6 +373,7 @@ export async function processTutorHintRequest(
         flagged: false,
         flagReason: null,
         flagSource: null,
+        firedRules: [],
         usedFallback: false,
         cached: true,
         provider: cached.provider,
@@ -479,6 +479,7 @@ export async function processTutorHintRequest(
       flagged: !outMod.passed,
       flagReason: outMod.flagReason,
       flagSource,
+      firedRules: outMod.firedRules.map((r) => `output:${r}`),
       usedFallback: !outMod.passed,
       cached: false,
       provider: modelResponse.provider,
@@ -526,6 +527,7 @@ export async function processTutorHintRequest(
       flagged: true,
       flagReason: `provider_fallback: ${cleanedErr.slice(0, 120)}`,
       flagSource: "provider_fallback",
+      firedRules: ["provider:fallback"],
       usedFallback: true,
       cached: false,
       provider: runtime.provider,

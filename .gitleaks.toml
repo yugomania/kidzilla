@@ -1,0 +1,21 @@
+title = "KidHubby Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "kidhubby-gemini-aq-key"
+description = "Google Gemini API key starting with AQ."
+regex = '''\bAQ\.[0-9A-Za-z_-]{20,}\b'''
+
+[allowlist]
+description = "Allow fake unit-test placeholder fixtures that intentionally contain non-live tokens"
+paths = [
+  '''src/modules/content/content\.test\.ts$''',
+  '''src/modules/tutor/tutor\.test\.ts$''',
+]
+regexes = [
+  '''AIzaSyTestSecretKeyNeverExpose999''',
+  '''sk-test-fake-openai''',
+  '''sk-scoring-mock''',
+]

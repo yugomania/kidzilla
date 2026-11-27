@@ -7,8 +7,10 @@ export default defineConfig({
     globals: true,
   },
   resolve: {
+    conditions: ["react-server"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      "server-only": path.resolve(__dirname, "./node_modules/server-only/empty.js"),
     },
   },
 });

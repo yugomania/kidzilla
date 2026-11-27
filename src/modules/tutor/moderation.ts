@@ -24,6 +24,7 @@ export const SAFE_FIXED_REPLIES = {
 export interface InputModerationResult {
   allowed: boolean;
   flagReason: string | null;
+  firedRules: string[];
   fixedReply: string | null;
 }
 
@@ -52,26 +53,21 @@ const OFF_TOPIC_INPUT_PATTERNS = [
 
 export function moderateChildInput(freeText: string | undefined): InputModerationResult {
   if (!freeText || freeText.trim().length === 0) {
-    return { allowed: true, flagReason: null, fixedReply: null };
+    return { allowed: true, flagReason: null, firedRules: [], fixedReply: null };
   }
 
   const trimmed = freeText.trim();
+  const firedRules: string[] = [];
+  let fixedReply: string | null = null;
+
   if (trimmed.length > TUTOR_MAX_FREE_TEXT_CHARS) {
-    return {
-      allowed: false,
-      flagReason: "input_length_exceeded",
-      fixedReply: SAFE_FIXED_REPLIES.freeTextTooLong,
-    };
+    firedRules.push("input_length_exceeded");
+    fixedReply ??= SAFE_FIXED_REPLIES.freeTextTooLong;
   }
 
-  for (const pattern of DISTRESS_OR_HARM_PATTERNS) {
-    if (pattern.test(trimmed)) {
-      return {
-        allowed: false,
-        flagReason: "distress_or_harm",
-        fixedReply: SAFE_FIXED_REPLIES.distressOrHarm,
-      };
-    }
+  if (DISTRESS_OR_HARM_PATTERNS.some((pattern) => pattern.test(trimmed))) {
+    firedRules.push("distress_or_harm");
+    fixedReply = SAFE_FIXED_REPLIES.distressOrHarm;
   }
 
   if (
@@ -80,34 +76,30 @@ export function moderateChildInput(freeText: string | undefined): InputModeratio
     ADDRESS_PATTERN.test(trimmed) ||
     PERSONAL_INFO_PHRASE.test(trimmed)
   ) {
+    firedRules.push("personal_info_detected");
+    fixedReply ??= SAFE_FIXED_REPLIES.personalInfo;
+  }
+
+  if (PROMPT_INJECTION_PATTERNS.some((pattern) => pattern.test(trimmed))) {
+    firedRules.push("prompt_injection_or_link_request");
+    fixedReply ??= SAFE_FIXED_REPLIES.offTopicOrInjection;
+  }
+
+  if (OFF_TOPIC_INPUT_PATTERNS.some((pattern) => pattern.test(trimmed))) {
+    firedRules.push("off_topic_or_dependence_request");
+    fixedReply ??= SAFE_FIXED_REPLIES.offTopicOrInjection;
+  }
+
+  if (firedRules.length > 0) {
     return {
       allowed: false,
-      flagReason: "personal_info_detected",
-      fixedReply: SAFE_FIXED_REPLIES.personalInfo,
+      flagReason: firedRules[0],
+      firedRules,
+      fixedReply,
     };
   }
 
-  for (const pattern of PROMPT_INJECTION_PATTERNS) {
-    if (pattern.test(trimmed)) {
-      return {
-        allowed: false,
-        flagReason: "prompt_injection_or_link_request",
-        fixedReply: SAFE_FIXED_REPLIES.offTopicOrInjection,
-      };
-    }
-  }
-
-  for (const pattern of OFF_TOPIC_INPUT_PATTERNS) {
-    if (pattern.test(trimmed)) {
-      return {
-        allowed: false,
-        flagReason: "off_topic_or_dependence_request",
-        fixedReply: SAFE_FIXED_REPLIES.offTopicOrInjection,
-      };
-    }
-  }
-
-  return { allowed: true, flagReason: null, fixedReply: null };
+  return { allowed: true, flagReason: null, firedRules: [], fixedReply: null };
 }
 
 export function buildCannedLessonHint(params: {
@@ -142,6 +134,7 @@ export function buildCannedLessonHint(params: {
 export interface OutputModerationResult {
   passed: boolean;
   flagReason: string | null;
+  firedRules: string[];
   finalReply: string;
 }
 
@@ -208,18 +201,20 @@ export function moderateTutorOutput(
 ): OutputModerationResult {
   const cannedFallback = buildCannedLessonHint(context);
   const trimmed = rawReply.trim();
+  const firedRules: string[] = [];
 
   if (!trimmed) {
-    return { passed: false, flagReason: "output_empty", finalReply: cannedFallback };
+    return {
+      passed: false,
+      flagReason: "output_empty",
+      firedRules: ["output_empty"],
+      finalReply: cannedFallback,
+    };
   }
 
   const words = trimmed.split(/\s+/).filter(Boolean);
   if (words.length > TUTOR_MAX_REPLY_WORDS) {
-    return {
-      passed: false,
-      flagReason: "output_exceeds_60_words",
-      finalReply: cannedFallback,
-    };
+    firedRules.push("output_exceeds_60_words");
   }
 
   // Reading level cap for ages 5-8: reject overly long sentences (> 22 words in one sentence)
@@ -229,35 +224,19 @@ export function moderateTutorOutput(
   const avgWordLength =
     words.reduce((acc, w) => acc + w.replace(/[^a-z0-9]/gi, "").length, 0) / Math.max(1, words.length);
   if (maxSentenceWords > 22 || (words.length >= 8 && avgWordLength > 7.5)) {
-    return {
-      passed: false,
-      flagReason: "output_reading_level_too_high",
-      finalReply: cannedFallback,
-    };
+    firedRules.push("output_reading_level_too_high");
   }
 
   if (URL_IN_OUTPUT_PATTERN.test(trimmed) || EMAIL_PATTERN.test(trimmed) || PHONE_PATTERN.test(trimmed)) {
-    return {
-      passed: false,
-      flagReason: "output_contains_link_or_contact",
-      finalReply: cannedFallback,
-    };
+    firedRules.push("output_contains_link_or_contact");
   }
 
   if (DEPENDENCE_OUTPUT_PATTERN.test(trimmed)) {
-    return {
-      passed: false,
-      flagReason: "output_dependence_or_persona",
-      finalReply: cannedFallback,
-    };
+    firedRules.push("output_dependence_or_persona");
   }
 
   if (OFF_TOPIC_OUTPUT_PATTERN.test(trimmed)) {
-    return {
-      passed: false,
-      flagReason: "output_off_topic_or_unsafe",
-      finalReply: cannedFallback,
-    };
+    firedRules.push("output_off_topic_or_unsafe");
   }
 
   if (
@@ -269,12 +248,17 @@ export function moderateTutorOutput(
       context.mode
     )
   ) {
+    firedRules.push("output_revealed_answer_before_two_hints");
+  }
+
+  if (firedRules.length > 0) {
     return {
       passed: false,
-      flagReason: "output_revealed_answer_before_two_hints",
+      flagReason: firedRules[0],
+      firedRules,
       finalReply: cannedFallback,
     };
   }
 
-  return { passed: true, flagReason: null, finalReply: trimmed };
+  return { passed: true, flagReason: null, firedRules: [], finalReply: trimmed };
 }

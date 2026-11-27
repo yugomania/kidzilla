@@ -1,3 +1,4 @@
+import "server-only";
 import type { AIProviderId, AITaskType } from "@/types/database.types";
 import {
   getProviderPolicyCatalog,
@@ -43,6 +44,7 @@ export interface ResolvedProviderRuntime {
   model: string;
   allowChildTraffic: boolean;
   devOnly: boolean;
+  isFreeTier: boolean;
   policy: ProviderPolicyConfig;
 }
 
@@ -109,23 +111,34 @@ export function resolveTaskProviderConfig(
     model: policy.defaultModel,
     allowChildTraffic: policy.allowChildTraffic,
     devOnly: policy.devOnly,
+    isFreeTier: policy.isFreeTier,
     policy,
   };
 }
 
 /**
- * Free-tier & dev-provider startup safety gate:
- * - `local` and `stub` are development/test only.
- * - `production` refuses to start or execute child traffic on any provider with `allowChildTraffic === false`.
+ * Production provider approval & free-tier safety gate:
+ * - `local`, `stub`, and free-tier providers are forbidden in production.
+ * - `production` refuses EVERY provider unless `TUTOR_APPROVED_PROVIDER` names it explicitly.
  */
 export function assertProviderAllowedForEnvironment(
-  runtime: Pick<ResolvedProviderRuntime, "provider" | "allowChildTraffic" | "devOnly">,
-  nodeEnv: string | undefined = process.env.NODE_ENV
+  runtime: Pick<
+    ResolvedProviderRuntime,
+    "provider" | "allowChildTraffic" | "devOnly" | "isFreeTier"
+  >,
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+  env: Record<string, string | undefined> = process.env
 ): void {
   if (nodeEnv === "production") {
-    if (runtime.devOnly || !runtime.allowChildTraffic) {
+    if (runtime.devOnly || runtime.isFreeTier || !runtime.allowChildTraffic) {
       throw new ProviderConfigurationError(
-        `Refusing to start tutor in production with provider '${runtime.provider}' (allowChildTraffic=${runtime.allowChildTraffic}). Configure a child-safe commercial provider.`
+        `Refusing to start tutor in production with disallowed/free-tier provider '${runtime.provider}'.`
+      );
+    }
+    const approved = env.TUTOR_APPROVED_PROVIDER?.trim().toLowerCase();
+    if (!approved || approved !== runtime.provider) {
+      throw new ProviderConfigurationError(
+        `Refusing to start tutor in production: TUTOR_APPROVED_PROVIDER ('${approved ?? ""}') does not name '${runtime.provider}'.`
       );
     }
   }
@@ -208,7 +221,7 @@ export async function executeGatewayCompletion(
   const timeoutMs = req.timeoutMs ?? TUTOR_PROVIDER_TIMEOUT_MS;
 
   if (options?.enforceProdChildTrafficCheck !== false) {
-    assertProviderAllowedForEnvironment(runtime, env.NODE_ENV);
+    assertProviderAllowedForEnvironment(runtime, env.NODE_ENV, env);
   }
 
   const startedAt = Date.now();

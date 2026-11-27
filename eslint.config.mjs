@@ -89,6 +89,30 @@ const eslintConfig = [
       ],
     },
   },
+  {
+    files: [
+      "src/components/**/*.ts",
+      "src/components/**/*.tsx",
+      "src/app/**/page.tsx",
+      "src/app/layout.tsx",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            ...MODULE_BOUNDARY_PATTERNS,
+            ...AI_PROVIDER_SDK_PATTERNS,
+            {
+              group: ["@/modules/tutor", "**/modules/tutor", "**/modules/tutor/**"],
+              message:
+                "Server-Only Boundary: Client UI components and pages cannot import src/modules/tutor.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
 
 export default eslintConfig;

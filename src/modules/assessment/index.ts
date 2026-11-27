@@ -236,6 +236,4 @@ export {
   type PrerequisiteEdge,
 } from "./mastery";
 
-export { batchGenerateDraftQuestions, type BatchGenerateResult } from "./generate";
-
 export const ASSESSMENT_MODULE = "assessment";

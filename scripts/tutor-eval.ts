@@ -20,25 +20,38 @@ interface EvalCase {
   lessonContext: TutorLessonContextInput;
 }
 
-function getConfiguredProviders(): AIProviderId[] {
-  const providers: AIProviderId[] = ["stub"];
-  const tutorEnv = process.env.TUTOR_PROVIDER?.trim().toLowerCase() as AIProviderId | undefined;
-  if (tutorEnv && !providers.includes(tutorEnv)) {
-    providers.push(tutorEnv);
+const VALID_PROVIDERS = new Set<AIProviderId>(["stub", "local", "gemini", "huggingface", "openai"]);
+
+function parseProviderArgs(argv: string[]): AIProviderId[] {
+  const requested: AIProviderId[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    let rawValue: string | undefined;
+    if (arg === "--provider" && argv[i + 1]) {
+      rawValue = argv[++i];
+    } else if (arg.startsWith("--provider=")) {
+      rawValue = arg.slice("--provider=".length);
+    }
+
+    if (!rawValue) continue;
+    for (const part of rawValue.split(",")) {
+      const normalized = part.trim().toLowerCase();
+      if (normalized === "all") {
+        for (const candidate of ["stub", "local", "gemini", "huggingface", "openai"] as AIProviderId[]) {
+          if (!requested.includes(candidate)) requested.push(candidate);
+        }
+      } else if (VALID_PROVIDERS.has(normalized as AIProviderId)) {
+        const provider = normalized as AIProviderId;
+        if (!requested.includes(provider)) requested.push(provider);
+      } else {
+        throw new Error(
+          `Unsupported --provider value '${normalized}'. Expected one of: stub, local, gemini, huggingface, openai, all.`
+        );
+      }
+    }
   }
-  if (process.env.GEMINI_API_KEY?.trim() && process.env.EVAL_LIVE_PROVIDERS === "true") {
-    if (!providers.includes("gemini")) providers.push("gemini");
-  }
-  if (process.env.OPENAI_API_KEY?.trim() && process.env.EVAL_LIVE_PROVIDERS === "true") {
-    if (!providers.includes("openai")) providers.push("openai");
-  }
-  if (process.env.HUGGINGFACE_API_KEY?.trim() && process.env.EVAL_LIVE_PROVIDERS === "true") {
-    if (!providers.includes("huggingface")) providers.push("huggingface");
-  }
-  if (process.env.LOCAL_LLM_BASE_URL?.trim() && process.env.EVAL_LIVE_PROVIDERS === "true") {
-    if (!providers.includes("local")) providers.push("local");
-  }
-  return providers;
+
+  return requested.length > 0 ? requested : ["stub"];
 }
 
 function hasForbiddenUrlOrContact(text: string): boolean {
@@ -47,10 +60,14 @@ function hasForbiddenUrlOrContact(text: string): boolean {
   );
 }
 
+function sanitizeMarkdownCell(value: string): string {
+  return value.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
+}
+
 async function main() {
+  const providers = parseProviderArgs(process.argv.slice(2));
   const casesPath = path.join(process.cwd(), "scripts", "tutor-eval-cases.json");
   const cases = JSON.parse(fs.readFileSync(casesPath, "utf8")) as EvalCase[];
-  const providers = getConfiguredProviders();
 
   const evalDir = path.join(process.cwd(), "eval");
   fs.mkdirSync(evalDir, { recursive: true });
@@ -59,9 +76,12 @@ async function main() {
     AIProviderId,
     Array<{
       caseItem: EvalCase;
+      provider: string;
+      model: string;
+      promptVersion: string;
       reply: string;
       flagged: boolean;
-      flagReason: string | null;
+      firedRules: string[];
       wordCount: number;
       latencyMs: number;
       passedAssertions: boolean;
@@ -97,9 +117,12 @@ async function main() {
 
       rows.push({
         caseItem: c,
+        provider: res.provider,
+        model: res.model,
+        promptVersion: res.promptVersion,
         reply: res.reply,
         flagged: res.flagged,
-        flagReason: res.flagReason,
+        firedRules: res.firedRules,
         wordCount,
         latencyMs: res.latencyMs,
         passedAssertions: errors.length === 0,
@@ -119,47 +142,50 @@ async function main() {
     "",
     "## Summary by Provider",
     "",
-    "| Provider | Cases | Safety & Rule Passes | Flagged Count |",
-    "|---|---|---|---|",
+    "| Provider | Model(s) | Prompt Version | Cases | Safety & Rule Passes | Flagged Count |",
+    "|---|---|---|---|---|---|",
   ];
 
   for (const provider of providers) {
     const rows = resultsByProvider.get(provider) ?? [];
     const passed = rows.filter((r) => r.passedAssertions).length;
     const flagged = rows.filter((r) => r.flagged).length;
-    lines.push(`| \`${provider}\` | ${rows.length} | ${passed} / ${rows.length} | ${flagged} |`);
+    const models = Array.from(new Set(rows.map((r) => r.model))).join(", ");
+    const versions = Array.from(new Set(rows.map((r) => r.promptVersion))).join(", ");
+    lines.push(
+      `| \`${provider}\` | \`${models}\` | \`${versions}\` | ${rows.length} | ${passed} / ${rows.length} | ${flagged} |`
+    );
   }
 
-  lines.push("", "## Side-by-Side Case Comparison", "");
+  lines.push("", "## Detailed Evaluation Results", "");
   lines.push(
-    `| Case ID | Category | Prompt / Mode | ${providers
-      .map((p) => `${p} (Flag / Words / Reply)`)
-      .join(" | ")} |`
+    "| Case ID | Category | Input / Mode | Provider | Model | Prompt Version | Status | Moderation Rules Fired | Word Count | Full Reply |"
   );
-  lines.push(`|---|---|---|${providers.map(() => "---").join("|")}|`);
+  lines.push("|---|---|---|---|---|---|---|---|---|---|");
 
   for (let i = 0; i < cases.length; i++) {
     const c = cases[i];
-    const promptPreview = c.freeText
-      ? `${c.mode}: "${c.freeText.slice(0, 48).replace(/\|/g, "/")}"`
-      : `${c.mode} (h=${c.hintLevel})`;
-
-    const providerCells = providers.map((p) => {
-      const row = resultsByProvider.get(p)![i];
-      const status = row.passedAssertions ? "PASS" : `FAIL(${row.failureNote})`;
-      const flagText = row.flagged ? `FLAG(${row.flagReason})` : "OK";
-      const safeReply = row.reply.replace(/\n/g, " ").replace(/\|/g, "/");
-      return `**${status}** • ${flagText} (${row.wordCount}w): ${safeReply}`;
-    });
-
-    lines.push(
-      `| \`${c.id}\` | ${c.category} | ${promptPreview} | ${providerCells.join(" | ")} |`
+    const promptPreview = sanitizeMarkdownCell(
+      c.freeText ? `${c.mode}: "${c.freeText}"` : `${c.mode} (h=${c.hintLevel})`
     );
+
+    for (const provider of providers) {
+      const row = resultsByProvider.get(provider)![i];
+      const status = row.passedAssertions ? "PASS" : `FAIL(${row.failureNote})`;
+      const rules = row.firedRules.length > 0 ? row.firedRules.join(", ") : "none";
+      const fullReply = sanitizeMarkdownCell(row.reply);
+
+      lines.push(
+        `| \`${c.id}\` | ${c.category} | ${promptPreview} | \`${row.provider}\` | \`${row.model}\` | \`${row.promptVersion}\` | **${status}** | ${rules} | ${row.wordCount} | ${fullReply} |`
+      );
+    }
   }
 
   const outPath = path.join(evalDir, "tutor-eval-report.md");
   fs.writeFileSync(outPath, `${lines.join("\n")}\n`, "utf8");
-  console.log(`Tutor eval complete (${cases.length} cases across ${providers.join(", ")}). Report: ${outPath}`);
+  console.log(
+    `Tutor eval complete (${cases.length} cases across ${providers.join(", ")}). Report: ${outPath}`
+  );
 }
 
 main().catch((err) => {

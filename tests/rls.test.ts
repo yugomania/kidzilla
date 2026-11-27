@@ -13,7 +13,6 @@ import {
 } from "../src/modules/sessions";
 import {
   recordQuestionAttempt,
-  batchGenerateDraftQuestions,
   evaluateWorkingLevelProposal,
   updateObjectiveMasteryAndProposeLevel,
 } from "../src/modules/assessment";
@@ -33,6 +32,7 @@ import { GET as adminTutorGetRoute } from "../src/app/api/admin/tutor/route";
 import { POST as adminTutorPurgeRoute } from "../src/app/api/admin/tutor/purge/route";
 import { generateParentGateChallenge } from "../src/modules/identity";
 import {
+  batchGenerateDraftQuestions,
   processTutorHintRequest,
   purgeExpiredTutorMessageContent,
 } from "../src/modules/tutor";
@@ -2794,12 +2794,38 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       );
       expect(adminPayload.todayUsageCosts.length).toBeGreaterThanOrEqual(1);
 
-      // 6. Retention purge: 91-day-old message content is nulled while cost/flags & recent content stay
-      const oldDate = new Date(Date.now() - 91 * 86_400_000).toISOString();
+      // 6. Tiered retention purge:
+      // - 91-day-old message content is nulled while cost/flags & recent content stay
+      // - tutor_flags (reason, timestamp, flag type, zero message content) are kept for 12 months (365 days), then purged
+      const day91 = new Date(Date.now() - 91 * 86_400_000).toISOString();
+      const day366 = new Date(Date.now() - 366 * 86_400_000).toISOString();
       await serviceClient
         .from("tutor_messages")
-        .update({ created_at: oldDate })
+        .update({ created_at: day91 })
         .eq("session_id", normalRes.sessionId!);
+
+      // Backdate flagged message to 91 days (its content purges, but its tutor_flags row MUST survive at 91 days!)
+      await serviceClient
+        .from("tutor_messages")
+        .update({ created_at: day91 })
+        .eq("session_id", flaggedRes.sessionId!);
+      await serviceClient
+        .from("tutor_flags")
+        .update({ created_at: day91 })
+        .eq("session_id", flaggedRes.sessionId!);
+
+      // Insert one 366-day-old expired flag row to verify 12-month flag cleanup
+      const { data: expiredFlag } = await serviceClient
+        .from("tutor_flags")
+        .insert({
+          session_id: flaggedRes.sessionId!,
+          child_id: childB!.id,
+          source: "input_moderation",
+          reason: "expired_366_days_test",
+          created_at: day366,
+        })
+        .select("id")
+        .single();
 
       const purgeApiRes = await adminTutorPurgeRoute(
         new NextRequest("http://127.0.0.1:3000/api/admin/tutor/purge", {
@@ -2808,25 +2834,39 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         })
       );
       expect(purgeApiRes.status).toBe(200);
-      const purgeJson = (await purgeApiRes.json()) as { purgedCount: number };
-      expect(purgeJson.purgedCount).toBeGreaterThanOrEqual(2);
+      const purgeJson = (await purgeApiRes.json()) as {
+        purgedCount: number;
+        purgedFlagsCount: number;
+      };
+      expect(purgeJson.purgedCount).toBeGreaterThanOrEqual(4);
+      expect(purgeJson.purgedFlagsCount).toBeGreaterThanOrEqual(1);
 
-      // Verify old messages content is null & content_purged_at populated, while recent flagged message keeps content
-      const [{ data: purgedOldMsgs }, { data: retainedRecentMsgs }] = await Promise.all([
-        serviceClient
-          .from("tutor_messages")
-          .select("content, content_purged_at, cost_estimate")
-          .eq("session_id", normalRes.sessionId!),
-        serviceClient
-          .from("tutor_messages")
-          .select("content, flagged")
-          .eq("session_id", flaggedRes.sessionId!),
-      ]);
+      // Verify >90d messages content is null & content_purged_at populated, 91d flag survived, 366d flag deleted
+      const [{ data: purgedOldMsgs }, { data: activeFlagsAfterPurge }, { data: expiredFlagRow }] =
+        await Promise.all([
+          serviceClient
+            .from("tutor_messages")
+            .select("content, content_purged_at, cost_estimate")
+            .eq("session_id", normalRes.sessionId!),
+          serviceClient
+            .from("tutor_flags")
+            .select("id, source, reason, created_at")
+            .eq("session_id", flaggedRes.sessionId!),
+          serviceClient
+            .from("tutor_flags")
+            .select("id")
+            .eq("id", expiredFlag!.id)
+            .maybeSingle(),
+        ]);
       expect(purgedOldMsgs?.every((m) => m.content === null && m.content_purged_at !== null)).toBe(
         true
       );
-      expect(retainedRecentMsgs?.some((m) => m.content !== null && m.flagged === true)).toBe(true);
-      // Unused import sanity check (direct call matches purge route behavior cleanly)
+      expect(
+        (activeFlagsAfterPurge ?? []).some(
+          (f: { reason: string }) => f.reason === "distress_or_harm"
+        )
+      ).toBe(true);
+      expect(expiredFlagRow).toBeNull();
       expect(typeof purgeExpiredTutorMessageContent).toBe("function");
     } finally {
       mutableEnv.NODE_ENV = prevNodeEnv;

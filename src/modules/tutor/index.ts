@@ -1,11 +1,19 @@
 // Module: tutor
 // Unified AI Tutor Gateway: single door for tutoring, video scoring, and question generation.
 
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AIProviderId } from "@/types/database.types";
 import {
   executeGatewayCompletion,
   resolveTaskProviderConfig,
 } from "./providers";
+import {
+  runBatchGenerateDraftQuestions,
+  type BatchGenerateResult,
+} from "./question-generation";
+
+export { type BatchGenerateResult };
 
 export {
   TUTOR_DAILY_CHILD_LIMIT,
@@ -14,6 +22,7 @@ export {
   TUTOR_MAX_FREE_TEXT_CHARS,
   TUTOR_MAX_REPLY_WORDS,
   TUTOR_MESSAGE_RETENTION_DAYS,
+  TUTOR_FLAG_RETENTION_DAYS,
   TUTOR_CIRCUIT_BREAKER_THRESHOLD,
   TUTOR_MODES,
   getProviderPolicyCatalog,
@@ -456,6 +465,18 @@ export async function generateDraftQuestionsForObjective(
   }
 
   return new StubQuestionGenerationProvider().generateQuestions(safeReq);
+}
+
+export async function batchGenerateDraftQuestions(params: {
+  supabase: SupabaseClient;
+  lessonIds?: string[];
+  questionsPerObjective?: number;
+  provider?: QuestionGenerationProvider;
+}): Promise<BatchGenerateResult> {
+  return runBatchGenerateDraftQuestions({
+    ...params,
+    generateFn: generateDraftQuestionsForObjective,
+  });
 }
 
 export const TUTOR_MODULE = "tutor";
