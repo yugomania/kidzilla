@@ -26,6 +26,16 @@ export type BadgeCode =
 export type VideoCandidateStatus = "discovered" | "in_review" | "approved" | "rejected" | "stale";
 export type VideoCandidateSource = "search" | "manual";
 export type VideoScoringStatus = "unscored" | "scored";
+export type AIProviderId = "stub" | "local" | "gemini" | "huggingface" | "openai";
+export type AITaskType = "tutor" | "scoring" | "generation";
+export type TutorPresetMode = "hint" | "explain_simply" | "example" | "read_question";
+export type TutorMessageRole = "child" | "tutor";
+export type TutorFlagSource =
+  | "input_moderation"
+  | "output_moderation"
+  | "provider_fallback"
+  | "rate_limit"
+  | "cost_cap";
 
 export interface ParentRow {
   id: string;
@@ -249,6 +259,66 @@ export interface ChildObjectiveSummaryRow {
   recent_correct_count: number;
   last_attempted_at: string | null;
   last_updated_at: string;
+}
+
+export interface TutorSessionRow {
+  id: string;
+  child_id: string;
+  lesson_id: string;
+  pseudonymous_session_id: string;
+  provider: AIProviderId;
+  model: string;
+  prompt_version: string;
+  started_at: string;
+}
+
+export interface TutorMessageRow {
+  id: string;
+  session_id: string;
+  role: TutorMessageRole;
+  content: string | null;
+  content_purged_at: string | null;
+  flagged: boolean;
+  flag_reason: string | null;
+  tokens_in: number;
+  tokens_out: number;
+  latency_ms: number;
+  cost_estimate: number;
+  created_at: string;
+}
+
+export interface TutorFlagRow {
+  id: string;
+  session_id: string;
+  message_id: string | null;
+  child_id: string;
+  source: TutorFlagSource;
+  reason: string;
+  created_at: string;
+}
+
+export interface UsageCostRow {
+  id: string;
+  date: string;
+  provider: AIProviderId;
+  task: AITaskType;
+  requests: number;
+  tokens: number;
+  cost: number;
+  updated_at: string;
+}
+
+export interface TutorResponseCacheRow {
+  cache_key: string;
+  lesson_id: string;
+  mode: TutorPresetMode;
+  hint_level: number;
+  question_id: string | null;
+  prompt_version: string;
+  reply_text: string;
+  provider: string;
+  model: string;
+  created_at: string;
 }
 
 // Supabase client Database interface

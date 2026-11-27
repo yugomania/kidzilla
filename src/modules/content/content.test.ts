@@ -244,8 +244,14 @@ describe("Content Module - Filters, Manual Links, Quota & Secret Safety", () => 
         const contents = fs.readFileSync(file, "utf8");
         if (contents.includes('"use client"') || contents.includes("'use client'")) {
           expect(contents).not.toContain("YOUTUBE_API_KEY");
+          expect(contents).not.toContain("GEMINI_API_KEY");
+          expect(contents).not.toContain("OPENAI_API_KEY");
+          expect(contents).not.toContain("HUGGINGFACE_API_KEY");
         }
         expect(contents).not.toContain("NEXT_PUBLIC_YOUTUBE_API_KEY");
+        expect(contents).not.toContain("NEXT_PUBLIC_GEMINI_API_KEY");
+        expect(contents).not.toContain("NEXT_PUBLIC_OPENAI_API_KEY");
+        expect(contents).not.toContain("NEXT_PUBLIC_HUGGINGFACE_API_KEY");
       }
     }
   });

@@ -41,20 +41,6 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import type { GradeLevel } from "@/types/database.types";
 
-const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
-
-function getCookieValue(name: string): string | null {
-  const prefix = `${name}=`;
-  const parts = document.cookie.split(";");
-  for (const part of parts) {
-    const trimmed = part.trim();
-    if (trimmed.startsWith(prefix)) {
-      return decodeURIComponent(trimmed.slice(prefix.length));
-    }
-  }
-  return null;
-}
-
 const STEP_LABELS: Record<LessonStep, { title: string; stepNumber: number }> = {
   not_started: { title: "Lesson Preview", stepNumber: 1 },
   watching: { title: "Watch Video", stepNumber: 2 },
@@ -97,20 +83,24 @@ export default function LessonPlayerPage() {
         return;
       }
 
-      const selectedId =
-        getCookieValue(ACTIVE_CHILD_COOKIE) || localStorage.getItem(ACTIVE_CHILD_COOKIE);
-
-      if (!selectedId) {
+      const activeRes = await fetch("/api/child/active-child", { cache: "no-store" });
+      if (!activeRes.ok) {
         router.replace("/family");
         return;
       }
 
-      const { data: childRow } = await supabase
-        .from("children")
-        .select("*")
-        .eq("id", selectedId)
-        .eq("parent_id", user.id)
-        .maybeSingle();
+      const { child: childRow } = (await activeRes.json()) as {
+        child?: {
+          id: string;
+          parent_id: string;
+          first_name: string;
+          avatar: string;
+          grade_level: string;
+          daily_time_limit_minutes: number;
+          created_at: string;
+          updated_at: string;
+        };
+      };
 
       if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
         router.replace("/family");
@@ -365,9 +355,8 @@ export default function LessonPlayerPage() {
             return (
               <div
                 key={step}
-                className={`h-3 rounded-full border-2 border-ink ${
-                  isDone ? "bg-leaf" : isCurrent ? "bg-sun" : "bg-paper"
-                }`}
+                className={`h-3 rounded-full border-2 border-ink ${isDone ? "bg-leaf" : isCurrent ? "bg-sun" : "bg-paper"
+                  }`}
               />
             );
           })}

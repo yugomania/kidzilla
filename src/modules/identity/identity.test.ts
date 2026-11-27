@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
+import { getActiveChildCookieOptions } from "../../lib/supabase/admin-auth";
 import {
   assertConsentGranted,
   ConsentRequiredError,
@@ -146,5 +149,48 @@ describe("Identity Module - Parent Gate Protection", () => {
     expect(verifyParentGateQuestionAnswer(challenge.question, challenge.answer + 1)).toBe(false);
     expect(verifyParentGateQuestionAnswer("What is 1 + 1?", 2)).toBe(false);
     expect(verifyParentGateQuestionAnswer("What is 2 × 2?", 4)).toBe(false);
+  });
+
+  it("enforces HttpOnly, SameSite=Lax, and Secure (in production) on kidhubby_active_child_id with zero client cookie access", () => {
+    const prevEnv = process.env.NODE_ENV;
+    const mutableEnv = process.env as Record<string, string | undefined>;
+    try {
+      mutableEnv.NODE_ENV = "development";
+      const devOpts = getActiveChildCookieOptions();
+      expect(devOpts.httpOnly).toBe(true);
+      expect(devOpts.sameSite).toBe("lax");
+      expect(devOpts.secure).toBe(false);
+
+      mutableEnv.NODE_ENV = "production";
+      const prodOpts = getActiveChildCookieOptions();
+      expect(prodOpts.httpOnly).toBe(true);
+      expect(prodOpts.sameSite).toBe("lax");
+      expect(prodOpts.secure).toBe(true);
+    } finally {
+      mutableEnv.NODE_ENV = prevEnv;
+    }
+
+    const dirs = [
+      path.join(process.cwd(), "src/app"),
+      path.join(process.cwd(), "src/components"),
+    ];
+    for (const dir of dirs) {
+      const stack = [dir];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        for (const entry of fs.readdirSync(cur, { withFileTypes: true })) {
+          const full = path.join(cur, entry.name);
+          if (entry.isDirectory()) stack.push(full);
+          else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
+            const code = fs.readFileSync(full, "utf8");
+            if (code.includes('"use client"') || code.includes("'use client'")) {
+              expect(code, `${full} must not read/write kidhubby_active_child_id in browser`).not.toContain(
+                "kidhubby_active_child_id"
+              );
+            }
+          }
+        }
+      }
+    }
   });
 });

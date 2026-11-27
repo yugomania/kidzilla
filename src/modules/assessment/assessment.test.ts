@@ -433,7 +433,7 @@ describe("Assessment Module - Answer Evaluation, Approved Filtering & Scoring", 
     expect(result.generationSource).toBe("ai");
     expect(result.generationStatus).toBe("scored");
     expect(result.questions).toHaveLength(1);
-    expect(capturedUrls[0]).toContain("generativelanguage.googleapis.com");
+    expect(capturedUrls[0]).toContain(":generateContent");
     expect(capturedBodies[0]).toContain("Add numbers up to 10");
     expect(capturedBodies[0]).toContain("Adding Small Sets");
     expect(capturedBodies[0]).not.toMatch(/child|student|parent|email/i);

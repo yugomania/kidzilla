@@ -1,5 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { requireUnlockedParentClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
+import {
+  ACTIVE_CHILD_COOKIE,
+  getActiveChildCookieOptions,
+  requireUnlockedParentClient,
+  sanitizeServerError,
+} from "@/lib/supabase/admin-auth";
 
 export async function DELETE(
   request: NextRequest,
@@ -48,8 +53,8 @@ export async function DELETE(
     }
 
     const response = NextResponse.json({ deletedChildId: id });
-    if (request.cookies.get("kidhubby_active_child_id")?.value === id) {
-      response.cookies.delete("kidhubby_active_child_id");
+    if (request.cookies.get(ACTIVE_CHILD_COOKIE)?.value === id) {
+      response.cookies.set(ACTIVE_CHILD_COOKIE, "", getActiveChildCookieOptions(0));
     }
     return response;
   } catch (err) {

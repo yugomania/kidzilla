@@ -118,7 +118,13 @@ export async function middleware(request: NextRequest) {
 
     if (!ownedChild) {
       const redirectResponse = NextResponse.redirect(new URL("/family", request.url));
-      redirectResponse.cookies.delete(ACTIVE_CHILD_COOKIE);
+      redirectResponse.cookies.set(ACTIVE_CHILD_COOKIE, "", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+      });
       return redirectResponse;
     }
   }
@@ -135,5 +141,6 @@ export const config = {
     "/admin/:path*",
     "/api/admin/:path*",
     "/api/family/:path*",
+    "/api/child/:path*",
   ],
 };

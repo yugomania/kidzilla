@@ -1,0 +1,85 @@
+import type { AIProviderId, TutorPresetMode } from "@/types/database.types";
+
+export const TUTOR_DAILY_CHILD_LIMIT = 20;
+export const TUTOR_RATE_LIMIT_PER_MINUTE = 6;
+export const TUTOR_PROVIDER_TIMEOUT_MS = 8_000;
+export const TUTOR_MAX_FREE_TEXT_CHARS = 200;
+export const TUTOR_MAX_REPLY_WORDS = 60;
+export const TUTOR_MESSAGE_RETENTION_DAYS = 90;
+export const TUTOR_CIRCUIT_BREAKER_THRESHOLD = 3;
+
+export const TUTOR_MODES: readonly TutorPresetMode[] = [
+  "hint",
+  "explain_simply",
+  "example",
+  "read_question",
+];
+
+export interface ProviderPolicyConfig {
+  id: AIProviderId;
+  displayName: string;
+  allowChildTraffic: boolean;
+  devOnly: boolean;
+  defaultModel: string;
+  estimatedCostPer1kTokensUsd: number;
+  dailySpendCapUsd: number;
+}
+
+export function getProviderPolicyCatalog(
+  env: Record<string, string | undefined> = process.env
+): Record<AIProviderId, ProviderPolicyConfig> {
+  const spendOverride = Number(env.TUTOR_DAILY_SPEND_CAP_USD);
+  const customCap = Number.isFinite(spendOverride) && spendOverride >= 0 ? spendOverride : null;
+
+  return {
+    stub: {
+      id: "stub",
+      displayName: "Deterministic Stub",
+      allowChildTraffic: false,
+      devOnly: true,
+      defaultModel: "stub-v1",
+      estimatedCostPer1kTokensUsd: 0,
+      dailySpendCapUsd: customCap ?? 0,
+    },
+    local: {
+      id: "local",
+      displayName: "Local OpenAI-Compatible (Ollama)",
+      allowChildTraffic: false,
+      devOnly: true,
+      defaultModel: env.LOCAL_LLM_MODEL?.trim() || "llama3.2:3b",
+      estimatedCostPer1kTokensUsd: 0,
+      dailySpendCapUsd: customCap ?? 0,
+    },
+    gemini: {
+      id: "gemini",
+      displayName: "Google Gemini",
+      // Free-tier keys or explicit false disallow production child traffic
+      allowChildTraffic:
+        env.GEMINI_FREE_TIER === "true" || env.GEMINI_ALLOW_CHILD_TRAFFIC === "false"
+          ? false
+          : true,
+      devOnly: false,
+      defaultModel: env.GEMINI_MODEL?.trim() || "gemini-2.0-flash",
+      estimatedCostPer1kTokensUsd: 0.0003,
+      dailySpendCapUsd: customCap ?? 5,
+    },
+    huggingface: {
+      id: "huggingface",
+      displayName: "Hugging Face Inference",
+      allowChildTraffic: env.HUGGINGFACE_ALLOW_CHILD_TRAFFIC === "true",
+      devOnly: false,
+      defaultModel: env.HUGGINGFACE_MODEL?.trim() || "Qwen/Qwen2.5-7B-Instruct",
+      estimatedCostPer1kTokensUsd: 0.0005,
+      dailySpendCapUsd: customCap ?? 2,
+    },
+    openai: {
+      id: "openai",
+      displayName: "OpenAI",
+      allowChildTraffic: env.OPENAI_ALLOW_CHILD_TRAFFIC === "false" ? false : true,
+      devOnly: false,
+      defaultModel: env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
+      estimatedCostPer1kTokensUsd: 0.0006,
+      dailySpendCapUsd: customCap ?? 5,
+    },
+  };
+}

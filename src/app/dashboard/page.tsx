@@ -18,8 +18,6 @@ import {
 import { SUPPORTED_IANA_TIMEZONES } from "@/modules/identity";
 import type { GradeLevel, SubjectCode } from "@/types/database.types";
 
-const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
-
 function formatGrade(level: GradeLevel): string {
   return level.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
@@ -245,10 +243,6 @@ export default function ParentDashboardPage() {
       if (!res.ok) {
         setErrorMsg(json.error ?? "Could not delete child profile.");
       } else {
-        if (localStorage.getItem(ACTIVE_CHILD_COOKIE) === deleteTargetChild.childId) {
-          document.cookie = `${ACTIVE_CHILD_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
-          localStorage.removeItem(ACTIVE_CHILD_COOKIE);
-        }
         setNoticeMsg(`Deleted ${deleteTargetChild.firstName}'s profile and all learning data.`);
         setDeleteTargetChild(null);
         setDeleteConfirmText("");
@@ -262,12 +256,17 @@ export default function ParentDashboardPage() {
     }
   };
 
-  const handleOpenLessonForChild = (lessonId: string) => {
+  const handleOpenLessonForChild = async (lessonId: string) => {
     if (!selectedChild) return;
-    document.cookie = `${ACTIVE_CHILD_COOKIE}=${encodeURIComponent(
-      selectedChild.childId
-    )}; path=/; SameSite=Lax`;
-    localStorage.setItem(ACTIVE_CHILD_COOKIE, selectedChild.childId);
+    const res = await fetch("/api/family/enter-child-mode", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ childId: selectedChild.childId }),
+    });
+    if (!res.ok) {
+      setErrorMsg("Could not switch into Child Mode for practice.");
+      return;
+    }
     router.push(`/child/lesson/${lessonId}`);
   };
 

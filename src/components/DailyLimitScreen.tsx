@@ -23,8 +23,6 @@ export default function DailyLimitScreen({
 
   const handleParentExit = () => {
     setIsGateOpen(false);
-    document.cookie = "kidhubby_active_child_id=; path=/; max-age=0; SameSite=Lax";
-    localStorage.removeItem("kidhubby_active_child_id");
     router.push("/family");
   };
 

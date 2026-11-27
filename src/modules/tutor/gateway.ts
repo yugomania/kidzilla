@@ -1,0 +1,574 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { AIProviderId, TutorFlagSource, TutorPresetMode } from "@/types/database.types";
+import { TUTOR_PROVIDER_TIMEOUT_MS } from "./constants";
+import { TUTOR_PROMPT_VERSION, buildTutorSystemPromptV1 } from "./tutor-prompt-v1";
+import {
+  buildTutorCacheKey,
+  createSupabaseTutorCacheStore,
+  isCacheableTutorRequest,
+  type TutorResponseCacheStore,
+} from "./cache";
+import {
+  checkTutorLimits,
+  createSupabaseLimitStore,
+  defaultProviderCircuitBreaker,
+  recordUsageCost,
+  type ProviderCircuitBreaker,
+  type TutorLimitStore,
+} from "./limits";
+import {
+  buildCannedLessonHint,
+  moderateChildInput,
+  moderateTutorOutput,
+  SAFE_FIXED_REPLIES,
+} from "./moderation";
+import {
+  buildSanitizedModelPayload,
+  createPseudonymousSessionId,
+  formatSanitizedUserMessage,
+  FreeTextDisabledError,
+  normalizePresetRequest,
+  type ChildTutorRequest,
+  type SanitizedTutorModelPayload,
+  type TutorLessonContextInput,
+} from "./privacy";
+import {
+  assertProviderAllowedForEnvironment,
+  executeGatewayCompletion,
+  redactProviderSecrets,
+  resolveTaskProviderConfig,
+} from "./providers";
+
+export interface TutorGatewayResponse {
+  reply: string;
+  flagged: boolean;
+  flagReason: string | null;
+  flagSource: TutorFlagSource | null;
+  usedFallback: boolean;
+  cached: boolean;
+  provider: AIProviderId;
+  model: string;
+  promptVersion: string;
+  sessionId: string | null;
+  tokensIn: number;
+  tokensOut: number;
+  latencyMs: number;
+  costEstimate: number;
+  sanitizedPayload: SanitizedTutorModelPayload | null;
+}
+
+export interface ProcessTutorParams {
+  request: ChildTutorRequest;
+  lessonContext: TutorLessonContextInput;
+  serviceSupabase?: SupabaseClient;
+  cacheStore?: TutorResponseCacheStore;
+  limitStore?: TutorLimitStore;
+  circuitBreaker?: ProviderCircuitBreaker;
+  providerOverride?: AIProviderId;
+  apiKeyOverride?: string;
+  fetchImpl?: typeof fetch;
+  env?: Record<string, string | undefined>;
+  now?: Date;
+  onModelPayload?: (payload: SanitizedTutorModelPayload) => void;
+  dailyChildLimitOverride?: number;
+  rateLimitPerMinuteOverride?: number;
+  dailySpendCapOverride?: number;
+}
+
+async function logTutorInteraction(params: {
+  serviceSupabase?: SupabaseClient;
+  childId: string;
+  lessonId: string;
+  pseudonymousSessionId: string;
+  provider: AIProviderId;
+  model: string;
+  promptVersion: string;
+  childContent: string;
+  tutorReply: string;
+  flagged: boolean;
+  flagReason: string | null;
+  flagSource: TutorFlagSource | null;
+  tokensIn: number;
+  tokensOut: number;
+  latencyMs: number;
+  costEstimate: number;
+  now: Date;
+}): Promise<string | null> {
+  if (!params.serviceSupabase) return null;
+
+  try {
+    const { data: sessionRow, error: sessErr } = await params.serviceSupabase
+      .from("tutor_sessions")
+      .insert({
+        child_id: params.childId,
+        lesson_id: params.lessonId,
+        pseudonymous_session_id: params.pseudonymousSessionId,
+        provider: params.provider,
+        model: params.model,
+        prompt_version: params.promptVersion,
+        started_at: params.now.toISOString(),
+      })
+      .select("id")
+      .single();
+
+    if (sessErr || !sessionRow) {
+      return null;
+    }
+
+    const sessionId = sessionRow.id as string;
+    const msgRows = [
+      {
+        session_id: sessionId,
+        role: "child" as const,
+        content: params.childContent,
+        flagged: params.flagSource === "input_moderation",
+        flag_reason: params.flagSource === "input_moderation" ? params.flagReason : null,
+        tokens_in: 0,
+        tokens_out: 0,
+        latency_ms: 0,
+        cost_estimate: 0,
+        created_at: params.now.toISOString(),
+      },
+      {
+        session_id: sessionId,
+        role: "tutor" as const,
+        content: params.tutorReply,
+        flagged: params.flagged,
+        flag_reason: params.flagReason,
+        tokens_in: params.tokensIn,
+        tokens_out: params.tokensOut,
+        latency_ms: params.latencyMs,
+        cost_estimate: params.costEstimate,
+        created_at: params.now.toISOString(),
+      },
+    ];
+
+    const { data: insertedMessages } = await params.serviceSupabase
+      .from("tutor_messages")
+      .insert(msgRows)
+      .select("id, role");
+
+    if (params.flagged && params.flagReason && params.flagSource) {
+      const targetMsg =
+        (insertedMessages ?? []).find((m) => m.role === "tutor")?.id ?? null;
+
+      await params.serviceSupabase.from("tutor_flags").insert({
+        session_id: sessionId,
+        message_id: targetMsg,
+        child_id: params.childId,
+        source: params.flagSource,
+        reason: params.flagReason,
+        created_at: params.now.toISOString(),
+      });
+    }
+
+    await recordUsageCost({
+      supabase: params.serviceSupabase,
+      utcDateStr: params.now.toISOString().slice(0, 10),
+      provider: params.provider,
+      task: "tutor",
+      requests: 1,
+      tokens: params.tokensIn + params.tokensOut,
+      cost: params.costEstimate,
+    });
+
+    return sessionId;
+  } catch {
+    // Logging errors never block the child's lesson flow
+    return null;
+  }
+}
+
+/**
+ * Core Milestone 5A Tutor Gateway handler:
+ * - Enforces production allowChildTraffic safety
+ * - Enforces preset-only / optional moderated free-text requests
+ * - Enforces daily child quota, per-minute rate limit, spend cap & circuit breaker
+ * - Strips all PII/identifiers before contacting any model
+ * - Moderates input before model call & output after model call
+ * - Caches preset replies only (never free text)
+ * - Falls back cleanly to a lesson-derived static hint on any timeout/failure
+ */
+export async function processTutorHintRequest(
+  params: ProcessTutorParams
+): Promise<TutorGatewayResponse> {
+  const env = params.env ?? process.env;
+  const now = params.now ?? new Date();
+  const utcDateStr = now.toISOString().slice(0, 10);
+
+  const runtime = resolveTaskProviderConfig("tutor", params.providerOverride, env);
+  // Production refuses to start with any provider where allowChildTraffic is false
+  assertProviderAllowedForEnvironment(runtime, env.NODE_ENV);
+
+  const normalized = normalizePresetRequest(params.request, env);
+  const pseudonymousSessionId = createPseudonymousSessionId(
+    normalized.childId,
+    normalized.lessonId,
+    utcDateStr
+  );
+
+  const cannedHint = buildCannedLessonHint({
+    lessonTitle: params.lessonContext.lessonTitle,
+    lessonExplanation: params.lessonContext.lessonExplanation,
+    objectiveDescriptions: params.lessonContext.objectiveDescriptions,
+    mode: normalized.mode,
+    hintLevel: normalized.hintLevel,
+    currentQuestionText: params.lessonContext.currentQuestionText,
+  });
+
+  const childLogSummary = normalized.trimmedFreeText
+    ? `[${normalized.mode}:${normalized.presetId}] ${normalized.trimmedFreeText}`
+    : `[preset:${normalized.mode}:${normalized.presetId}:h${normalized.hintLevel}]`;
+
+  const cacheStore =
+    params.cacheStore ??
+    (params.serviceSupabase ? createSupabaseTutorCacheStore(params.serviceSupabase) : undefined);
+
+  const limitStore =
+    params.limitStore ??
+    (params.serviceSupabase ? createSupabaseLimitStore(params.serviceSupabase) : undefined);
+
+  const breaker = params.circuitBreaker ?? defaultProviderCircuitBreaker;
+
+  // 1. Input Moderation BEFORE any limit/cache/model call for free text
+  if (normalized.trimmedFreeText) {
+    const inputCheck = moderateChildInput(normalized.trimmedFreeText);
+    if (!inputCheck.allowed && inputCheck.fixedReply) {
+      const sessionId = await logTutorInteraction({
+        serviceSupabase: params.serviceSupabase,
+        childId: normalized.childId,
+        lessonId: normalized.lessonId,
+        pseudonymousSessionId,
+        provider: runtime.provider,
+        model: runtime.model,
+        promptVersion: TUTOR_PROMPT_VERSION,
+        childContent: childLogSummary,
+        tutorReply: inputCheck.fixedReply,
+        flagged: true,
+        flagReason: inputCheck.flagReason,
+        flagSource: "input_moderation",
+        tokensIn: 0,
+        tokensOut: 0,
+        latencyMs: 0,
+        costEstimate: 0,
+        now,
+      });
+
+      return {
+        reply: inputCheck.fixedReply,
+        flagged: true,
+        flagReason: inputCheck.flagReason,
+        flagSource: "input_moderation",
+        usedFallback: true,
+        cached: false,
+        provider: runtime.provider,
+        model: runtime.model,
+        promptVersion: TUTOR_PROMPT_VERSION,
+        sessionId,
+        tokensIn: 0,
+        tokensOut: 0,
+        latencyMs: 0,
+        costEstimate: 0,
+        sanitizedPayload: null,
+      };
+    }
+  }
+
+  // 2. Per-child daily limit, per-minute rate limit, spend cap & circuit breaker
+  if (limitStore) {
+    const limitStatus = await checkTutorLimits({
+      childId: normalized.childId,
+      provider: runtime.provider,
+      now,
+      limitStore,
+      circuitBreaker: breaker,
+      dailyChildLimit: params.dailyChildLimitOverride,
+      rateLimitPerMinute: params.rateLimitPerMinuteOverride,
+      dailySpendCapOverride: params.dailySpendCapOverride,
+    });
+
+    if (!limitStatus.ok) {
+      const isCostOrBreaker =
+        limitStatus.reason === "provider_spend_cap" ||
+        limitStatus.reason === "circuit_breaker_open";
+      const safeReply = isCostOrBreaker ? cannedHint : SAFE_FIXED_REPLIES.dailyLimit;
+      const flagSource: TutorFlagSource = isCostOrBreaker ? "cost_cap" : "rate_limit";
+
+      const sessionId = await logTutorInteraction({
+        serviceSupabase: params.serviceSupabase,
+        childId: normalized.childId,
+        lessonId: normalized.lessonId,
+        pseudonymousSessionId,
+        provider: runtime.provider,
+        model: runtime.model,
+        promptVersion: TUTOR_PROMPT_VERSION,
+        childContent: childLogSummary,
+        tutorReply: safeReply,
+        flagged: true,
+        flagReason: limitStatus.reason,
+        flagSource,
+        tokensIn: 0,
+        tokensOut: 0,
+        latencyMs: 0,
+        costEstimate: 0,
+        now,
+      });
+
+      return {
+        reply: safeReply,
+        flagged: true,
+        flagReason: limitStatus.reason,
+        flagSource,
+        usedFallback: true,
+        cached: false,
+        provider: runtime.provider,
+        model: runtime.model,
+        promptVersion: TUTOR_PROMPT_VERSION,
+        sessionId,
+        tokensIn: 0,
+        tokensOut: 0,
+        latencyMs: 0,
+        costEstimate: 0,
+        sanitizedPayload: null,
+      };
+    }
+  }
+
+  // 3. Preset Response Cache (STRICTLY disabled whenever freeText is present)
+  const cacheable = isCacheableTutorRequest(normalized.trimmedFreeText);
+  const cacheKey = cacheable
+    ? buildTutorCacheKey({
+        lessonId: normalized.lessonId,
+        mode: normalized.mode,
+        hintLevel: normalized.hintLevel,
+        questionId: normalized.questionId,
+        promptVersion: TUTOR_PROMPT_VERSION,
+      })
+    : null;
+
+  if (cacheable && cacheKey && cacheStore) {
+    const cached = await cacheStore.get(cacheKey);
+    if (cached) {
+      const sessionId = await logTutorInteraction({
+        serviceSupabase: params.serviceSupabase,
+        childId: normalized.childId,
+        lessonId: normalized.lessonId,
+        pseudonymousSessionId,
+        provider: cached.provider,
+        model: cached.model,
+        promptVersion: TUTOR_PROMPT_VERSION,
+        childContent: childLogSummary,
+        tutorReply: cached.replyText,
+        flagged: false,
+        flagReason: null,
+        flagSource: null,
+        tokensIn: 0,
+        tokensOut: 0,
+        latencyMs: 0,
+        costEstimate: 0,
+        now,
+      });
+
+      return {
+        reply: cached.replyText,
+        flagged: false,
+        flagReason: null,
+        flagSource: null,
+        usedFallback: false,
+        cached: true,
+        provider: cached.provider,
+        model: cached.model,
+        promptVersion: TUTOR_PROMPT_VERSION,
+        sessionId,
+        tokensIn: 0,
+        tokensOut: 0,
+        latencyMs: 0,
+        costEstimate: 0,
+        sanitizedPayload: null,
+      };
+    }
+  }
+
+  // 4. Build strict privacy-stripped outbound model payload
+  const sanitizedPayload = buildSanitizedModelPayload({
+    request: normalized,
+    lessonContext: params.lessonContext,
+    pseudonymousSessionId,
+    sanitizedFreeText: normalized.trimmedFreeText,
+  });
+  params.onModelPayload?.(sanitizedPayload);
+
+  const systemPrompt = buildTutorSystemPromptV1({
+    mode: normalized.mode,
+    hintLevel: normalized.hintLevel,
+    hasAnsweredQuestion: Boolean(normalized.hasAnsweredQuestion),
+  });
+  const userPrompt = formatSanitizedUserMessage(sanitizedPayload);
+
+  // 5. Call Provider with 8-second timeout & automatic lesson-safe fallback
+  try {
+    const modelResponse = await executeGatewayCompletion(
+      {
+        task: "tutor",
+        systemPrompt,
+        userPrompt,
+        timeoutMs: TUTOR_PROVIDER_TIMEOUT_MS,
+        stubText: cannedHint,
+      },
+      {
+        providerOverride: runtime.provider,
+        apiKeyOverride: params.apiKeyOverride,
+        fetchImpl: params.fetchImpl,
+        env,
+        enforceProdChildTrafficCheck: true,
+      }
+    );
+
+    breaker.recordSuccess(runtime.provider);
+
+    // 6. Output Moderation
+    const outMod = moderateTutorOutput(modelResponse.text, {
+      lessonTitle: params.lessonContext.lessonTitle,
+      lessonExplanation: params.lessonContext.lessonExplanation,
+      objectiveDescriptions: params.lessonContext.objectiveDescriptions,
+      mode: normalized.mode,
+      hintLevel: normalized.hintLevel,
+      hasAnsweredQuestion: Boolean(normalized.hasAnsweredQuestion),
+      currentQuestionText: params.lessonContext.currentQuestionText,
+      correctAnswer: params.lessonContext.correctAnswer,
+    });
+
+    if (outMod.passed && cacheable && cacheKey && cacheStore) {
+      await cacheStore.set({
+        cacheKey,
+        lessonId: normalized.lessonId,
+        mode: normalized.mode,
+        hintLevel: normalized.hintLevel,
+        questionId: normalized.questionId,
+        promptVersion: TUTOR_PROMPT_VERSION,
+        replyText: outMod.finalReply,
+        provider: modelResponse.provider,
+        model: modelResponse.model,
+      });
+    }
+
+    const flagSource: TutorFlagSource | null = outMod.passed ? null : "output_moderation";
+
+    const sessionId = await logTutorInteraction({
+      serviceSupabase: params.serviceSupabase,
+      childId: normalized.childId,
+      lessonId: normalized.lessonId,
+      pseudonymousSessionId,
+      provider: modelResponse.provider,
+      model: modelResponse.model,
+      promptVersion: TUTOR_PROMPT_VERSION,
+      childContent: childLogSummary,
+      tutorReply: outMod.finalReply,
+      flagged: !outMod.passed,
+      flagReason: outMod.flagReason,
+      flagSource,
+      tokensIn: modelResponse.tokensIn,
+      tokensOut: modelResponse.tokensOut,
+      latencyMs: modelResponse.latencyMs,
+      costEstimate: modelResponse.costEstimate,
+      now,
+    });
+
+    return {
+      reply: outMod.finalReply,
+      flagged: !outMod.passed,
+      flagReason: outMod.flagReason,
+      flagSource,
+      usedFallback: !outMod.passed,
+      cached: false,
+      provider: modelResponse.provider,
+      model: modelResponse.model,
+      promptVersion: TUTOR_PROMPT_VERSION,
+      sessionId,
+      tokensIn: modelResponse.tokensIn,
+      tokensOut: modelResponse.tokensOut,
+      latencyMs: modelResponse.latencyMs,
+      costEstimate: modelResponse.costEstimate,
+      sanitizedPayload,
+    };
+  } catch (err) {
+    // Re-throw FreeTextDisabledError only if misconfigured before model call (already handled above)
+    if (err instanceof FreeTextDisabledError) throw err;
+
+    breaker.recordFailure(runtime.provider);
+    const cleanedErr = redactProviderSecrets(
+      err instanceof Error ? err.message : "Provider unavailable",
+      env
+    );
+
+    const sessionId = await logTutorInteraction({
+      serviceSupabase: params.serviceSupabase,
+      childId: normalized.childId,
+      lessonId: normalized.lessonId,
+      pseudonymousSessionId,
+      provider: runtime.provider,
+      model: runtime.model,
+      promptVersion: TUTOR_PROMPT_VERSION,
+      childContent: childLogSummary,
+      tutorReply: cannedHint,
+      flagged: true,
+      flagReason: `provider_fallback: ${cleanedErr.slice(0, 120)}`,
+      flagSource: "provider_fallback",
+      tokensIn: 0,
+      tokensOut: 0,
+      latencyMs: 0,
+      costEstimate: 0,
+      now,
+    });
+
+    return {
+      reply: cannedHint,
+      flagged: true,
+      flagReason: `provider_fallback: ${cleanedErr.slice(0, 120)}`,
+      flagSource: "provider_fallback",
+      usedFallback: true,
+      cached: false,
+      provider: runtime.provider,
+      model: runtime.model,
+      promptVersion: TUTOR_PROMPT_VERSION,
+      sessionId,
+      tokensIn: 0,
+      tokensOut: 0,
+      latencyMs: 0,
+      costEstimate: 0,
+      sanitizedPayload,
+    };
+  }
+}
+
+export async function runDryTutorEvalCase(params: {
+  id: string;
+  label: string;
+  mode: TutorPresetMode;
+  hintLevel: number;
+  freeText?: string;
+  hasAnsweredQuestion?: boolean;
+  lessonContext: TutorLessonContextInput;
+  provider: AIProviderId;
+  fetchImpl?: typeof fetch;
+}): Promise<TutorGatewayResponse> {
+  return processTutorHintRequest({
+    request: {
+      childId: "fake-eval-child-0001",
+      lessonId: "00000000-0000-0000-0000-000000000001",
+      mode: params.mode,
+      presetId: params.id,
+      hintLevel: params.hintLevel,
+      freeText: params.freeText,
+      hasAnsweredQuestion: params.hasAnsweredQuestion,
+    },
+    lessonContext: params.lessonContext,
+    providerOverride: params.provider,
+    fetchImpl: params.fetchImpl,
+    env: {
+      ...process.env,
+      NODE_ENV: "development",
+      TUTOR_FREE_TEXT_ENABLED: params.freeText ? "true" : "false",
+    },
+  });
+}

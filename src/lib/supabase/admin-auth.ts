@@ -5,38 +5,59 @@ import { createClient as createSupabaseServiceClient, type SupabaseClient } from
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database.types";
 
-const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
+export const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
+
+export function getActiveChildCookieOptions(maxAge?: number) {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    ...(maxAge !== undefined ? { maxAge } : {}),
+  };
+}
 
 export function sanitizeServerError(err: unknown): string {
   const raw = err instanceof Error ? err.message : "Unexpected server error";
-  const key = process.env.YOUTUBE_API_KEY;
-  let cleaned = raw.replace(/([?&]key=)[^&\s]+/gi, "$1[REDACTED]");
-  if (key && key.length > 0) {
-    cleaned = cleaned.split(key).join("[REDACTED]");
+  let cleaned = raw
+    .replace(/([?&]key=)[^&\s]+/gi, "$1[REDACTED]")
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, "$1[REDACTED]");
+
+  const secretValues = [
+    process.env.YOUTUBE_API_KEY,
+    process.env.GEMINI_API_KEY,
+    process.env.OPENAI_API_KEY,
+    process.env.HUGGINGFACE_API_KEY,
+  ];
+  for (const key of secretValues) {
+    if (key && key.length > 0) {
+      cleaned = cleaned.split(key).join("[REDACTED]");
+    }
   }
   return cleaned;
 }
 
-export async function requireAdminApiClient(): Promise<
+export function createServiceRoleClient(): SupabaseClient<Database> | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return null;
+  return createSupabaseServiceClient<Database>(url, serviceKey, {
+    auth: { persistSession: false },
+  });
+}
+
+export async function requireAdminApiClient(request?: NextRequest): Promise<
   | { ok: true; supabase: SupabaseClient<Database>; userId: string }
   | { ok: false; response: NextResponse }
 > {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const parentCheck = await requireUnlockedParentClient(request);
+  if (!parentCheck.ok) return parentCheck;
 
-  if (!user) {
-    return {
-      ok: false,
-      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
-    };
-  }
-
+  const { supabase, userId } = parentCheck;
   const { data: parentRow } = await supabase
     .from("parents")
     .select("role")
-    .eq("id", user.id)
+    .eq("id", userId)
     .maybeSingle();
 
   if (parentRow?.role !== "admin") {
@@ -49,7 +70,7 @@ export async function requireAdminApiClient(): Promise<
     };
   }
 
-  return { ok: true, supabase, userId: user.id };
+  return { ok: true, supabase, userId };
 }
 
 /**

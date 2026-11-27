@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:rls": "vitest run tests/rls.test.ts",
+    "tutor:eval": "vite-node scripts/tutor-eval.ts",
     "format": "prettier --write ."
   },
   "dependencies": {

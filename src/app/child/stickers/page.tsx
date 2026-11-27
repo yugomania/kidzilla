@@ -15,19 +15,6 @@ import {
 } from "@/modules/rewards";
 import type { GradeLevel } from "@/types/database.types";
 
-const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
-
-function getCookieValue(name: string): string | null {
-  const prefix = `${name}=`;
-  for (const part of document.cookie.split(";")) {
-    const trimmed = part.trim();
-    if (trimmed.startsWith(prefix)) {
-      return decodeURIComponent(trimmed.slice(prefix.length));
-    }
-  }
-  return null;
-}
-
 export default function ChildStickerBookPage() {
   const router = useRouter();
   const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
@@ -47,19 +34,24 @@ export default function ChildStickerBookPage() {
         return;
       }
 
-      const selectedId =
-        getCookieValue(ACTIVE_CHILD_COOKIE) || localStorage.getItem(ACTIVE_CHILD_COOKIE);
-      if (!selectedId) {
+      const activeRes = await fetch("/api/child/active-child", { cache: "no-store" });
+      if (!activeRes.ok) {
         router.replace("/family");
         return;
       }
 
-      const { data: childRow } = await supabase
-        .from("children")
-        .select("*")
-        .eq("id", selectedId)
-        .eq("parent_id", user.id)
-        .maybeSingle();
+      const { child: childRow } = (await activeRes.json()) as {
+        child?: {
+          id: string;
+          parent_id: string;
+          first_name: string;
+          avatar: string;
+          grade_level: string;
+          daily_time_limit_minutes: number;
+          created_at: string;
+          updated_at: string;
+        };
+      };
 
       if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
         router.replace("/family");
@@ -176,9 +168,8 @@ export default function ChildStickerBookPage() {
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div
-                      className={`w-14 h-14 rounded-md border-3 border-ink flex items-center justify-center shrink-0 ${
-                        earned ? "bg-sun" : "bg-paper"
-                      }`}
+                      className={`w-14 h-14 rounded-md border-3 border-ink flex items-center justify-center shrink-0 ${earned ? "bg-sun" : "bg-paper"
+                        }`}
                     >
                       {earned ? (
                         <StarIcon size={28} className="text-ink fill-sun" />

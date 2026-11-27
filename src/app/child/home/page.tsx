@@ -19,25 +19,6 @@ import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
 import { syncChildRewards } from "@/modules/rewards";
 import { checkChildDailyTimeLimit } from "@/modules/sessions";
 
-const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
-
-function getCookieValue(name: string): string | null {
-  const prefix = `${name}=`;
-  const parts = document.cookie.split(";");
-  for (const part of parts) {
-    const trimmed = part.trim();
-    if (trimmed.startsWith(prefix)) {
-      return decodeURIComponent(trimmed.slice(prefix.length));
-    }
-  }
-  return null;
-}
-
-function clearActiveChildSelection() {
-  document.cookie = `${ACTIVE_CHILD_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
-  localStorage.removeItem(ACTIVE_CHILD_COOKIE);
-}
-
 function formatGradeLabel(grade: GradeLevel): string {
   return grade.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
@@ -68,23 +49,26 @@ export default function ChildHomePage() {
         return;
       }
 
-      const selectedId =
-        getCookieValue(ACTIVE_CHILD_COOKIE) || localStorage.getItem(ACTIVE_CHILD_COOKIE);
-
-      if (!selectedId) {
+      const activeRes = await fetch("/api/child/active-child", { cache: "no-store" });
+      if (!activeRes.ok) {
         router.replace("/family");
         return;
       }
 
-      const { data: childRow } = await supabase
-        .from("children")
-        .select("*")
-        .eq("id", selectedId)
-        .eq("parent_id", user.id)
-        .maybeSingle();
+      const { child: childRow } = (await activeRes.json()) as {
+        child?: {
+          id: string;
+          parent_id: string;
+          first_name: string;
+          avatar: string;
+          grade_level: string;
+          daily_time_limit_minutes: number;
+          created_at: string;
+          updated_at: string;
+        };
+      };
 
       if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
-        clearActiveChildSelection();
         router.replace("/family");
         return;
       }
@@ -182,7 +166,6 @@ export default function ChildHomePage() {
 
   const handleExitSuccess = () => {
     setIsGateOpen(false);
-    clearActiveChildSelection();
     router.push("/family");
   };
 

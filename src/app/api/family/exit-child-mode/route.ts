@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { ACTIVE_CHILD_COOKIE, getActiveChildCookieOptions } from "@/lib/supabase/admin-auth";
 import { verifyParentGateQuestionAnswer } from "@/modules/identity";
-
-const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
 
 /**
  * Verifies the Parent Gate arithmetic challenge on the server and clears
@@ -37,6 +36,6 @@ export async function POST(request: NextRequest) {
   }
 
   const response = NextResponse.json({ unlocked: true });
-  response.cookies.delete(ACTIVE_CHILD_COOKIE);
+  response.cookies.set(ACTIVE_CHILD_COOKIE, "", getActiveChildCookieOptions(0));
   return response;
 }

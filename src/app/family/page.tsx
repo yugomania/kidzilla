@@ -21,20 +21,8 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import type { GradeLevel } from "@/types/database.types";
 
-const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
-
 function formatGradeLabel(grade: GradeLevel): string {
   return grade.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function setActiveChildCookie(childId: string) {
-  document.cookie = `${ACTIVE_CHILD_COOKIE}=${encodeURIComponent(childId)}; path=/; SameSite=Lax`;
-  localStorage.setItem(ACTIVE_CHILD_COOKIE, childId);
-}
-
-function clearActiveChildCookie() {
-  document.cookie = `${ACTIVE_CHILD_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
-  localStorage.removeItem(ACTIVE_CHILD_COOKIE);
 }
 
 export default function FamilyDashboardPage() {
@@ -234,13 +222,21 @@ export default function FamilyDashboardPage() {
     await loadFamilyData();
   };
 
-  const handleEnterChildMode = (child: ChildProfile) => {
-    setActiveChildCookie(child.id);
+  const handleEnterChildMode = async (child: ChildProfile) => {
+    setErrorMsg(null);
+    const res = await fetch("/api/family/enter-child-mode", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ childId: child.id }),
+    });
+    if (!res.ok) {
+      setErrorMsg("Could not enter Child Mode. Please try again.");
+      return;
+    }
     router.push("/child/home");
   };
 
   const handleSignOut = async () => {
-    clearActiveChildCookie();
     const supabase = createClient();
     await supabase.auth.signOut();
     router.replace("/auth/login");
@@ -280,6 +276,11 @@ export default function FamilyDashboardPage() {
                 <Link href="/admin/questions">
                   <Button type="button" variant="secondary">
                     Admin Questions
+                  </Button>
+                </Link>
+                <Link href="/admin/tutor">
+                  <Button type="button" variant="secondary">
+                    Admin Tutor Monitor
                   </Button>
                 </Link>
               </>

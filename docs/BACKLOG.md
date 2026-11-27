@@ -12,5 +12,5 @@ Items proposed outside current agreed MVP milestones are recorded here and delib
 
 ## Pre-Launch Checklist
 - **Pilot Compliance - Parent Account Deletion:** Provide a parent self-service account deletion flow that permanently removes parent credentials alongside all cascading family records (beyond current single-child deletion).
-- **Milestone 5 (Upcoming):** Tutor Gateway AI hint chat with content retrieval, moderation, and per-child daily cost tracking.
+- **Milestone 5 Part B (Upcoming):** Child Lesson Player "Help" button, curriculum retrieval/embeddings, voice read-aloud / speech features, and classifier/LLM moderation upgrade beyond first-layer keyword/regex rules.
 - **Content & Pipeline Launch Gate:** Replace all `PLACEHOLDER` YouTube video IDs in `lesson_resources` (seeded sample lessons flagged in `/admin/content` as `PLACEHOLDER, replace me`) with human-approved Made-for-Kids videos, and confirm `YOUTUBE_API_KEY` and `CRON_SECRET` are set in production server environment variables before pilot launch.
