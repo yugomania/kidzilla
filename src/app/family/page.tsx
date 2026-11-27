@@ -265,10 +265,15 @@ export default function FamilyDashboardPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <Link href="/dashboard">
+              <Button type="button" variant="primary">
+                Parent Dashboard
+              </Button>
+            </Link>
             {isAdmin && (
               <>
                 <Link href="/admin/content">
-                  <Button type="button" variant="primary">
+                  <Button type="button" variant="secondary">
                     Admin Content Queue
                   </Button>
                 </Link>

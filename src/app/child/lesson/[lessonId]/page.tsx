@@ -31,6 +31,7 @@ import {
 import { fetchLessonBundle, type LessonBundle } from "@/modules/curriculum";
 import { recordQuestionAttempt } from "@/modules/assessment";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
+import { buildChildProjections } from "@/modules/analytics";
 import {
   computeStarsForAssignment,
   syncChildRewards,
@@ -203,10 +204,16 @@ export default function LessonPlayerPage() {
       setCurrentQuestionIndex(0);
 
       if (nextStep === "completed") {
-        const summary = await syncChildRewards({
-          supabase,
-          childId: activeChild.id,
-        });
+        const [summary] = await Promise.all([
+          syncChildRewards({
+            supabase,
+            childId: activeChild.id,
+          }),
+          buildChildProjections({
+            supabase,
+            childId: activeChild.id,
+          }),
+        ]);
         setRewardSummary(summary);
       }
     } catch (err: unknown) {

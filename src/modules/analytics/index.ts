@@ -1,5 +1,5 @@
 // Module: analytics
-// Public interface for append-only learning events and progress aggregation
+// Public interface for projection tables, projection builders, and Parent Dashboard readers.
 
 export interface LearningEvent {
   id?: string;
@@ -44,5 +44,26 @@ export function createTransitionEvent(
     createdAt: new Date().toISOString(),
   };
 }
+
+export {
+  computeDailySummaryRows,
+  buildChildProjections,
+  rebuildAllChildProjections,
+  type RawEventForProjection,
+  type RawAttemptForProjection,
+  type ComputedDailySummary,
+  type RebuildProjectionsResult,
+} from "./projections";
+
+export {
+  computeRevisionSuggestions,
+  fetchParentDashboardData,
+  type CurriculumObjectiveMeta,
+  type ObjectivePrereqEdge,
+  type RevisionSuggestion,
+  type DashboardObjectiveItem,
+  type DashboardSubjectScore,
+  type DashboardChildData,
+} from "./dashboard";
 
 export const ANALYTICS_MODULE = "analytics";

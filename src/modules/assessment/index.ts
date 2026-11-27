@@ -221,13 +221,16 @@ export {
   MASTERY_NEEDS_REVISION_MAX_CORRECT,
   PROPOSAL_UP_SECURE_RATIO,
   PROPOSAL_DOWN_NEEDS_REVISION_RATIO,
+  PROPOSAL_DISMISSAL_COOLDOWN_DAYS,
   GRADE_LEVEL_SEQUENCE,
 } from "./mastery-constants";
 
 export {
   computeObjectiveMasteryStatus,
   evaluateWorkingLevelProposal,
+  isProposalInDismissalCooldown,
   updateObjectiveMasteryAndProposeLevel,
+  type DismissedProposalRecord,
   type ObjectiveMasteryEvaluation,
   type WorkingLevelProposalCandidate,
   type PrerequisiteEdge,

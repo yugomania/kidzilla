@@ -201,6 +201,27 @@ export default function AdminContentQueuePage() {
     }
   };
 
+  const handleRebuildProjections = async () => {
+    setIsWorking(true);
+    setNoticeMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/admin/projections/rebuild", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error ?? "Projection rebuild failed.");
+      } else {
+        setNoticeMsg(
+          `Rebuilt dashboard summaries for ${data.childrenProcessed} child(ren) (${data.dailyRowsUpserted} daily, ${data.objectiveRowsUpserted} objective).`
+        );
+      }
+    } catch {
+      setErrorMsg("Failed to rebuild dashboard summaries.");
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
   const handleAddManualCandidate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualLessonId || !manualYoutubeInput.trim()) return;
@@ -413,6 +434,15 @@ export default function AdminContentQueuePage() {
               icon={<RefreshIcon size={18} />}
             >
               Re-validate Approved
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isWorking}
+              onClick={handleRebuildProjections}
+              icon={<RefreshIcon size={18} />}
+            >
+              Rebuild Dashboard Summaries
             </Button>
           </div>
         </div>

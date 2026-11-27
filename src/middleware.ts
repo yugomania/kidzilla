@@ -17,13 +17,16 @@ export async function middleware(request: NextRequest) {
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   const isParentProtectedRoute =
-    pathname.startsWith("/family") || pathname.startsWith("/onboarding");
+    pathname.startsWith("/family") ||
+    pathname.startsWith("/onboarding") ||
+    pathname.startsWith("/dashboard");
+  const isParentApiRoute = pathname.startsWith("/api/family");
   const isChildProtectedRoute = pathname.startsWith("/child");
   const isAdminPageRoute = pathname.startsWith("/admin");
   const isAdminApiRoute = pathname.startsWith("/api/admin");
 
   if (!supabaseUrl || !supabaseKey) {
-    if (isAdminApiRoute) {
+    if (isAdminApiRoute || isParentApiRoute) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     if (isParentProtectedRoute || isChildProtectedRoute || isAdminPageRoute) {
@@ -52,7 +55,7 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    if (isAdminApiRoute) {
+    if (isAdminApiRoute || isParentApiRoute) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     if (isParentProtectedRoute || isChildProtectedRoute || isAdminPageRoute) {
@@ -107,9 +110,11 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     "/family/:path*",
+    "/dashboard/:path*",
     "/onboarding/:path*",
     "/child/:path*",
     "/admin/:path*",
     "/api/admin/:path*",
+    "/api/family/:path*",
   ],
 };

@@ -6,6 +6,7 @@ import {
   calculateAssignmentScore,
   computeObjectiveMasteryStatus,
   evaluateWorkingLevelProposal,
+  isProposalInDismissalCooldown,
   batchGenerateDraftQuestions,
   type Question,
 } from "./index";
@@ -436,5 +437,57 @@ describe("Assessment Module - Answer Evaluation, Approved Filtering & Scoring", 
     expect(capturedBodies[0]).toContain("Add numbers up to 10");
     expect(capturedBodies[0]).toContain("Adding Small Sets");
     expect(capturedBodies[0]).not.toMatch(/child|student|parent|email/i);
+  });
+
+  it("blocks re-proposing the same working-level change within 14 days after dismissal", () => {
+    const now = new Date("2026-11-27T12:00:00.000Z");
+
+    // Dismissed 13 days ago -> still within 14-day cooldown
+    expect(
+      isProposalInDismissalCooldown(
+        [
+          {
+            proposedLevel: "grade_2",
+            direction: "up",
+            resolvedAt: "2026-11-14T12:00:01.000Z",
+          },
+        ],
+        "grade_2",
+        "up",
+        now
+      )
+    ).toBe(true);
+
+    // Dismissed 15 days ago -> cooldown expired, can re-propose
+    expect(
+      isProposalInDismissalCooldown(
+        [
+          {
+            proposedLevel: "grade_2",
+            direction: "up",
+            resolvedAt: "2026-11-12T11:59:00.000Z",
+          },
+        ],
+        "grade_2",
+        "up",
+        now
+      )
+    ).toBe(false);
+
+    // Different direction or level is not blocked
+    expect(
+      isProposalInDismissalCooldown(
+        [
+          {
+            proposedLevel: "grade_2",
+            direction: "up",
+            resolvedAt: "2026-11-25T12:00:00.000Z",
+          },
+        ],
+        "grade_3",
+        "up",
+        now
+      )
+    ).toBe(false);
   });
 });

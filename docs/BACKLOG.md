@@ -11,5 +11,5 @@ Items proposed outside current agreed MVP milestones are recorded here and delib
 - **Phase 2 - In-App Subscription & Payment Gateway:** Stripe / Paystack integrations.
 
 ## Pre-Launch Checklist
-- **Milestone 4 Part B (Upcoming):** Parent dashboard & precomputed summary tables (`child_daily_summary`), parent UI to accept/dismiss `working_level_proposals` (`source = 'assessment'`), and editable `parents.timezone` selector in parent settings.
+- **Milestone 5 (Upcoming):** Tutor Gateway AI hint chat with content retrieval, moderation, and per-child daily cost tracking.
 - **Content & Pipeline Launch Gate:** Replace all `PLACEHOLDER` YouTube video IDs in `lesson_resources` (seeded sample lessons flagged in `/admin/content` as `PLACEHOLDER, replace me`) with human-approved Made-for-Kids videos, and confirm `YOUTUBE_API_KEY` and `CRON_SECRET` are set in production server environment variables before pilot launch.

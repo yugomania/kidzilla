@@ -211,8 +211,9 @@ export function computeRewardsFromEvents(params: {
   const activeCompletionDates = new Map<string, string>(); // YYYY-MM-DD -> first created_at
   const completedLessonsByLessonId = new Map<
     string,
-    { lessonId: string; createdAt: string; score: number; total: number }
+    { lessonId: string; createdAt: string; score: number; total: number; bestStars: number }
   >();
+  let perfectAssignmentEvent: { lessonId: string; createdAt: string } | null = null;
 
   for (const ev of params.events) {
     if (ev.event_type === "step_transition") {
@@ -235,31 +236,54 @@ export function computeRewardsFromEvents(params: {
       const total = Number(ev.payload?.assignmentTotal ?? 0);
       const stars = computeStarsForAssignment(score, total);
       const localDate = getDateStringInTimeZone(new Date(ev.created_at), tz);
-      const lessonStarsKey = `lesson_stars:${ev.lesson_id}`;
 
       if (!activeCompletionDates.has(localDate)) {
         activeCompletionDates.set(localDate, ev.created_at);
       }
 
-      if (!completedLessonsByLessonId.has(ev.lesson_id)) {
+      if (!perfectAssignmentEvent && total > 0 && score >= total) {
+        perfectAssignmentEvent = { lessonId: ev.lesson_id, createdAt: ev.created_at };
+      }
+
+      const prevBest = completedLessonsByLessonId.get(ev.lesson_id);
+      if (!prevBest) {
         completedLessonsByLessonId.set(ev.lesson_id, {
           lessonId: ev.lesson_id,
           createdAt: ev.created_at,
           score,
           total,
+          bestStars: stars,
+        });
+      } else if (stars > prevBest.bestStars) {
+        completedLessonsByLessonId.set(ev.lesson_id, {
+          ...prevBest,
+          score,
+          total,
+          bestStars: stars,
         });
       }
 
-      if (!seenEventKeys.has(lessonStarsKey)) {
-        seenEventKeys.add(lessonStarsKey);
-        ledgerEntries.push({
-          event_key: lessonStarsKey,
-          event_type: "lesson_stars",
-          lesson_id: ev.lesson_id,
-          points: stars * POINTS_PER_STAR,
-          stars,
-          metadata: { assignmentScore: score, assignmentTotal: total, localDate },
-        });
+      // Differential star tiers (star_1..star_3) per lesson:
+      // keeps each lesson's best star count and awards ONLY the delta on improving replays
+      // while remaining 100% append-only and idempotent via UNIQUE(child_id, event_key).
+      for (let tier = 1; tier <= stars; tier++) {
+        const starTierKey = `lesson_stars:${ev.lesson_id}:star_${tier}`;
+        if (!seenEventKeys.has(starTierKey)) {
+          seenEventKeys.add(starTierKey);
+          ledgerEntries.push({
+            event_key: starTierKey,
+            event_type: "lesson_stars",
+            lesson_id: ev.lesson_id,
+            points: POINTS_PER_STAR,
+            stars: 1,
+            metadata: {
+              starTier: tier,
+              assignmentScore: score,
+              assignmentTotal: total,
+              localDate,
+            },
+          });
+        }
       }
     }
   }
@@ -294,12 +318,11 @@ export function computeRewardsFromEvents(params: {
     });
   }
 
-  const perfectLesson = completedLessons.find((l) => l.total > 0 && l.score >= l.total);
   const perfectDef = BADGE_CATALOG.find((b) => b.code === "first_perfect_assignment")!;
-  if (perfectLesson) {
+  if (perfectAssignmentEvent) {
     earnedBadges.push({
       definition: perfectDef,
-      earnedAt: perfectLesson.createdAt,
+      earnedAt: perfectAssignmentEvent.createdAt,
     });
   }
 

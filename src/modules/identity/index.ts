@@ -26,10 +26,34 @@ export {
   verifyParentGateResponse,
 } from "./parent-gate";
 
+export const SUPPORTED_IANA_TIMEZONES: ReadonlyArray<{ zone: string; label: string }> = [
+  { zone: "Africa/Lagos", label: "West Africa Time — Lagos (Africa/Lagos)" },
+  { zone: "Africa/Accra", label: "Ghana Mean Time — Accra (Africa/Accra)" },
+  { zone: "Africa/Nairobi", label: "East Africa Time — Nairobi (Africa/Nairobi)" },
+  { zone: "Africa/Johannesburg", label: "South Africa Time — Johannesburg (Africa/Johannesburg)" },
+  { zone: "Europe/London", label: "United Kingdom — London (Europe/London)" },
+  { zone: "America/New_York", label: "US Eastern — New York (America/New_York)" },
+  { zone: "America/Chicago", label: "US Central — Chicago (America/Chicago)" },
+  { zone: "America/Los_Angeles", label: "US Pacific — Los Angeles (America/Los_Angeles)" },
+  { zone: "UTC", label: "Coordinated Universal Time (UTC)" },
+];
+
+export function isValidIanaTimeZone(timeZone: string): boolean {
+  const trimmed = timeZone.trim();
+  if (!trimmed) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface Parent {
   id: string;
   email: string;
   role: "parent" | "admin";
+  timezone?: string;
   createdAt: string;
 }
 

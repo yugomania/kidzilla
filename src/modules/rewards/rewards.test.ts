@@ -261,6 +261,74 @@ describe("Rewards Module - Event-Driven Points, Stars, Non-UTC Streaks & Idempot
     expect(withLessonB.summary.points).toBe(firstPlay.summary.points + 10 + 20);
   });
 
+  it("keeps each lesson's best star count and awards only the difference when a replay improves it", () => {
+    const firstPlayEvents: RewardLearningEvent[] = [
+      {
+        id: "ev-low",
+        lesson_id: "lesson-best",
+        event_type: "lesson_completed",
+        payload: { assignmentScore: 1, assignmentTotal: 4 }, // 1 star (10 pts) + 25 first_lesson + 15 streak = 50 pts
+        created_at: "2026-11-26T10:00:00Z",
+      },
+    ];
+
+    const firstPlay = computeRewardsFromEvents({
+      childId: "child-1",
+      events: firstPlayEvents,
+      timeZone: "Africa/Lagos",
+      now: new Date("2026-11-26T12:00:00Z"),
+    });
+    expect(firstPlay.summary.stars).toBe(1);
+
+    // Replay with WORSE/SAME score -> 0 extra stars, 0 extra points
+    const sameOrWorseReplay = computeRewardsFromEvents({
+      childId: "child-1",
+      events: [
+        ...firstPlayEvents,
+        {
+          id: "ev-low-2",
+          lesson_id: "lesson-best",
+          event_type: "lesson_completed",
+          payload: { assignmentScore: 0, assignmentTotal: 4 }, // still 1 star
+          created_at: "2026-11-26T10:30:00Z",
+        },
+      ],
+      timeZone: "Africa/Lagos",
+      now: new Date("2026-11-26T12:00:00Z"),
+    });
+    expect(sameOrWorseReplay.summary.stars).toBe(1);
+    expect(sameOrWorseReplay.summary.points).toBe(firstPlay.summary.points);
+
+    // Replay improving to 3 stars (3/4 -> wait, 3/4 = 75% = 2 stars; let's go 4/4 = 3 stars!)
+    const improvedReplay = computeRewardsFromEvents({
+      childId: "child-1",
+      events: [
+        ...firstPlayEvents,
+        {
+          id: "ev-high",
+          lesson_id: "lesson-best",
+          event_type: "lesson_completed",
+          payload: { assignmentScore: 4, assignmentTotal: 4 }, // improves from 1 -> 3 stars (+2 delta stars, +20 star pts + 30 perfect badge)
+          created_at: "2026-11-26T11:00:00Z",
+        },
+      ],
+      timeZone: "Africa/Lagos",
+      now: new Date("2026-11-26T12:00:00Z"),
+    });
+
+    expect(improvedReplay.summary.stars).toBe(3);
+    const starEntries = improvedReplay.ledgerEntries.filter(
+      (e) => e.event_type === "lesson_stars"
+    );
+    expect(starEntries.map((e) => e.event_key)).toEqual([
+      "lesson_stars:lesson-best:star_1",
+      "lesson_stars:lesson-best:star_2",
+      "lesson_stars:lesson-best:star_3",
+    ]);
+    // Star points increased by exactly +20 (for the 2 added stars) plus 30 perfect badge bonus
+    expect(improvedReplay.summary.points).toBe(firstPlay.summary.points + 20 + 30);
+  });
+
   it("shows zero loss framing when a streak resets after a missed day", () => {
     const eventsWithGap: RewardLearningEvent[] = [
       {

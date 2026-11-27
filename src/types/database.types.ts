@@ -227,6 +227,30 @@ export interface BadgeRow {
   earned_at: string;
 }
 
+export interface ChildDailySummaryRow {
+  id: string;
+  child_id: string;
+  local_date: string;
+  lessons_completed: number;
+  active_minutes: number;
+  questions_answered: number;
+  correct_count: number;
+  last_updated_at: string;
+}
+
+export interface ChildObjectiveSummaryRow {
+  id: string;
+  child_id: string;
+  objective_id: string;
+  subject_code: SubjectCode;
+  mastery_status: MasteryStatus;
+  attempts_count: number;
+  recent_attempts_count: number;
+  recent_correct_count: number;
+  last_attempted_at: string | null;
+  last_updated_at: string;
+}
+
 // Supabase client Database interface
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Database = any;

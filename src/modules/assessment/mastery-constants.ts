@@ -8,5 +8,6 @@ export const MASTERY_NEEDS_REVISION_MAX_CORRECT = 1;
 
 export const PROPOSAL_UP_SECURE_RATIO = 0.8;
 export const PROPOSAL_DOWN_NEEDS_REVISION_RATIO = 0.5;
+export const PROPOSAL_DISMISSAL_COOLDOWN_DAYS = 14;
 
 export const GRADE_LEVEL_SEQUENCE = ["grade_1", "grade_2", "grade_3"] as const;

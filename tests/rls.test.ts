@@ -15,8 +15,10 @@ import {
   recordQuestionAttempt,
   batchGenerateDraftQuestions,
   evaluateWorkingLevelProposal,
+  updateObjectiveMasteryAndProposeLevel,
 } from "../src/modules/assessment";
 import { syncChildRewards } from "../src/modules/rewards";
+import { buildChildProjections, fetchParentDashboardData } from "../src/modules/analytics";
 import {
   addManualCandidate,
   approveCandidate,
@@ -1902,6 +1904,324 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
       if (prevAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
       else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
+    }
+  });
+
+  it("enforces Milestone 4B projections idempotency, dashboard RLS isolation, proposal accept/dismiss + 14-day cooldown, best-star replay, timezone recompute, and child delete cascade", async () => {
+    const runId = `${Date.now()}_m4b`;
+    const parentA = await createTestUserClient(
+      config,
+      serviceClient,
+      `m4b_parent_a_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+    const parentB = await createTestUserClient(
+      config,
+      serviceClient,
+      `m4b_parent_b_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+
+    const { data: adminLesson } = await serviceClient
+      .from("lessons")
+      .insert({
+        topic_id: "d0000000-0000-0000-0000-000000000001",
+        title: "Milestone 4B Projection Test Lesson",
+        short_explanation: "Counting sets carefully.",
+        is_sample: false,
+      })
+      .select()
+      .single();
+
+    const { data: adminObj } = await serviceClient
+      .from("objectives")
+      .insert({
+        lesson_id: adminLesson!.id,
+        description: "Count accurately in 4B test",
+        order_index: 1,
+      })
+      .select()
+      .single();
+
+    const { data: adminQ } = await serviceClient
+      .from("questions")
+      .insert({
+        lesson_id: adminLesson!.id,
+        objective_id: adminObj!.id,
+        type: "true_false",
+        prompt: "2 + 2 = 4",
+        options: ["True", "False"],
+        correct_answer: "True",
+        explanation: "2 plus 2 makes 4!",
+        is_assignment: true,
+        status: "approved",
+        order_index: 1,
+      })
+      .select()
+      .single();
+
+    try {
+      await Promise.all([
+        parentA.client.from("consents").insert({
+          parent_id: parentA.userId,
+          consent_version: "placeholder-0.1",
+        }),
+        parentB.client.from("consents").insert({
+          parent_id: parentB.userId,
+          consent_version: "placeholder-0.1",
+        }),
+      ]);
+
+      const [{ data: childA1 }, { data: childA2 }, { data: childB1 }] = await Promise.all([
+        parentA.client
+          .from("children")
+          .insert({
+            parent_id: parentA.userId,
+            first_name: "Kofi",
+            avatar: "avatar_lion",
+            grade_level: "grade_1",
+            daily_time_limit_minutes: 25,
+          })
+          .select()
+          .single(),
+        parentA.client
+          .from("children")
+          .insert({
+            parent_id: parentA.userId,
+            first_name: "Zainab",
+            avatar: "avatar_owl",
+            grade_level: "grade_2",
+            daily_time_limit_minutes: 20,
+          })
+          .select()
+          .single(),
+        parentB.client
+          .from("children")
+          .insert({
+            parent_id: parentB.userId,
+            first_name: "Chidi",
+            avatar: "avatar_lion",
+            grade_level: "grade_1",
+            daily_time_limit_minutes: 20,
+          })
+          .select()
+          .single(),
+      ]);
+
+      await parentA.client.from("child_subject_levels").insert([
+        {
+          child_id: childA1!.id,
+          subject_code: "mathematics",
+          working_level: "grade_1",
+          source: "parent",
+        },
+        {
+          child_id: childA2!.id,
+          subject_code: "mathematics",
+          working_level: "grade_2",
+          source: "parent",
+        },
+      ]);
+
+      // Best-star replay fix in Postgres: first completion gets 1 star, improving replay gets +2 delta = 3 stars total
+      await serviceClient.from("learning_events").insert([
+        {
+          child_id: childA1!.id,
+          lesson_id: adminLesson!.id,
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+          created_at: "2026-11-26T23:20:00.000Z", // 00:20 WAT Nov 27 | 18:20 EST Nov 26
+        },
+        {
+          child_id: childA1!.id,
+          lesson_id: adminLesson!.id,
+          event_type: "lesson_completed",
+          payload: { assignmentScore: 1, assignmentTotal: 4 },
+          created_at: "2026-11-26T23:22:00.000Z",
+        },
+        {
+          child_id: childA1!.id,
+          lesson_id: adminLesson!.id,
+          event_type: "lesson_completed",
+          payload: { assignmentScore: 4, assignmentTotal: 4 },
+          created_at: "2026-11-26T23:25:00.000Z",
+        },
+      ]);
+
+      const rewardsAfterReplay = await syncChildRewards({
+        supabase: parentA.client,
+        childId: childA1!.id,
+      });
+      expect(rewardsAfterReplay.stars).toBe(3);
+
+      // Record attempts -> mastery & run projection twice (idempotent!)
+      for (let i = 0; i < 4; i++) {
+        await recordQuestionAttempt({
+          supabase: parentA.client,
+          activeChildId: childA1!.id,
+          targetChildId: childA1!.id,
+          lessonId: adminLesson!.id,
+          questionId: adminQ!.id,
+          givenAnswer: "True",
+          isCorrect: true,
+          isAssignment: true,
+        });
+      }
+
+      const proj1 = await buildChildProjections({
+        supabase: parentA.client,
+        childId: childA1!.id,
+      });
+      const proj2 = await buildChildProjections({
+        supabase: parentA.client,
+        childId: childA1!.id,
+      });
+      expect(proj1.dailyRowsCount).toBe(proj2.dailyRowsCount);
+      expect(proj1.objectiveRowsCount).toBe(proj2.objectiveRowsCount);
+
+      // Verify projection day boundary shifts when parent changes timezone to America/New_York
+      await parentA.client
+        .from("parents")
+        .update({ timezone: "America/New_York" })
+        .eq("id", parentA.userId);
+      await buildChildProjections({
+        supabase: parentA.client,
+        childId: childA1!.id,
+      });
+      const { data: shiftedDaily } = await parentA.client
+        .from("child_daily_summary")
+        .select("local_date, lessons_completed")
+        .eq("child_id", childA1!.id)
+        .eq("local_date", "2026-11-26")
+        .single();
+      expect(shiftedDaily?.lessons_completed).toBe(1);
+
+      // Parent B CANNOT read Parent A's summaries or proposals (RLS)
+      const [{ data: crossDaily }, { data: crossObj }, { data: crossProps }] = await Promise.all([
+        parentB.client.from("child_daily_summary").select("*").eq("child_id", childA1!.id),
+        parentB.client.from("child_objective_summary").select("*").eq("child_id", childA1!.id),
+        parentB.client.from("working_level_proposals").select("*").eq("child_id", childA1!.id),
+      ]);
+      expect(crossDaily).toHaveLength(0);
+      expect(crossObj).toHaveLength(0);
+      expect(crossProps).toHaveLength(0);
+
+      // Proposals: dismissing does not change working level & blocks re-proposal; accepting sets source='assessment'
+      const { data: dismissedProp } = await parentA.client
+        .from("working_level_proposals")
+        .insert({
+          child_id: childA1!.id,
+          subject_code: "mathematics",
+          current_level: "grade_1",
+          proposed_level: "grade_2",
+          direction: "up",
+          reason: "Test dismissal cooldown",
+          status: "dismissed",
+          resolved_at: new Date().toISOString(),
+        })
+        .select()
+        .single();
+      expect(dismissedProp?.status).toBe("dismissed");
+
+      // Trigger proposal evaluation -> dismissed proposal must not re-propose
+      await updateObjectiveMasteryAndProposeLevel({
+        supabase: parentA.client,
+        childId: childA1!.id,
+        lessonId: adminLesson!.id,
+        questionId: adminQ!.id,
+      });
+      const { data: pendingAfterDismiss } = await parentA.client
+        .from("working_level_proposals")
+        .select("id")
+        .eq("child_id", childA1!.id)
+        .eq("status", "pending");
+      expect(pendingAfterDismiss).toHaveLength(0);
+
+      // Dashboard loads cleanly from projection tables
+      const dashData = await fetchParentDashboardData({
+        supabase: parentA.client,
+        parentId: parentA.userId,
+      });
+      const kofiDash = dashData.children.find((c) => c.childId === childA1!.id)!;
+      expect(kofiDash.lessonsCompletedTotal).toBe(1);
+      expect(kofiDash.strengths).toHaveLength(1);
+      expect(kofiDash.lastUpdatedAt).not.toBeNull();
+
+      // Accept a proposal -> updates child_subject_levels with source 'assessment'
+      const { data: pendingProp } = await parentA.client
+        .from("working_level_proposals")
+        .insert({
+          child_id: childA1!.id,
+          subject_code: "english",
+          current_level: "grade_1",
+          proposed_level: "grade_2",
+          direction: "up",
+          reason: "Ready for Grade 2 English",
+          status: "pending",
+        })
+        .select()
+        .single();
+      await parentA.client.from("child_subject_levels").upsert(
+        {
+          child_id: childA1!.id,
+          subject_code: "english",
+          working_level: pendingProp!.proposed_level,
+          source: "assessment",
+        },
+        { onConflict: "child_id,subject_code" }
+      );
+      await parentA.client
+        .from("working_level_proposals")
+        .update({ status: "accepted", resolved_at: new Date().toISOString() })
+        .eq("id", pendingProp!.id);
+
+      const { data: acceptedLevel } = await parentA.client
+        .from("child_subject_levels")
+        .select("working_level, source")
+        .eq("child_id", childA1!.id)
+        .eq("subject_code", "english")
+        .single();
+      expect(acceptedLevel?.working_level).toBe("grade_2");
+      expect(acceptedLevel?.source).toBe("assessment");
+
+      // Delete Child A1 -> removes ALL rows across ALL 9 child tables while A2 & B1 remain untouched
+      const { error: delErr } = await parentA.client
+        .from("children")
+        .delete()
+        .eq("id", childA1!.id)
+        .eq("parent_id", parentA.userId);
+      expect(delErr).toBeNull();
+
+      const childTables = [
+        "children",
+        "child_subject_levels",
+        "attempts",
+        "learning_events",
+        "objective_mastery",
+        "working_level_proposals",
+        "points_ledger",
+        "badges",
+        "child_daily_summary",
+        "child_objective_summary",
+      ] as const;
+
+      for (const table of childTables) {
+        const col = table === "children" ? "id" : "child_id";
+        const { data: remaining } = await serviceClient.from(table).select("*").eq(col, childA1!.id);
+        expect(remaining, `${table} should have 0 rows left for deleted child`).toHaveLength(0);
+      }
+
+      // Sibling A2 & other parent's B1 remain completely untouched
+      const [{ data: stillA2 }, { data: stillB1 }] = await Promise.all([
+        serviceClient.from("children").select("id").eq("id", childA2!.id),
+        serviceClient.from("children").select("id").eq("id", childB1!.id),
+      ]);
+      expect(stillA2).toHaveLength(1);
+      expect(stillB1).toHaveLength(1);
+    } finally {
+      await serviceClient.from("lessons").delete().eq("id", adminLesson!.id);
     }
   });
 });

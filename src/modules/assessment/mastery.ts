@@ -6,6 +6,7 @@ import {
   MASTERY_NEEDS_REVISION_MAX_CORRECT,
   MASTERY_SECURE_MIN_CORRECT,
   MASTERY_WINDOW_SIZE,
+  PROPOSAL_DISMISSAL_COOLDOWN_DAYS,
   PROPOSAL_DOWN_NEEDS_REVISION_RATIO,
   PROPOSAL_UP_SECURE_RATIO,
 } from "./mastery-constants";
@@ -73,6 +74,29 @@ export function computeObjectiveMasteryStatus(
     recentAttemptsCount,
     recentCorrectCount,
   };
+}
+
+export interface DismissedProposalRecord {
+  proposedLevel: GradeLevel;
+  direction: ProposalDirection;
+  resolvedAt: string;
+}
+
+/**
+ * Returns true if the same proposal (level + direction) was dismissed within the last 14 days.
+ */
+export function isProposalInDismissalCooldown(
+  dismissedProposals: ReadonlyArray<DismissedProposalRecord>,
+  proposedLevel: GradeLevel,
+  direction: ProposalDirection,
+  now: Date = new Date()
+): boolean {
+  const cutoffMs = now.getTime() - PROPOSAL_DISMISSAL_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
+  return dismissedProposals.some((d) => {
+    if (d.proposedLevel !== proposedLevel || d.direction !== direction) return false;
+    const resolvedMs = new Date(d.resolvedAt).getTime();
+    return !Number.isNaN(resolvedMs) && resolvedMs >= cutoffMs;
+  });
 }
 
 /**
@@ -364,6 +388,30 @@ export async function updateObjectiveMasteryAndProposeLevel(params: {
     .maybeSingle();
 
   if (existingPending?.id) {
+    return { masteryStatus: evaluation.status, proposalCreated: false };
+  }
+
+  // Enforce 14-day cooldown for dismissed proposals of the same change
+  const { data: recentDismissed } = await params.supabase
+    .from("working_level_proposals")
+    .select("proposed_level, direction, resolved_at, updated_at")
+    .eq("child_id", params.childId)
+    .eq("subject_code", subjectInfo.subjectCode)
+    .eq("status", "dismissed");
+
+  const dismissedRecords: DismissedProposalRecord[] = (recentDismissed ?? []).map((d) => ({
+    proposedLevel: d.proposed_level as GradeLevel,
+    direction: d.direction as ProposalDirection,
+    resolvedAt: (d.resolved_at as string | null) ?? (d.updated_at as string),
+  }));
+
+  if (
+    isProposalInDismissalCooldown(
+      dismissedRecords,
+      proposal.proposedLevel,
+      proposal.direction
+    )
+  ) {
     return { masteryStatus: evaluation.status, proposalCreated: false };
   }
 
