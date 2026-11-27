@@ -179,8 +179,18 @@ function computeMaxConsecutiveStreak(activeDatesYYYYMMDD: ReadonlyArray<string>)
 }
 
 /**
+ * Formats streak count for child UI without any loss framing.
+ * When a streak quietly restarts (0), shows "Ready Today!" (never "streak lost" or "0").
+ */
+export function formatStreakDisplay(currentStreakDays: number): string {
+  if (currentStreakDays <= 0) return "Ready Today!";
+  return `${currentStreakDays} Day${currentStreakDays === 1 ? "" : "s"}`;
+}
+
+/**
  * Deterministically computes append-only points_ledger rows, earned badges, stars, and streak
- * strictly from learning_events in the parent's timezone. Running twice never double-awards.
+ * strictly from learning_events in the parent's timezone. Running twice—or replaying the same
+ * lesson—never double-awards because event_key is scoped by lesson_id.
  */
 export function computeRewardsFromEvents(params: {
   childId: string;
@@ -197,58 +207,79 @@ export function computeRewardsFromEvents(params: {
   const todayStr = getDateStringInTimeZone(nowDate, tz);
 
   const ledgerEntries: ComputedLedgerEntry[] = [];
+  const seenEventKeys = new Set<string>();
   const activeCompletionDates = new Map<string, string>(); // YYYY-MM-DD -> first created_at
-  const completedLessons: Array<{ lessonId: string; createdAt: string; score: number; total: number }> = [];
+  const completedLessonsByLessonId = new Map<
+    string,
+    { lessonId: string; createdAt: string; score: number; total: number }
+  >();
 
   for (const ev of params.events) {
     if (ev.event_type === "step_transition") {
-      ledgerEntries.push({
-        event_key: `step:${ev.id}`,
-        event_type: "step_completed",
-        lesson_id: ev.lesson_id,
-        points: POINTS_PER_STEP,
-        stars: 0,
-        metadata: { fromStep: ev.payload?.fromStep, toStep: ev.payload?.toStep },
-      });
+      const fromStep = String(ev.payload?.fromStep ?? "unknown");
+      const toStep = String(ev.payload?.toStep ?? "unknown");
+      const stepKey = `step:${ev.lesson_id}:${fromStep}->${toStep}`;
+      if (!seenEventKeys.has(stepKey)) {
+        seenEventKeys.add(stepKey);
+        ledgerEntries.push({
+          event_key: stepKey,
+          event_type: "step_completed",
+          lesson_id: ev.lesson_id,
+          points: POINTS_PER_STEP,
+          stars: 0,
+          metadata: { fromStep, toStep },
+        });
+      }
     } else if (ev.event_type === "lesson_completed") {
       const score = Number(ev.payload?.assignmentScore ?? 0);
       const total = Number(ev.payload?.assignmentTotal ?? 0);
       const stars = computeStarsForAssignment(score, total);
       const localDate = getDateStringInTimeZone(new Date(ev.created_at), tz);
-
-      completedLessons.push({
-        lessonId: ev.lesson_id,
-        createdAt: ev.created_at,
-        score,
-        total,
-      });
+      const lessonStarsKey = `lesson_stars:${ev.lesson_id}`;
 
       if (!activeCompletionDates.has(localDate)) {
         activeCompletionDates.set(localDate, ev.created_at);
       }
 
-      ledgerEntries.push({
-        event_key: `lesson_stars:${ev.id}`,
-        event_type: "lesson_stars",
-        lesson_id: ev.lesson_id,
-        points: stars * POINTS_PER_STAR,
-        stars,
-        metadata: { assignmentScore: score, assignmentTotal: total, localDate },
-      });
+      if (!completedLessonsByLessonId.has(ev.lesson_id)) {
+        completedLessonsByLessonId.set(ev.lesson_id, {
+          lessonId: ev.lesson_id,
+          createdAt: ev.created_at,
+          score,
+          total,
+        });
+      }
+
+      if (!seenEventKeys.has(lessonStarsKey)) {
+        seenEventKeys.add(lessonStarsKey);
+        ledgerEntries.push({
+          event_key: lessonStarsKey,
+          event_type: "lesson_stars",
+          lesson_id: ev.lesson_id,
+          points: stars * POINTS_PER_STAR,
+          stars,
+          metadata: { assignmentScore: score, assignmentTotal: total, localDate },
+        });
+      }
     }
   }
 
   for (const [localDate] of activeCompletionDates.entries()) {
-    ledgerEntries.push({
-      event_key: `streak_day:${localDate}`,
-      event_type: "daily_streak",
-      lesson_id: null,
-      points: DAILY_STREAK_POINTS,
-      stars: 0,
-      metadata: { localDate, timeZone: tz },
-    });
+    const streakKey = `streak_day:${localDate}`;
+    if (!seenEventKeys.has(streakKey)) {
+      seenEventKeys.add(streakKey);
+      ledgerEntries.push({
+        event_key: streakKey,
+        event_type: "daily_streak",
+        lesson_id: null,
+        points: DAILY_STREAK_POINTS,
+        stars: 0,
+        metadata: { localDate, timeZone: tz },
+      });
+    }
   }
 
+  const completedLessons = Array.from(completedLessonsByLessonId.values());
   const allActiveDates = Array.from(activeCompletionDates.keys());
   const currentStreakDays = computeStreakDays(allActiveDates, todayStr);
   const maxConsecutiveStreak = computeMaxConsecutiveStreak(allActiveDates);

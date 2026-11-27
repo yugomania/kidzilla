@@ -240,4 +240,60 @@ describe("Sessions Module - Lesson Player State Machine", () => {
     });
     expect(atOrOverLimit.limitReached).toBe(true);
   });
+
+  it("counts watching-step active time up to the primary video known duration (duration_seconds) rather than 3-minute cap", () => {
+    const videoDurations = new Map([["lesson-video-8min", 480]]); // 8-minute video (480s)
+
+    const seconds7MinWatch = calculateActiveTimeSecondsForDay({
+      events: [
+        {
+          lessonId: "lesson-video-8min",
+          eventType: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+          createdAt: "2026-11-27T09:00:00Z",
+        },
+        {
+          lessonId: "lesson-video-8min",
+          eventType: "step_transition",
+          payload: { fromStep: "watching", toStep: "explained" },
+          createdAt: "2026-11-27T09:07:00Z", // 7 minutes watching (420s <= 480s)
+        },
+        {
+          lessonId: "lesson-video-8min",
+          eventType: "step_transition",
+          payload: { fromStep: "explained", toStep: "practising" },
+          createdAt: "2026-11-27T09:37:00Z", // 30 minutes idle on explanation -> capped at 180s
+        },
+      ],
+      targetDateYYYYMMDD: "2026-11-27",
+      timeZone: "Africa/Lagos",
+      videoDurationSecondsByLessonId: videoDurations,
+    });
+
+    // 420s full video watching + 180s capped explanation gap = 600s (10 minutes)
+    expect(seconds7MinWatch).toBe(420 + 180);
+
+    // Leaving tab idle during watching (e.g. 30 minutes) caps at the video's 480s duration
+    const secondsIdleDuringWatch = calculateActiveTimeSecondsForDay({
+      events: [
+        {
+          lessonId: "lesson-video-8min",
+          eventType: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+          createdAt: "2026-11-27T09:00:00Z",
+        },
+        {
+          lessonId: "lesson-video-8min",
+          eventType: "step_transition",
+          payload: { fromStep: "watching", toStep: "explained" },
+          createdAt: "2026-11-27T09:30:00Z",
+        },
+      ],
+      targetDateYYYYMMDD: "2026-11-27",
+      timeZone: "Africa/Lagos",
+      videoDurationSecondsByLessonId: videoDurations,
+    });
+
+    expect(secondsIdleDuringWatch).toBe(480);
+  });
 });

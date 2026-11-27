@@ -308,6 +308,7 @@ export {
   evaluateDailyTimeLimit,
   checkChildDailyTimeLimit,
   getLocalDateString,
+  type ActiveTimeEventInput,
   type DailyTimeLimitStatus,
 } from "./time-limit";
 

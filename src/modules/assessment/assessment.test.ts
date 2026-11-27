@@ -11,6 +11,8 @@ import {
 } from "./index";
 import {
   buildQuestionGenerationPayload,
+  generateDraftQuestionsForObjective,
+  GeminiQuestionGenerationProvider,
   type QuestionGenerationProvider,
   type QuestionGenerationRequest,
 } from "@/modules/tutor";
@@ -373,5 +375,66 @@ describe("Assessment Module - Answer Evaluation, Approved Filtering & Scoring", 
     expect(insertedQuestions[0].status).toBe("draft");
     expect(insertedQuestions[0].generation_source).toBe("stub");
     expect(insertedQuestions[0].generation_status).toBe("unscored");
+  });
+
+  it("uses optional Gemini provider behind server-only GEMINI_API_KEY and sends only objective and lesson text (mocked)", async () => {
+    const capturedUrls: string[] = [];
+    const capturedBodies: string[] = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      capturedUrls.push(String(input));
+      capturedBodies.push(String(init?.body ?? ""));
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify([
+                      {
+                        type: "true_false",
+                        prompt: "3 plus 2 equals 5.",
+                        options: ["True", "False"],
+                        correctAnswer: "True",
+                        explanation: "Counting on from 3 gives 4, 5!",
+                        isAssignment: false,
+                      },
+                    ]),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const gemini = new GeminiQuestionGenerationProvider(
+      "test-gemini-key-secret",
+      "gemini-2.0-flash",
+      mockFetch
+    );
+
+    const result = await generateDraftQuestionsForObjective(
+      {
+        lessonTitle: "Adding Small Sets",
+        lessonExplanation: "Put groups together to add.",
+        objectiveDescription: "Add numbers up to 10",
+        subjectName: "Mathematics",
+        gradeLevel: "Grade 1",
+        count: 1,
+      },
+      gemini
+    );
+
+    expect(result.generationSource).toBe("ai");
+    expect(result.generationStatus).toBe("scored");
+    expect(result.questions).toHaveLength(1);
+    expect(capturedUrls[0]).toContain("generativelanguage.googleapis.com");
+    expect(capturedBodies[0]).toContain("Add numbers up to 10");
+    expect(capturedBodies[0]).toContain("Adding Small Sets");
+    expect(capturedBodies[0]).not.toMatch(/child|student|parent|email/i);
   });
 });

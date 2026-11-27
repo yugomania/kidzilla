@@ -3,13 +3,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   computeRewardsFromEvents,
   computeStarsForAssignment,
+  formatStreakDisplay,
   getDateStringInTimeZone,
   syncChildRewards,
   type RewardLearningEvent,
 } from "./index";
 
 describe("Rewards Module - Event-Driven Points, Stars, Non-UTC Streaks & Idempotency", () => {
-  it("computes 1 to 3 stars from assignment score", () => {
+  it("computes 1 to 3 stars from assignment score and awards 2 stars when there are no assignment questions", () => {
+    expect(computeStarsForAssignment(0, 0)).toBe(2);
     expect(computeStarsForAssignment(0, 4)).toBe(1);
     expect(computeStarsForAssignment(2, 4)).toBe(1);
     expect(computeStarsForAssignment(3, 4)).toBe(2);
@@ -175,5 +177,112 @@ describe("Rewards Module - Event-Driven Points, Stars, Non-UTC Streaks & Idempot
     expect(second.stars).toBe(first.stars);
     expect(second.badges).toHaveLength(first.badges.length);
     expect(ledgerByKey.size).toBe(ledgerCountAfterFirst);
+  });
+
+  it("scopes points event keys by lesson so replaying a lesson earns zero duplicate points without blocking other lessons", () => {
+    const firstPlayEvents: RewardLearningEvent[] = [
+      {
+        id: "uuid-1",
+        lesson_id: "lesson-A",
+        event_type: "step_transition",
+        payload: { fromStep: "not_started", toStep: "watching" },
+        created_at: "2026-11-26T10:00:00Z",
+      },
+      {
+        id: "uuid-2",
+        lesson_id: "lesson-A",
+        event_type: "lesson_completed",
+        payload: { assignmentScore: 3, assignmentTotal: 3 },
+        created_at: "2026-11-26T10:15:00Z",
+      },
+    ];
+
+    const firstPlay = computeRewardsFromEvents({
+      childId: "child-1",
+      events: firstPlayEvents,
+      timeZone: "Africa/Lagos",
+      now: new Date("2026-11-26T12:00:00Z"),
+    });
+
+    // Replaying lesson-A with brand-new learning_events UUIDs earns zero extra points or stars
+    const replayEvents: RewardLearningEvent[] = [
+      ...firstPlayEvents,
+      {
+        id: "uuid-replay-1",
+        lesson_id: "lesson-A",
+        event_type: "step_transition",
+        payload: { fromStep: "not_started", toStep: "watching" },
+        created_at: "2026-11-26T11:00:00Z",
+      },
+      {
+        id: "uuid-replay-2",
+        lesson_id: "lesson-A",
+        event_type: "lesson_completed",
+        payload: { assignmentScore: 3, assignmentTotal: 3 },
+        created_at: "2026-11-26T11:15:00Z",
+      },
+    ];
+
+    const afterReplay = computeRewardsFromEvents({
+      childId: "child-1",
+      events: replayEvents,
+      timeZone: "Africa/Lagos",
+      now: new Date("2026-11-26T12:00:00Z"),
+    });
+
+    expect(afterReplay.summary.points).toBe(firstPlay.summary.points);
+    expect(afterReplay.summary.stars).toBe(firstPlay.summary.stars);
+
+    // Completing lesson-B DOES award step and star points normally
+    const withLessonB = computeRewardsFromEvents({
+      childId: "child-1",
+      events: [
+        ...replayEvents,
+        {
+          id: "uuid-b-1",
+          lesson_id: "lesson-B",
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+          created_at: "2026-11-26T11:30:00Z",
+        },
+        {
+          id: "uuid-b-2",
+          lesson_id: "lesson-B",
+          event_type: "lesson_completed",
+          payload: { assignmentScore: 2, assignmentTotal: 3 },
+          created_at: "2026-11-26T11:45:00Z",
+        },
+      ],
+      timeZone: "Africa/Lagos",
+      now: new Date("2026-11-26T12:00:00Z"),
+    });
+
+    expect(withLessonB.summary.stars).toBe(firstPlay.summary.stars + 2);
+    expect(withLessonB.summary.points).toBe(firstPlay.summary.points + 10 + 20);
+  });
+
+  it("shows zero loss framing when a streak resets after a missed day", () => {
+    const eventsWithGap: RewardLearningEvent[] = [
+      {
+        id: "ev-old",
+        lesson_id: "lesson-1",
+        event_type: "lesson_completed",
+        payload: { assignmentScore: 2, assignmentTotal: 2 },
+        created_at: "2026-11-20T10:00:00Z",
+      },
+    ];
+
+    // Checked 3 days later with no activity in between
+    const res = computeRewardsFromEvents({
+      childId: "child-1",
+      events: eventsWithGap,
+      timeZone: "Africa/Lagos",
+      now: new Date("2026-11-23T10:00:00Z"),
+    });
+
+    expect(res.summary.currentStreakDays).toBe(0);
+    const display = formatStreakDisplay(res.summary.currentStreakDays);
+    expect(display).toBe("Ready Today!");
+    expect(display).not.toMatch(/lost|broken|missed|failed|reset|zero|0/i);
   });
 });

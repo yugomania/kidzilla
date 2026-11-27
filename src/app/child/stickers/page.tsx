@@ -7,7 +7,12 @@ import { Button, Card, SpeakerButton, StarCounter } from "@/components/design";
 import { ArrowLeftIcon, CheckIcon, LockIcon, StarIcon } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
-import { BADGE_CATALOG, syncChildRewards, type RewardSummary } from "@/modules/rewards";
+import {
+  BADGE_CATALOG,
+  formatStreakDisplay,
+  syncChildRewards,
+  type RewardSummary,
+} from "@/modules/rewards";
 import type { GradeLevel } from "@/types/database.types";
 
 const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
@@ -149,9 +154,7 @@ export default function ChildStickerBookPage() {
                 Daily Rhythm
               </span>
               <span className="font-heading text-h2 text-ink">
-                {rewards.currentStreakDays > 0
-                  ? `${rewards.currentStreakDays} Day${rewards.currentStreakDays === 1 ? "" : "s"}`
-                  : "Ready Today!"}
+                {formatStreakDisplay(rewards.currentStreakDays)}
               </span>
             </div>
           </div>
