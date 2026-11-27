@@ -66,6 +66,25 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
+  // Enforce Child Mode isolation on the server: while a child is active in Child Mode,
+  // all parent pages (/dashboard, /family, /onboarding), /admin, and /api/family/*
+  // (except the parent gate exit endpoint) are unreachable until the parent gate clears the cookie.
+  const activeChildCookie = request.cookies.get(ACTIVE_CHILD_COOKIE)?.value;
+  const isChildModeActive = Boolean(activeChildCookie && activeChildCookie.trim().length > 0);
+  const isExitChildModeEndpoint = pathname === "/api/family/exit-child-mode";
+
+  if (isChildModeActive && !isExitChildModeEndpoint) {
+    if (isParentApiRoute || isAdminApiRoute) {
+      return NextResponse.json(
+        { error: "Parent gate required: leave Child Mode before accessing parent routes." },
+        { status: 403 }
+      );
+    }
+    if (isParentProtectedRoute || isAdminPageRoute) {
+      return NextResponse.redirect(new URL("/child/home", request.url));
+    }
+  }
+
   if (isAdminPageRoute || isAdminApiRoute) {
     const { data: parentRow } = await supabase
       .from("parents")

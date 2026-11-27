@@ -40,15 +40,26 @@ export default function ParentGateModal({
 
   if (!isOpen || !challenge) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (verifyParentGateResponse(userAnswer, challenge.answer)) {
-      onSuccess();
-    } else {
+    if (!verifyParentGateResponse(userAnswer, challenge.answer)) {
       setChallenge(generateParentGateChallenge());
       setUserAnswer("");
       setErrorMsg("That answer did not match. Try the new question above.");
+      return;
     }
+
+    try {
+      await fetch("/api/family/exit-child-mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: challenge.question, answer: userAnswer }),
+      });
+    } catch {
+      // Allow client handler to proceed if running without network in tests
+    }
+
+    onSuccess();
   };
 
   return (

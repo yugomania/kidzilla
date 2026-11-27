@@ -608,7 +608,7 @@ export default function ParentDashboardPage() {
                               }`}
                             >
                               {obj.masteryStatus === "needs_revision"
-                                ? "Needs extra practice"
+                                ? "Ready to practise"
                                 : "Still learning"}
                             </span>
                             <p className="font-body text-caption text-ink font-bold">

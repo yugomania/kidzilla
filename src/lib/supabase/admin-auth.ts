@@ -1,8 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
+import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient as createSupabaseServiceClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database.types";
+
+const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
 
 export function sanitizeServerError(err: unknown): string {
   const raw = err instanceof Error ? err.message : "Unexpected server error";
@@ -43,6 +46,49 @@ export async function requireAdminApiClient(): Promise<
         { error: "Forbidden: admin role required" },
         { status: 403 }
       ),
+    };
+  }
+
+  return { ok: true, supabase, userId: user.id };
+}
+
+/**
+ * Verifies an authenticated parent session AND refuses requests while Child Mode
+ * (kidhubby_active_child_id cookie) is active until the Parent Gate has been passed.
+ */
+export async function requireUnlockedParentClient(request?: NextRequest): Promise<
+  | { ok: true; supabase: SupabaseClient<Database>; userId: string }
+  | { ok: false; response: NextResponse }
+> {
+  let activeChildId = request?.cookies.get(ACTIVE_CHILD_COOKIE)?.value;
+  if (activeChildId === undefined) {
+    try {
+      const cookieStore = await cookies();
+      activeChildId = cookieStore.get(ACTIVE_CHILD_COOKIE)?.value;
+    } catch {
+      activeChildId = undefined;
+    }
+  }
+
+  if (activeChildId && activeChildId.trim().length > 0) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Parent gate required: leave Child Mode before accessing parent controls." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  const supabase = await createClient(request);
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
     };
   }
 

@@ -31,10 +31,11 @@ import {
 import { fetchLessonBundle, type LessonBundle } from "@/modules/curriculum";
 import { recordQuestionAttempt } from "@/modules/assessment";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
-import { buildChildProjections } from "@/modules/analytics";
+import {
+  completeLessonAndUpdateProjections,
+} from "@/modules/analytics";
 import {
   computeStarsForAssignment,
-  syncChildRewards,
   type RewardSummary,
 } from "@/modules/rewards";
 import { createClient } from "@/lib/supabase/client";
@@ -188,33 +189,33 @@ export default function LessonPlayerPage() {
 
     try {
       const supabase = createClient();
-      await performLessonTransition({
-        supabase,
-        activeChildId: activeChild.id,
-        targetChildId: activeChild.id,
-        lessonId: lesson.id,
-        fromStep: currentStep,
-        toStep: nextStep,
-        assignmentScore,
-        assignmentTotal: lesson.assignmentQuestions.length,
-        enforceDailyTimeLimit: currentStep === "not_started" && nextStep === "watching",
-      });
+      if (nextStep === "completed" && currentStep === "assignment") {
+        const { rewards } = await completeLessonAndUpdateProjections({
+          supabase,
+          activeChildId: activeChild.id,
+          targetChildId: activeChild.id,
+          lessonId: lesson.id,
+          assignmentScore,
+          assignmentTotal: lesson.assignmentQuestions.length,
+        });
+        setCurrentStep(nextStep);
+        setCurrentQuestionIndex(0);
+        setRewardSummary(rewards);
+      } else {
+        await performLessonTransition({
+          supabase,
+          activeChildId: activeChild.id,
+          targetChildId: activeChild.id,
+          lessonId: lesson.id,
+          fromStep: currentStep,
+          toStep: nextStep,
+          assignmentScore,
+          assignmentTotal: lesson.assignmentQuestions.length,
+          enforceDailyTimeLimit: currentStep === "not_started" && nextStep === "watching",
+        });
 
-      setCurrentStep(nextStep);
-      setCurrentQuestionIndex(0);
-
-      if (nextStep === "completed") {
-        const [summary] = await Promise.all([
-          syncChildRewards({
-            supabase,
-            childId: activeChild.id,
-          }),
-          buildChildProjections({
-            supabase,
-            childId: activeChild.id,
-          }),
-        ]);
-        setRewardSummary(summary);
+        setCurrentStep(nextStep);
+        setCurrentQuestionIndex(0);
       }
     } catch (err: unknown) {
       if (err instanceof DailyTimeLimitReachedError) {

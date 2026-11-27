@@ -46,3 +46,31 @@ export function verifyParentGateResponse(
   if (Number.isNaN(parsed)) return false;
   return parsed === expectedAnswer;
 }
+
+/**
+ * Server-verifiable validation of a parent gate question string + numeric answer.
+ * Rejects trivial 1-digit questions a 5-year-old could solve.
+ */
+export function verifyParentGateQuestionAnswer(
+  question: string,
+  userAnswer: string | number
+): boolean {
+  const match = /^What is (\d+)\s*([+×x*\-−])\s*(\d+)\?$/.exec(question.trim());
+  if (!match) return false;
+
+  const a = parseInt(match[1], 10);
+  const op = match[2];
+  const b = parseInt(match[3], 10);
+
+  let expected: number | null = null;
+  if (op === "+" && a >= 12 && b >= 11) {
+    expected = a + b;
+  } else if ((op === "×" || op === "x" || op === "*") && a >= 6 && b >= 4) {
+    expected = a * b;
+  } else if ((op === "−" || op === "-") && b >= 10 && a - b >= 15) {
+    expected = a - b;
+  }
+
+  if (expected === null) return false;
+  return verifyParentGateResponse(userAnswer, expected);
+}

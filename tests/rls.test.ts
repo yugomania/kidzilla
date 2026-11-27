@@ -18,7 +18,17 @@ import {
   updateObjectiveMasteryAndProposeLevel,
 } from "../src/modules/assessment";
 import { syncChildRewards } from "../src/modules/rewards";
-import { buildChildProjections, fetchParentDashboardData } from "../src/modules/analytics";
+import {
+  buildChildProjections,
+  completeLessonAndUpdateProjections,
+  fetchParentDashboardData,
+} from "../src/modules/analytics";
+import { POST as proposalPostRoute } from "../src/app/api/family/proposals/[id]/route";
+import { POST as workingLevelPostRoute } from "../src/app/api/family/working-level/route";
+import { PATCH as settingsPatchRoute } from "../src/app/api/family/settings/route";
+import { DELETE as deleteChildRoute } from "../src/app/api/family/children/[id]/route";
+import { POST as exitChildModePostRoute } from "../src/app/api/family/exit-child-mode/route";
+import { generateParentGateChallenge } from "../src/modules/identity";
 import {
   addManualCandidate,
   approveCandidate,
@@ -2222,6 +2232,288 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(stillB1).toHaveLength(1);
     } finally {
       await serviceClient.from("lessons").delete().eq("id", adminLesson!.id);
+    }
+  });
+
+  it("blocks /dashboard, /family, and all /api/family/* routes on the server in Child Mode until Parent Gate clears it, and runs projections automatically on lesson completion", async () => {
+    const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const prevAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = config.url;
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = config.anonKey;
+
+    const runId = `${Date.now()}_m4b_fixes`;
+    const email = `m4b_fix_parent_${runId}@test.local`;
+    const password = "TestPassword123!";
+    const parent = await createTestUserClient(
+      config,
+      serviceClient,
+      email,
+      "parent",
+      cleanupUserIds
+    );
+
+    const { data: lessonRow } = await serviceClient
+      .from("lessons")
+      .insert({
+        topic_id: "d0000000-0000-0000-0000-000000000001",
+        title: "Auto Projection Lesson",
+        short_explanation: "Automatic projection check.",
+        is_sample: false,
+      })
+      .select()
+      .single();
+
+    try {
+      await parent.client.from("consents").insert({
+        parent_id: parent.userId,
+        consent_version: "placeholder-0.1",
+      });
+
+      const { data: child } = await parent.client
+        .from("children")
+        .insert({
+          parent_id: parent.userId,
+          first_name: "Ngozi",
+          avatar: "avatar_owl",
+          grade_level: "grade_1",
+          daily_time_limit_minutes: 20,
+        })
+        .select()
+        .single();
+
+      // Obtain real SSR auth cookies for logged-in parent
+      const cookieJar = new Map<string, string>();
+      const ssrParent = createServerClient<Database>(config.url, config.anonKey, {
+        cookies: {
+          getAll() {
+            return Array.from(cookieJar.entries()).map(([name, value]) => ({ name, value }));
+          },
+          setAll(cookiesToSet: Array<{ name: string; value: string }>) {
+            for (const { name, value } of cookiesToSet) {
+              if (value) cookieJar.set(name, value);
+              else cookieJar.delete(name);
+            }
+          },
+        },
+      });
+      await ssrParent.auth.signInWithPassword({ email, password });
+
+      const buildCookieHeader = (withChildCookie: boolean) => {
+        const merged = new Map(cookieJar);
+        if (withChildCookie) {
+          merged.set(ACTIVE_CHILD_COOKIE, child!.id);
+        }
+        return Array.from(merged.entries())
+          .map(([k, v]) => `${k}=${v}`)
+          .join("; ");
+      };
+
+      const childModeCookies = buildCookieHeader(true);
+
+      // 1. In Child Mode, ALL parent pages (/dashboard, /family, /onboarding) redirect to /child/home (307)
+      for (const pagePath of ["/dashboard", "/family", "/onboarding/consent"]) {
+        const pageRes = await middleware(
+          new NextRequest(`http://127.0.0.1:3000${pagePath}`, {
+            headers: { cookie: childModeCookies },
+          })
+        );
+        expect(pageRes.status, `${pagePath} must redirect in Child Mode`).toBe(307);
+        expect(new URL(pageRes.headers.get("location")!).pathname).toBe("/child/home");
+      }
+
+      // 2. In Child Mode, ALL /api/family/* routes are refused (403) in middleware AND in direct route calls
+      for (const apiPath of [
+        "/api/family/settings",
+        "/api/family/working-level",
+        "/api/family/proposals/00000000-0000-0000-0000-000000000001",
+        `/api/family/children/${child!.id}`,
+      ]) {
+        const mwRes = await middleware(
+          new NextRequest(`http://127.0.0.1:3000${apiPath}`, {
+            method: "POST",
+            headers: { cookie: childModeCookies },
+          })
+        );
+        expect(mwRes.status, `middleware must refuse ${apiPath} in Child Mode`).toBe(403);
+      }
+
+      const [directSettings, directWl, directProp, directDel] = await Promise.all([
+        settingsPatchRoute(
+          new NextRequest("http://127.0.0.1:3000/api/family/settings", {
+            method: "PATCH",
+            headers: { cookie: childModeCookies, "content-type": "application/json" },
+            body: JSON.stringify({ timezone: "UTC" }),
+          })
+        ),
+        workingLevelPostRoute(
+          new NextRequest("http://127.0.0.1:3000/api/family/working-level", {
+            method: "POST",
+            headers: { cookie: childModeCookies, "content-type": "application/json" },
+            body: JSON.stringify({
+              childId: child!.id,
+              subjectCode: "mathematics",
+              workingLevel: "grade_2",
+            }),
+          })
+        ),
+        proposalPostRoute(
+          new NextRequest(
+            "http://127.0.0.1:3000/api/family/proposals/00000000-0000-0000-0000-000000000001",
+            {
+              method: "POST",
+              headers: { cookie: childModeCookies, "content-type": "application/json" },
+              body: JSON.stringify({ action: "accept" }),
+            }
+          ),
+          { params: Promise.resolve({ id: "00000000-0000-0000-0000-000000000001" }) }
+        ),
+        deleteChildRoute(
+          new NextRequest(`http://127.0.0.1:3000/api/family/children/${child!.id}`, {
+            method: "DELETE",
+            headers: { cookie: childModeCookies, "content-type": "application/json" },
+            body: JSON.stringify({ confirmName: "Ngozi" }),
+          }),
+          { params: Promise.resolve({ id: child!.id }) }
+        ),
+      ]);
+
+      expect(directSettings.status).toBe(403);
+      expect(directWl.status).toBe(403);
+      expect(directProp.status).toBe(403);
+      expect(directDel.status).toBe(403);
+
+      // 3. Completing a lesson in Child Mode automatically populates projections (without admin rebuild button)
+      await parent.client.from("learning_events").insert({
+        child_id: child!.id,
+        lesson_id: lessonRow!.id,
+        event_type: "step_transition",
+        payload: { fromStep: "not_started", toStep: "assignment" },
+      });
+
+      const autoCompleted = await completeLessonAndUpdateProjections({
+        supabase: parent.client,
+        activeChildId: child!.id,
+        targetChildId: child!.id,
+        lessonId: lessonRow!.id,
+        assignmentScore: 2,
+        assignmentTotal: 2,
+      });
+      expect(autoCompleted.projections.dailyRowsCount).toBe(1);
+
+      const { data: autoDaily } = await parent.client
+        .from("child_daily_summary")
+        .select("lessons_completed")
+        .eq("child_id", child!.id);
+      expect(autoDaily).toHaveLength(1);
+      expect(autoDaily?.[0].lessons_completed).toBe(1);
+
+      // 4. Parent Gate rejects wrong answers, accepts valid challenge & clears Child Mode cookie
+      const challenge = generateParentGateChallenge();
+      const badGateRes = await exitChildModePostRoute(
+        new NextRequest("http://127.0.0.1:3000/api/family/exit-child-mode", {
+          method: "POST",
+          headers: { cookie: childModeCookies, "content-type": "application/json" },
+          body: JSON.stringify({
+            question: challenge.question,
+            answer: challenge.answer + 1,
+          }),
+        })
+      );
+      expect(badGateRes.status).toBe(403);
+
+      const goodGateRes = await exitChildModePostRoute(
+        new NextRequest("http://127.0.0.1:3000/api/family/exit-child-mode", {
+          method: "POST",
+          headers: { cookie: childModeCookies, "content-type": "application/json" },
+          body: JSON.stringify({
+            question: challenge.question,
+            answer: challenge.answer,
+          }),
+        })
+      );
+      expect(goodGateRes.status).toBe(200);
+      expect(goodGateRes.headers.get("set-cookie") ?? "").toContain(ACTIVE_CHILD_COOKIE);
+
+      // 5. After Parent Gate clears ACTIVE_CHILD_COOKIE, parent pages AND every /api/family/* route succeed
+      const unlockedCookies = buildCookieHeader(false);
+      for (const pagePath of ["/dashboard", "/family", "/onboarding/consent"]) {
+        const unlockedPage = await middleware(
+          new NextRequest(`http://127.0.0.1:3000${pagePath}`, {
+            headers: { cookie: unlockedCookies },
+          })
+        );
+        expect(unlockedPage.status, `${pagePath} must work after Parent Gate`).toBe(200);
+        expect(unlockedPage.headers.get("location")).toBeNull();
+      }
+
+      const unlockedWl = await workingLevelPostRoute(
+        new NextRequest("http://127.0.0.1:3000/api/family/working-level", {
+          method: "POST",
+          headers: { cookie: unlockedCookies, "content-type": "application/json" },
+          body: JSON.stringify({
+            childId: child!.id,
+            subjectCode: "mathematics",
+            workingLevel: "grade_2",
+          }),
+        })
+      );
+      expect(unlockedWl.status).toBe(200);
+
+      // Changing timezone via /api/family/settings succeeds AND automatically rebuilds projections
+      const unlockedSettings = await settingsPatchRoute(
+        new NextRequest("http://127.0.0.1:3000/api/family/settings", {
+          method: "PATCH",
+          headers: { cookie: unlockedCookies, "content-type": "application/json" },
+          body: JSON.stringify({ timezone: "America/New_York" }),
+        })
+      );
+      expect(unlockedSettings.status).toBe(200);
+      const { data: tzDaily } = await parent.client
+        .from("child_daily_summary")
+        .select("local_date, lessons_completed")
+        .eq("child_id", child!.id);
+      expect(tzDaily).toHaveLength(1);
+      expect(tzDaily?.[0].lessons_completed).toBe(1);
+
+      const { data: createdProp } = await serviceClient
+        .from("working_level_proposals")
+        .insert({
+          child_id: child!.id,
+          subject_code: "mathematics",
+          current_level: "grade_2",
+          proposed_level: "grade_3",
+          direction: "up",
+          reason: "Unlocked gate route check",
+          status: "pending",
+        })
+        .select()
+        .single();
+
+      const unlockedProposal = await proposalPostRoute(
+        new NextRequest(`http://127.0.0.1:3000/api/family/proposals/${createdProp!.id}`, {
+          method: "POST",
+          headers: { cookie: unlockedCookies, "content-type": "application/json" },
+          body: JSON.stringify({ action: "dismiss" }),
+        }),
+        { params: Promise.resolve({ id: createdProp!.id }) }
+      );
+      expect(unlockedProposal.status).toBe(200);
+
+      const unlockedDelete = await deleteChildRoute(
+        new NextRequest(`http://127.0.0.1:3000/api/family/children/${child!.id}`, {
+          method: "DELETE",
+          headers: { cookie: unlockedCookies, "content-type": "application/json" },
+          body: JSON.stringify({ confirmName: "Ngozi" }),
+        }),
+        { params: Promise.resolve({ id: child!.id }) }
+      );
+      expect(unlockedDelete.status).toBe(200);
+    } finally {
+      await serviceClient.from("lessons").delete().eq("id", lessonRow!.id);
+      if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+      if (prevAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
     }
   });
 });

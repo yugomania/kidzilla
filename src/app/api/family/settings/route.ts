@@ -1,25 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { sanitizeServerError } from "@/lib/supabase/admin-auth";
+import { requireUnlockedParentClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
 import { isValidIanaTimeZone } from "@/modules/identity";
 import { syncChildRewards } from "@/modules/rewards";
 import { rebuildAllChildProjections } from "@/modules/analytics";
 
 export async function PATCH(request: NextRequest) {
   try {
+    const auth = await requireUnlockedParentClient(request);
+    if (!auth.ok) return auth.response;
+
     const body = (await request.json()) as {
       timezone?: string;
       childLimits?: Array<{ childId: string; dailyTimeLimitMinutes: number }>;
     };
 
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const supabase = auth.supabase;
+    const user = { id: auth.userId };
 
     let updatedTimezone: string | undefined;
 

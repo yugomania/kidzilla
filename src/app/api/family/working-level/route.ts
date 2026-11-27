@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { sanitizeServerError } from "@/lib/supabase/admin-auth";
+import { requireUnlockedParentClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
 import type { GradeLevel, SubjectCode } from "@/types/database.types";
 
 const VALID_GRADES = new Set<GradeLevel>(["grade_1", "grade_2", "grade_3"]);
@@ -8,6 +7,9 @@ const VALID_SUBJECTS = new Set<SubjectCode>(["english", "mathematics"]);
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireUnlockedParentClient(request);
+    if (!auth.ok) return auth.response;
+
     const body = (await request.json()) as {
       childId?: string;
       subjectCode?: SubjectCode;
@@ -24,14 +26,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid working level input." }, { status: 400 });
     }
 
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const supabase = auth.supabase;
+    const user = { id: auth.userId };
 
     const { data: ownedChild } = await supabase
       .from("children")

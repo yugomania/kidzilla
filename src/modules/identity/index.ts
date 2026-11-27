@@ -24,6 +24,7 @@ export {
   type ParentGateChallenge,
   generateParentGateChallenge,
   verifyParentGateResponse,
+  verifyParentGateQuestionAnswer,
 } from "./parent-gate";
 
 export const SUPPORTED_IANA_TIMEZONES: ReadonlyArray<{ zone: string; label: string }> = [

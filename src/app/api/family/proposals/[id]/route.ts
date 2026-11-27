@@ -1,12 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { sanitizeServerError } from "@/lib/supabase/admin-auth";
+import { requireUnlockedParentClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
 
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const auth = await requireUnlockedParentClient(request);
+    if (!auth.ok) return auth.response;
+
     const { id } = await context.params;
     const body = (await request.json()) as { action?: "accept" | "dismiss" };
     if (body.action !== "accept" && body.action !== "dismiss") {
@@ -16,14 +18,8 @@ export async function POST(
       );
     }
 
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const supabase = auth.supabase;
+    const user = { id: auth.userId };
 
     const { data: proposal } = await supabase
       .from("working_level_proposals")

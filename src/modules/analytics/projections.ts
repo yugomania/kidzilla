@@ -2,9 +2,11 @@
 // Reads raw learning_events, attempts, and objective_mastery ONLY inside this projection module.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { syncChildRewards, type RewardSummary } from "@/modules/rewards";
 import {
   calculateActiveTimeSecondsForDay,
   getLocalDateString,
+  performLessonTransition,
   type ActiveTimeEventInput,
 } from "@/modules/sessions";
 import type { MasteryStatus, SubjectCode } from "@/types/database.types";
@@ -341,4 +343,47 @@ export async function rebuildAllChildProjections(params: {
     objectiveRowsUpserted,
     lastUpdatedAt,
   };
+}
+
+/**
+ * Transitions a lesson from 'assignment' -> 'completed' and automatically triggers
+ * both idempotent rewards calculation and child_daily_summary / child_objective_summary projections.
+ */
+export async function completeLessonAndUpdateProjections(params: {
+  supabase: SupabaseClient;
+  activeChildId: string;
+  targetChildId: string;
+  lessonId: string;
+  assignmentScore: number;
+  assignmentTotal: number;
+  now?: Date;
+}): Promise<{
+  rewards: RewardSummary;
+  projections: { dailyRowsCount: number; objectiveRowsCount: number; lastUpdatedAt: string };
+}> {
+  await performLessonTransition({
+    supabase: params.supabase,
+    activeChildId: params.activeChildId,
+    targetChildId: params.targetChildId,
+    lessonId: params.lessonId,
+    fromStep: "assignment",
+    toStep: "completed",
+    assignmentScore: params.assignmentScore,
+    assignmentTotal: params.assignmentTotal,
+  });
+
+  const [rewards, projections] = await Promise.all([
+    syncChildRewards({
+      supabase: params.supabase,
+      childId: params.activeChildId,
+      now: params.now,
+    }),
+    buildChildProjections({
+      supabase: params.supabase,
+      childId: params.activeChildId,
+      now: params.now,
+    }),
+  ]);
+
+  return { rewards, projections };
 }

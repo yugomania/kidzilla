@@ -11,5 +11,6 @@ Items proposed outside current agreed MVP milestones are recorded here and delib
 - **Phase 2 - In-App Subscription & Payment Gateway:** Stripe / Paystack integrations.
 
 ## Pre-Launch Checklist
+- **Pilot Compliance - Parent Account Deletion:** Provide a parent self-service account deletion flow that permanently removes parent credentials alongside all cascading family records (beyond current single-child deletion).
 - **Milestone 5 (Upcoming):** Tutor Gateway AI hint chat with content retrieval, moderation, and per-child daily cost tracking.
 - **Content & Pipeline Launch Gate:** Replace all `PLACEHOLDER` YouTube video IDs in `lesson_resources` (seeded sample lessons flagged in `/admin/content` as `PLACEHOLDER, replace me`) with human-approved Made-for-Kids videos, and confirm `YOUTUBE_API_KEY` and `CRON_SECRET` are set in production server environment variables before pilot launch.

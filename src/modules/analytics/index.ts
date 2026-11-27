@@ -49,6 +49,7 @@ export {
   computeDailySummaryRows,
   buildChildProjections,
   rebuildAllChildProjections,
+  completeLessonAndUpdateProjections,
   type RawEventForProjection,
   type RawAttemptForProjection,
   type ComputedDailySummary,

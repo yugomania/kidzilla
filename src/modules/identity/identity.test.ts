@@ -8,6 +8,7 @@ import {
   canAccessChildProfile,
   generateParentGateChallenge,
   verifyParentGateResponse,
+  verifyParentGateQuestionAnswer,
   CURRENT_CONSENT_VERSION,
 } from "./index";
 
@@ -137,5 +138,13 @@ describe("Identity Module - Parent Gate Protection", () => {
     expect(verifyParentGateResponse("wrong", 42)).toBe(false);
     expect(verifyParentGateResponse("", 42)).toBe(false);
     expect(verifyParentGateResponse("0", 42)).toBe(false);
+  });
+
+  it("validates generated challenges on the server and rejects trivial 1-digit spoofs", () => {
+    const challenge = generateParentGateChallenge();
+    expect(verifyParentGateQuestionAnswer(challenge.question, challenge.answer)).toBe(true);
+    expect(verifyParentGateQuestionAnswer(challenge.question, challenge.answer + 1)).toBe(false);
+    expect(verifyParentGateQuestionAnswer("What is 1 + 1?", 2)).toBe(false);
+    expect(verifyParentGateQuestionAnswer("What is 2 × 2?", 4)).toBe(false);
   });
 });
