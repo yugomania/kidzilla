@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AVATAR_PALETTE_OPTIONS,
@@ -10,11 +11,13 @@ import {
   StarCounter,
   SubjectTile,
 } from "@/components/design";
-import { LockIcon } from "@/components/icons";
+import { LockIcon, StarIcon } from "@/components/icons";
 import ParentGateModal from "@/components/ParentGateModal";
 import { createClient } from "@/lib/supabase/client";
 import { fetchLessonsForChildSubject, type GradeLevel } from "@/modules/curriculum";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
+import { syncChildRewards } from "@/modules/rewards";
+import { checkChildDailyTimeLimit } from "@/modules/sessions";
 
 const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
 
@@ -49,6 +52,8 @@ export default function ChildHomePage() {
   const [mathDoneCount, setMathDoneCount] = useState(0);
   const [englishDoneCount, setEnglishDoneCount] = useState(0);
   const [starsCount, setStarsCount] = useState(0);
+  const [badgesCount, setBadgesCount] = useState(0);
+  const [dailyLimitReached, setDailyLimitReached] = useState(false);
   const [isGateOpen, setIsGateOpen] = useState(false);
 
   useEffect(() => {
@@ -86,25 +91,34 @@ export default function ChildHomePage() {
 
       const schoolGrade = childRow.grade_level as GradeLevel;
 
-      const [mathResult, englishResult, eventsRes] = await Promise.all([
-        fetchLessonsForChildSubject({
-          supabase,
-          childId: childRow.id as string,
-          subjectCode: "mathematics",
-          schoolGrade,
-        }),
-        fetchLessonsForChildSubject({
-          supabase,
-          childId: childRow.id as string,
-          subjectCode: "english",
-          schoolGrade,
-        }),
-        supabase
-          .from("learning_events")
-          .select("lesson_id, event_type, payload")
-          .eq("child_id", childRow.id)
-          .in("event_type", ["lesson_completed", "step_transition"]),
-      ]);
+      const [mathResult, englishResult, eventsRes, rewardSummary, timeLimitStatus] =
+        await Promise.all([
+          fetchLessonsForChildSubject({
+            supabase,
+            childId: childRow.id as string,
+            subjectCode: "mathematics",
+            schoolGrade,
+          }),
+          fetchLessonsForChildSubject({
+            supabase,
+            childId: childRow.id as string,
+            subjectCode: "english",
+            schoolGrade,
+          }),
+          supabase
+            .from("learning_events")
+            .select("lesson_id, event_type, payload")
+            .eq("child_id", childRow.id)
+            .in("event_type", ["lesson_completed", "step_transition"]),
+          syncChildRewards({
+            supabase,
+            childId: childRow.id as string,
+          }),
+          checkChildDailyTimeLimit({
+            supabase,
+            childId: childRow.id as string,
+          }),
+        ]);
 
       setMathWorkingLevel(mathResult.workingLevel);
       setEnglishWorkingLevel(englishResult.workingLevel);
@@ -133,7 +147,9 @@ export default function ChildHomePage() {
       }
       setMathDoneCount(mathDone);
       setEnglishDoneCount(englishDone);
-      setStarsCount(completedLessonIds.size * 50);
+      setStarsCount(rewardSummary.stars);
+      setBadgesCount(rewardSummary.badges.length);
+      setDailyLimitReached(timeLimitStatus.limitReached);
 
       setActiveChild({
         id: childRow.id as string,
@@ -190,7 +206,12 @@ export default function ChildHomePage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href="/child/stickers">
+              <Button type="button" variant="primary" icon={<StarIcon size={20} />}>
+                Stickers ({badgesCount})
+              </Button>
+            </Link>
             <StarCounter count={starsCount} />
             <Button
               type="button"
@@ -202,6 +223,18 @@ export default function ChildHomePage() {
             </Button>
           </div>
         </header>
+
+        {dailyLimitReached && (
+          <Card variant="sun-tint" className="space-y-2">
+            <h2 className="font-heading text-h2 text-ink">
+              Great work today, see you tomorrow!
+            </h2>
+            <p className="font-body text-body text-ink max-w-[60ch]">
+              You reached your {activeChild.dailyTimeLimitMinutes}-minute daily learning limit.
+              Visit your Sticker Book or ask a grown-up if you need changes.
+            </p>
+          </Card>
+        )}
 
         {/* Instructions Banner */}
         <Card variant="sun-tint" className="flex items-center justify-between gap-4">

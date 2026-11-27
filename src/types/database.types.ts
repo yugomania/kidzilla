@@ -12,6 +12,17 @@ export type ResourceStatus = "approved" | "pending_review" | "rejected" | "stale
 export type ParentRole = "parent" | "admin";
 export type WorkingLevelSource = "parent" | "assessment";
 export type QuestionStatus = "draft" | "approved" | "rejected";
+export type QuestionType = "multiple_choice" | "true_false" | "tap_to_match" | "number_entry";
+export type QuestionGenerationSource = "manual" | "stub" | "ai";
+export type MasteryStatus = "learning" | "secure" | "needs_revision";
+export type ProposalStatus = "pending" | "accepted" | "dismissed";
+export type ProposalDirection = "up" | "down";
+export type PointsEventType = "step_completed" | "lesson_stars" | "daily_streak" | "badge_bonus";
+export type BadgeCode =
+  | "first_lesson"
+  | "three_day_streak"
+  | "first_perfect_assignment"
+  | "five_lessons_completed";
 export type VideoCandidateStatus = "discovered" | "in_review" | "approved" | "rejected" | "stale";
 export type VideoCandidateSource = "search" | "manual";
 export type VideoScoringStatus = "unscored" | "scored";
@@ -20,6 +31,7 @@ export interface ParentRow {
   id: string;
   email: string;
   role: ParentRole;
+  timezone: string;
   created_at: string;
   updated_at: string;
 }
@@ -146,6 +158,73 @@ export interface ApiUsageRow {
   date: string;
   units_used: number;
   updated_at: string;
+}
+
+export interface QuestionRow {
+  id: string;
+  lesson_id: string;
+  objective_id: string | null;
+  type: QuestionType;
+  prompt: string;
+  options: Json;
+  correct_answer: string;
+  explanation: string;
+  is_assignment: boolean;
+  is_sample: boolean;
+  status: QuestionStatus;
+  rejection_reason: string | null;
+  generation_source: QuestionGenerationSource;
+  generation_status: VideoScoringStatus;
+  order_index: number;
+  created_at: string;
+}
+
+export interface ObjectiveMasteryRow {
+  id: string;
+  child_id: string;
+  objective_id: string;
+  status: MasteryStatus;
+  attempts_count: number;
+  recent_attempts_count: number;
+  recent_correct_count: number;
+  last_attempted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkingLevelProposalRow {
+  id: string;
+  child_id: string;
+  subject_code: SubjectCode;
+  current_level: GradeLevel;
+  proposed_level: GradeLevel;
+  direction: ProposalDirection;
+  reason: string;
+  status: ProposalStatus;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PointsLedgerRow {
+  id: string;
+  child_id: string;
+  event_key: string;
+  event_type: PointsEventType;
+  lesson_id: string | null;
+  points: number;
+  stars: number;
+  metadata: Json;
+  created_at: string;
+}
+
+export interface BadgeRow {
+  id: string;
+  child_id: string;
+  badge_code: BadgeCode;
+  title: string;
+  description: string;
+  earned_at: string;
 }
 
 // Supabase client Database interface

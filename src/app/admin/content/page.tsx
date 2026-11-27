@@ -358,11 +358,18 @@ export default function AdminContentQueuePage() {
           </p>
         </div>
 
-        <Link href="/family">
-          <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
-            Family Hub
-          </Button>
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/admin/questions">
+            <Button type="button" variant="secondary">
+              Question Queue
+            </Button>
+          </Link>
+          <Link href="/family">
+            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
+              Family Hub
+            </Button>
+          </Link>
+        </div>
       </header>
 
       {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}

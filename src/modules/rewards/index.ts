@@ -1,20 +1,444 @@
 // Module: rewards
-// Public interface for points, stars, streaks, and badges
+// Event-driven, append-only points ledger, stars, streaks (in parent timezone), and badges.
+// Child-safe by design: no leaderboards, no loss framing, no comparison, nothing purchasable.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { BadgeCode, PointsEventType } from "@/types/database.types";
+
+export const DEFAULT_PARENT_TIMEZONE = "Africa/Lagos";
+export const POINTS_PER_STEP = 10;
+export const POINTS_PER_STAR = 10;
+export const DAILY_STREAK_POINTS = 15;
+
+export interface BadgeDefinition {
+  code: BadgeCode;
+  title: string;
+  description: string;
+  bonusPoints: number;
+}
+
+export const BADGE_CATALOG: ReadonlyArray<BadgeDefinition> = [
+  {
+    code: "first_lesson",
+    title: "First Explorer",
+    description: "Completed your very first lesson!",
+    bonusPoints: 25,
+  },
+  {
+    code: "three_day_streak",
+    title: "Three-Day Trailblazer",
+    description: "Learned on 3 days in a row!",
+    bonusPoints: 50,
+  },
+  {
+    code: "first_perfect_assignment",
+    title: "Star Scholar",
+    description: "Got every assignment question right on a lesson!",
+    bonusPoints: 30,
+  },
+  {
+    code: "five_lessons_completed",
+    title: "High-Five Learner",
+    description: "Completed 5 lessons!",
+    bonusPoints: 100,
+  },
+];
+
+export interface EarnedBadge {
+  code: BadgeCode;
+  title: string;
+  description: string;
+  earnedAt: string;
+}
 
 export interface RewardSummary {
   childId: string;
   points: number;
   stars: number;
   currentStreakDays: number;
-  badges: string[];
+  badges: EarnedBadge[];
 }
 
-export interface RewardEvent {
+export interface RewardLearningEvent {
+  id: string;
+  lesson_id: string;
+  event_type: string;
+  payload: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface ComputedLedgerEntry {
+  event_key: string;
+  event_type: PointsEventType;
+  lesson_id: string | null;
+  points: number;
+  stars: number;
+  metadata: Record<string, unknown>;
+}
+
+/**
+ * Formats an instant as YYYY-MM-DD in the parent's configured IANA timezone.
+ */
+export function getDateStringInTimeZone(
+  date: Date = new Date(),
+  timeZone: string = DEFAULT_PARENT_TIMEZONE
+): string {
+  const safeZone = timeZone?.trim() || DEFAULT_PARENT_TIMEZONE;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: safeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date);
+
+    const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+    const month = parts.find((p) => p.type === "month")?.value ?? "01";
+    const day = parts.find((p) => p.type === "day")?.value ?? "01";
+    return `${year}-${month}-${day}`;
+  } catch {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: DEFAULT_PARENT_TIMEZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date);
+    const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+    const month = parts.find((p) => p.type === "month")?.value ?? "01";
+    const day = parts.find((p) => p.type === "day")?.value ?? "01";
+    return `${year}-${month}-${day}`;
+  }
+}
+
+function addDaysToYYYYMMDD(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return utc.toISOString().slice(0, 10);
+}
+
+/**
+ * Computes stars (1 to 3) from assignment score and total.
+ */
+export function computeStarsForAssignment(
+  assignmentScore: number,
+  assignmentTotal: number
+): 1 | 2 | 3 {
+  if (assignmentTotal <= 0) return 2;
+  if (assignmentScore >= assignmentTotal) return 3;
+  if (assignmentScore / assignmentTotal >= 0.6) return 2;
+  return 1;
+}
+
+/**
+ * Computes consecutive active day streak without loss framing.
+ * Counts backwards from today (or yesterday if today isn't completed yet);
+ * missing a day quietly starts a fresh streak from 0/1.
+ */
+export function computeStreakDays(
+  activeDatesYYYYMMDD: ReadonlyArray<string>,
+  referenceTodayYYYYMMDD: string
+): number {
+  const uniqueDates = new Set(activeDatesYYYYMMDD);
+  if (uniqueDates.size === 0) return 0;
+
+  let cursor = referenceTodayYYYYMMDD;
+  if (!uniqueDates.has(cursor)) {
+    const yesterday = addDaysToYYYYMMDD(referenceTodayYYYYMMDD, -1);
+    if (!uniqueDates.has(yesterday)) {
+      return 0;
+    }
+    cursor = yesterday;
+  }
+
+  let streak = 0;
+  while (uniqueDates.has(cursor)) {
+    streak += 1;
+    cursor = addDaysToYYYYMMDD(cursor, -1);
+  }
+  return streak;
+}
+
+/**
+ * Computes longest consecutive day streak across active completion dates.
+ */
+function computeMaxConsecutiveStreak(activeDatesYYYYMMDD: ReadonlyArray<string>): number {
+  const sorted = Array.from(new Set(activeDatesYYYYMMDD)).sort();
+  if (sorted.length === 0) return 0;
+
+  let best = 1;
+  let run = 1;
+  for (let i = 1; i < sorted.length; i++) {
+    if (addDaysToYYYYMMDD(sorted[i - 1], 1) === sorted[i]) {
+      run += 1;
+      if (run > best) best = run;
+    } else {
+      run = 1;
+    }
+  }
+  return best;
+}
+
+/**
+ * Deterministically computes append-only points_ledger rows, earned badges, stars, and streak
+ * strictly from learning_events in the parent's timezone. Running twice never double-awards.
+ */
+export function computeRewardsFromEvents(params: {
   childId: string;
-  eventType: "step_completed" | "lesson_completed" | "perfect_assignment";
-  pointsAwarded: number;
-  starsAwarded: number;
-  awardedAt: string;
+  events: ReadonlyArray<RewardLearningEvent>;
+  timeZone?: string;
+  now?: Date;
+}): {
+  ledgerEntries: ComputedLedgerEntry[];
+  earnedBadges: Array<{ definition: BadgeDefinition; earnedAt: string }>;
+  summary: RewardSummary;
+} {
+  const tz = params.timeZone || DEFAULT_PARENT_TIMEZONE;
+  const nowDate = params.now ?? new Date();
+  const todayStr = getDateStringInTimeZone(nowDate, tz);
+
+  const ledgerEntries: ComputedLedgerEntry[] = [];
+  const activeCompletionDates = new Map<string, string>(); // YYYY-MM-DD -> first created_at
+  const completedLessons: Array<{ lessonId: string; createdAt: string; score: number; total: number }> = [];
+
+  for (const ev of params.events) {
+    if (ev.event_type === "step_transition") {
+      ledgerEntries.push({
+        event_key: `step:${ev.id}`,
+        event_type: "step_completed",
+        lesson_id: ev.lesson_id,
+        points: POINTS_PER_STEP,
+        stars: 0,
+        metadata: { fromStep: ev.payload?.fromStep, toStep: ev.payload?.toStep },
+      });
+    } else if (ev.event_type === "lesson_completed") {
+      const score = Number(ev.payload?.assignmentScore ?? 0);
+      const total = Number(ev.payload?.assignmentTotal ?? 0);
+      const stars = computeStarsForAssignment(score, total);
+      const localDate = getDateStringInTimeZone(new Date(ev.created_at), tz);
+
+      completedLessons.push({
+        lessonId: ev.lesson_id,
+        createdAt: ev.created_at,
+        score,
+        total,
+      });
+
+      if (!activeCompletionDates.has(localDate)) {
+        activeCompletionDates.set(localDate, ev.created_at);
+      }
+
+      ledgerEntries.push({
+        event_key: `lesson_stars:${ev.id}`,
+        event_type: "lesson_stars",
+        lesson_id: ev.lesson_id,
+        points: stars * POINTS_PER_STAR,
+        stars,
+        metadata: { assignmentScore: score, assignmentTotal: total, localDate },
+      });
+    }
+  }
+
+  for (const [localDate] of activeCompletionDates.entries()) {
+    ledgerEntries.push({
+      event_key: `streak_day:${localDate}`,
+      event_type: "daily_streak",
+      lesson_id: null,
+      points: DAILY_STREAK_POINTS,
+      stars: 0,
+      metadata: { localDate, timeZone: tz },
+    });
+  }
+
+  const allActiveDates = Array.from(activeCompletionDates.keys());
+  const currentStreakDays = computeStreakDays(allActiveDates, todayStr);
+  const maxConsecutiveStreak = computeMaxConsecutiveStreak(allActiveDates);
+
+  const earnedBadges: Array<{ definition: BadgeDefinition; earnedAt: string }> = [];
+
+  const firstLessonDef = BADGE_CATALOG.find((b) => b.code === "first_lesson")!;
+  if (completedLessons.length >= 1) {
+    earnedBadges.push({
+      definition: firstLessonDef,
+      earnedAt: completedLessons[0].createdAt,
+    });
+  }
+
+  const perfectLesson = completedLessons.find((l) => l.total > 0 && l.score >= l.total);
+  const perfectDef = BADGE_CATALOG.find((b) => b.code === "first_perfect_assignment")!;
+  if (perfectLesson) {
+    earnedBadges.push({
+      definition: perfectDef,
+      earnedAt: perfectLesson.createdAt,
+    });
+  }
+
+  const fiveDef = BADGE_CATALOG.find((b) => b.code === "five_lessons_completed")!;
+  if (completedLessons.length >= 5) {
+    earnedBadges.push({
+      definition: fiveDef,
+      earnedAt: completedLessons[4].createdAt,
+    });
+  }
+
+  const streakDef = BADGE_CATALOG.find((b) => b.code === "three_day_streak")!;
+  if (maxConsecutiveStreak >= 3) {
+    const sortedDates = [...allActiveDates].sort();
+    earnedBadges.push({
+      definition: streakDef,
+      earnedAt: activeCompletionDates.get(sortedDates[2] ?? sortedDates[0]) ?? nowDate.toISOString(),
+    });
+  }
+
+  for (const b of earnedBadges) {
+    ledgerEntries.push({
+      event_key: `badge:${b.definition.code}`,
+      event_type: "badge_bonus",
+      lesson_id: null,
+      points: b.definition.bonusPoints,
+      stars: 0,
+      metadata: { badgeCode: b.definition.code },
+    });
+  }
+
+  const points = ledgerEntries.reduce((sum, row) => sum + row.points, 0);
+  const stars = ledgerEntries.reduce((sum, row) => sum + row.stars, 0);
+
+  return {
+    ledgerEntries,
+    earnedBadges,
+    summary: {
+      childId: params.childId,
+      points,
+      stars,
+      currentStreakDays,
+      badges: earnedBadges.map((b) => ({
+        code: b.definition.code,
+        title: b.definition.title,
+        description: b.definition.description,
+        earnedAt: b.earnedAt,
+      })),
+    },
+  };
+}
+
+/**
+ * Resolves the child's parent timezone from parents.timezone (defaults to Africa/Lagos).
+ */
+export async function resolveChildTimeZone(
+  supabase: SupabaseClient,
+  childId: string
+): Promise<string> {
+  const { data: childRow } = await supabase
+    .from("children")
+    .select("parent_id")
+    .eq("id", childId)
+    .maybeSingle();
+
+  if (!childRow?.parent_id) return DEFAULT_PARENT_TIMEZONE;
+
+  const { data: parentRow } = await supabase
+    .from("parents")
+    .select("timezone")
+    .eq("id", childRow.parent_id)
+    .maybeSingle();
+
+  return (parentRow?.timezone as string | undefined) || DEFAULT_PARENT_TIMEZONE;
+}
+
+/**
+ * Idempotently syncs points_ledger and badges from learning_events for a child.
+ * Safe to call repeatedly: UNIQUE(child_id, event_key) and UNIQUE(child_id, badge_code)
+ * prevent any double-awarding.
+ */
+export async function syncChildRewards(params: {
+  supabase: SupabaseClient;
+  childId: string;
+  timeZone?: string;
+  now?: Date;
+}): Promise<RewardSummary> {
+  const timeZone =
+    params.timeZone ?? (await resolveChildTimeZone(params.supabase, params.childId));
+
+  const { data: eventRows } = await params.supabase
+    .from("learning_events")
+    .select("id, lesson_id, event_type, payload, created_at")
+    .eq("child_id", params.childId)
+    .in("event_type", ["step_transition", "lesson_completed"])
+    .order("created_at", { ascending: true });
+
+  const computed = computeRewardsFromEvents({
+    childId: params.childId,
+    events: (eventRows ?? []) as RewardLearningEvent[],
+    timeZone,
+    now: params.now,
+  });
+
+  if (computed.ledgerEntries.length > 0) {
+    const ledgerRows = computed.ledgerEntries.map((entry) => ({
+      child_id: params.childId,
+      event_key: entry.event_key,
+      event_type: entry.event_type,
+      lesson_id: entry.lesson_id,
+      points: entry.points,
+      stars: entry.stars,
+      metadata: entry.metadata,
+    }));
+
+    const { error: ledgerErr } = await params.supabase
+      .from("points_ledger")
+      .upsert(ledgerRows, { onConflict: "child_id,event_key", ignoreDuplicates: true });
+
+    if (ledgerErr) {
+      throw new Error(`Failed to record rewards ledger: ${ledgerErr.message}`);
+    }
+  }
+
+  if (computed.earnedBadges.length > 0) {
+    const badgeRows = computed.earnedBadges.map((b) => ({
+      child_id: params.childId,
+      badge_code: b.definition.code,
+      title: b.definition.title,
+      description: b.definition.description,
+      earned_at: b.earnedAt,
+    }));
+
+    const { error: badgeErr } = await params.supabase
+      .from("badges")
+      .upsert(badgeRows, { onConflict: "child_id,badge_code", ignoreDuplicates: true });
+
+    if (badgeErr) {
+      throw new Error(`Failed to record badges: ${badgeErr.message}`);
+    }
+  }
+
+  // Read canonical totals from append-only Postgres tables
+  const [{ data: savedLedger }, { data: savedBadges }] = await Promise.all([
+    params.supabase
+      .from("points_ledger")
+      .select("points, stars")
+      .eq("child_id", params.childId),
+    params.supabase
+      .from("badges")
+      .select("badge_code, title, description, earned_at")
+      .eq("child_id", params.childId)
+      .order("earned_at", { ascending: true }),
+  ]);
+
+  const totalPoints = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.points ?? 0), 0);
+  const totalStars = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.stars ?? 0), 0);
+
+  return {
+    childId: params.childId,
+    points: totalPoints,
+    stars: totalStars,
+    currentStreakDays: computed.summary.currentStreakDays,
+    badges: (savedBadges ?? []).map((b) => ({
+      code: b.badge_code as BadgeCode,
+      title: b.title as string,
+      description: b.description as string,
+      earnedAt: b.earned_at as string,
+    })),
+  };
 }
 
 export const REWARDS_MODULE = "rewards";

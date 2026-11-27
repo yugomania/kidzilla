@@ -24,6 +24,9 @@ import {
   type TopicGroup,
 } from "@/modules/curriculum";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
+import { syncChildRewards } from "@/modules/rewards";
+import { checkChildDailyTimeLimit } from "@/modules/sessions";
+import DailyLimitScreen from "@/components/DailyLimitScreen";
 import { createClient } from "@/lib/supabase/client";
 
 const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
@@ -55,6 +58,8 @@ export default function SubjectLessonsPage() {
   const [workingLevel, setWorkingLevel] = useState<GradeLevel>("grade_1");
   const [topicGroups, setTopicGroups] = useState<TopicGroup[]>([]);
   const [completedLessonIds, setCompletedLessonIds] = useState<Set<string>>(new Set());
+  const [dailyLimitReached, setDailyLimitReached] = useState(false);
+  const [starsCount, setStarsCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -92,19 +97,31 @@ export default function SubjectLessonsPage() {
       }
 
       const schoolGrade = childRow.grade_level as GradeLevel;
-      const [{ workingLevel: resolvedLevel, topics }, { data: events }] = await Promise.all([
-        fetchLessonsForChildSubject({
-          supabase,
-          childId: childRow.id as string,
-          subjectCode,
-          schoolGrade,
-        }),
-        supabase
-          .from("learning_events")
-          .select("lesson_id, event_type, payload")
-          .eq("child_id", childRow.id)
-          .in("event_type", ["lesson_completed", "step_transition"]),
-      ]);
+      const [{ workingLevel: resolvedLevel, topics }, { data: events }, limitStatus, rewards] =
+        await Promise.all([
+          fetchLessonsForChildSubject({
+            supabase,
+            childId: childRow.id as string,
+            subjectCode,
+            schoolGrade,
+          }),
+          supabase
+            .from("learning_events")
+            .select("lesson_id, event_type, payload")
+            .eq("child_id", childRow.id)
+            .in("event_type", ["lesson_completed", "step_transition"]),
+          checkChildDailyTimeLimit({
+            supabase,
+            childId: childRow.id as string,
+          }),
+          syncChildRewards({
+            supabase,
+            childId: childRow.id as string,
+          }),
+        ]);
+
+      setDailyLimitReached(limitStatus.limitReached);
+      setStarsCount(rewards.stars);
 
       const doneIds = new Set<string>();
       for (const ev of events ?? []) {
@@ -144,6 +161,16 @@ export default function SubjectLessonsPage() {
   }
 
   if (!activeChild) return null;
+
+  if (dailyLimitReached) {
+    return (
+      <DailyLimitScreen
+        childName={activeChild.firstName}
+        dailyLimitMinutes={activeChild.dailyTimeLimitMinutes}
+        starsCount={starsCount}
+      />
+    );
+  }
 
   const density = activeChild.gradeLevel === "grade_1" ? "early" : "standard";
   const allLessons = topicGroups.flatMap((g) => g.lessons);

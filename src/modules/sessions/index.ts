@@ -2,6 +2,7 @@
 // Public interface for child lesson sessions, 6-step state machine, and append-only event recording
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { checkChildDailyTimeLimit, DailyTimeLimitReachedError } from "./time-limit";
 
 export type LessonStep =
   | "not_started"
@@ -96,9 +97,20 @@ export async function performLessonTransition(params: {
   toStep: LessonStep;
   assignmentScore?: number;
   assignmentTotal?: number;
+  enforceDailyTimeLimit?: boolean;
 }): Promise<{ nextStep: LessonStep; writtenEvents: TransitionEventRecord[] }> {
   assertActiveChildMatches(params.activeChildId, params.targetChildId);
   assertValidTransition(params.fromStep, params.toStep);
+
+  if (params.enforceDailyTimeLimit && params.fromStep === "not_started" && params.toStep === "watching") {
+    const limitStatus = await checkChildDailyTimeLimit({
+      supabase: params.supabase,
+      childId: params.activeChildId,
+    });
+    if (limitStatus.limitReached) {
+      throw new DailyTimeLimitReachedError();
+    }
+  }
 
   const now = new Date().toISOString();
   const eventsToInsert: TransitionEventRecord[] = [
@@ -288,5 +300,15 @@ export async function fetchLessonSessionProgress(
     assignmentQuestionIds,
   });
 }
+
+export {
+  ACTIVE_TIME_GAP_CAP_SECONDS,
+  DailyTimeLimitReachedError,
+  calculateActiveTimeSecondsForDay,
+  evaluateDailyTimeLimit,
+  checkChildDailyTimeLimit,
+  getLocalDateString,
+  type DailyTimeLimitStatus,
+} from "./time-limit";
 
 export const SESSIONS_MODULE = "sessions";

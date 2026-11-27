@@ -266,11 +266,18 @@ export default function FamilyDashboardPage() {
 
           <div className="flex flex-wrap gap-2">
             {isAdmin && (
-              <Link href="/admin/content">
-                <Button type="button" variant="primary">
-                  Admin Content Queue
-                </Button>
-              </Link>
+              <>
+                <Link href="/admin/content">
+                  <Button type="button" variant="primary">
+                    Admin Content Queue
+                  </Button>
+                </Link>
+                <Link href="/admin/questions">
+                  <Button type="button" variant="secondary">
+                    Admin Questions
+                  </Button>
+                </Link>
+              </>
             )}
             <Button type="button" variant="secondary" onClick={handleSignOut}>
               Log Out

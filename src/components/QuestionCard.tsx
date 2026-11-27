@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Button,
   Card,
@@ -10,7 +10,7 @@ import {
   type QuestionOptionState,
 } from "@/components/design";
 import { ArrowRightIcon, CheckIcon, CurvedArrowIcon } from "@/components/icons";
-import { evaluateAnswer, type Question } from "@/modules/assessment";
+import { evaluateAnswer, parseTapToMatchPairs, type Question } from "@/modules/assessment";
 
 interface QuestionCardProps {
   question: Question;
@@ -27,8 +27,61 @@ export default function QuestionCard({
 }: QuestionCardProps) {
   const [selectedAnswer, setSelectedAnswer] = useState<string>("");
   const [numberInput, setNumberInput] = useState<string>("");
+  const [selectedLeft, setSelectedLeft] = useState<string | null>(null);
+  const [matchedPairs, setMatchedPairs] = useState<Record<string, string>>({});
   const [hasSubmitted, setHasSubmitted] = useState<boolean>(false);
   const [isCorrect, setIsCorrect] = useState<boolean | null>(null);
+
+  const tapPairs = useMemo(
+    () => (question.type === "tap_to_match" ? parseTapToMatchPairs(question.options) : []),
+    [question.type, question.options]
+  );
+
+  // Stable deterministic ordering for right-hand items that avoids trivial straight-across alignment
+  const shuffledRightItems = useMemo(() => {
+    if (tapPairs.length <= 1) return tapPairs.map((p) => p.right);
+    const items = tapPairs.map((p) => p.right);
+    return [...items.slice(1), items[0]];
+  }, [tapPairs]);
+
+  const handleSelectLeft = (leftItem: string) => {
+    if (hasSubmitted) return;
+    if (selectedLeft === leftItem) {
+      setSelectedLeft(null);
+      return;
+    }
+    setSelectedLeft(leftItem);
+  };
+
+  const handleSelectRight = (rightItem: string) => {
+    if (hasSubmitted) return;
+    if (!selectedLeft) return;
+    setMatchedPairs((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (v !== rightItem && k !== selectedLeft) {
+          next[k] = v;
+        }
+      }
+      next[selectedLeft] = rightItem;
+      return next;
+    });
+    setSelectedLeft(null);
+  };
+
+  const handleClearMatch = (leftItem: string) => {
+    if (hasSubmitted) return;
+    setMatchedPairs((prev) => {
+      const next = { ...prev };
+      delete next[leftItem];
+      return next;
+    });
+  };
+
+  const allTapPairsMatched =
+    question.type === "tap_to_match" &&
+    tapPairs.length > 0 &&
+    tapPairs.every((p) => Boolean(matchedPairs[p.left]));
 
   const handleSelectOption = (option: string) => {
     if (hasSubmitted) return;
@@ -48,8 +101,20 @@ export default function QuestionCard({
   };
 
   const handleSubmit = (answerToSubmit?: string) => {
-    const finalAnswer =
-      answerToSubmit || (question.type === "number_entry" ? numberInput : selectedAnswer);
+    let finalAnswer = answerToSubmit;
+    if (!finalAnswer) {
+      if (question.type === "number_entry") {
+        finalAnswer = numberInput;
+      } else if (question.type === "tap_to_match") {
+        const pairList = tapPairs.map((p) => ({
+          left: p.left,
+          right: matchedPairs[p.left] ?? "",
+        }));
+        finalAnswer = JSON.stringify(pairList);
+      } else {
+        finalAnswer = selectedAnswer;
+      }
+    }
 
     if (!finalAnswer && finalAnswer !== "0") return;
 
@@ -92,16 +157,18 @@ export default function QuestionCard({
       {/* 1. Multiple Choice */}
       {question.type === "multiple_choice" && (
         <div className="grid grid-cols-1 gap-3">
-          {question.options.map((opt, idx) => (
-            <QuestionOption
-              key={`${question.id}-opt-${idx}`}
-              label={opt}
-              index={idx}
-              state={resolveOptionState(opt)}
-              disabled={hasSubmitted}
-              onClick={() => handleSelectOption(opt)}
-            />
-          ))}
+          {question.options
+            .filter((opt): opt is string => typeof opt === "string")
+            .map((opt, idx) => (
+              <QuestionOption
+                key={`${question.id}-opt-${idx}`}
+                label={opt}
+                index={idx}
+                state={resolveOptionState(opt)}
+                disabled={hasSubmitted}
+                onClick={() => handleSelectOption(opt)}
+              />
+            ))}
         </div>
       )}
 
@@ -173,6 +240,84 @@ export default function QuestionCard({
         </div>
       )}
 
+      {/* 4. Tap-to-Match (Pair left items with right items) */}
+      {question.type === "tap_to_match" && (
+        <div className="space-y-4">
+          <p className="font-body text-body text-ink-soft">
+            Tap one card on the left, then tap its match on the right.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-3" aria-label="Left match items">
+              {tapPairs.map((pair, idx) => {
+                const matchedRight = matchedPairs[pair.left];
+                const isSelectedLeft = selectedLeft === pair.left;
+                const pairExpectedRight = pair.right;
+                const pairCorrect =
+                  hasSubmitted &&
+                  matchedRight?.trim().toLowerCase() === pairExpectedRight.trim().toLowerCase();
+
+                let fillClass = "bg-paper";
+                if (hasSubmitted) {
+                  fillClass = pairCorrect ? "bg-leaf" : "bg-tangerine";
+                } else if (isSelectedLeft) {
+                  fillClass = "bg-sun";
+                } else if (matchedRight) {
+                  fillClass = "bg-sun-tint";
+                }
+
+                return (
+                  <button
+                    key={`${question.id}-left-${idx}`}
+                    type="button"
+                    disabled={hasSubmitted}
+                    onClick={() =>
+                      matchedRight && !isSelectedLeft
+                        ? handleClearMatch(pair.left)
+                        : handleSelectLeft(pair.left)
+                    }
+                    className={`w-full min-h-[72px] p-4 border-3 border-ink rounded-md shadow-sm flex items-center justify-between gap-3 text-left font-body text-lesson text-ink focus-ring cursor-pointer disabled:cursor-default ${fillClass}`}
+                  >
+                    <span className="font-bold">{pair.left}</span>
+                    <span className="px-2.5 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption shrink-0">
+                      {matchedRight ? `#${idx + 1}: ${matchedRight}` : `#${idx + 1}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-3" aria-label="Right match items">
+              {shuffledRightItems.map((rightItem, idx) => {
+                const matchedLeftIndex = tapPairs.findIndex(
+                  (p) => matchedPairs[p.left] === rightItem
+                );
+                const isUsed = matchedLeftIndex !== -1;
+
+                return (
+                  <button
+                    key={`${question.id}-right-${idx}`}
+                    type="button"
+                    disabled={hasSubmitted || !selectedLeft}
+                    onClick={() => handleSelectRight(rightItem)}
+                    className={`w-full min-h-[72px] p-4 border-3 border-ink rounded-md shadow-sm flex items-center justify-between gap-3 text-left font-body text-lesson text-ink focus-ring cursor-pointer disabled:opacity-75 disabled:cursor-default ${
+                      isUsed ? "bg-sun-tint" : "bg-cream hover:bg-sun-tint"
+                    }`}
+                  >
+                    <span>{rightItem}</span>
+                    {isUsed && (
+                      <span className="px-2.5 py-1 bg-sun border-2 border-ink rounded-full font-heading text-caption shrink-0">
+                        Paired #{matchedLeftIndex + 1}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Instant Feedback Banner (leaf green or tangerine, never red) */}
       {hasSubmitted && isCorrect !== null && (
         <FeedbackBanner
@@ -181,13 +326,15 @@ export default function QuestionCard({
         />
       )}
 
-      {/* Submit Button for Multiple Choice & True/False */}
+      {/* Submit Button for Multiple Choice, True/False & Tap-to-Match */}
       {!hasSubmitted && question.type !== "number_entry" && (
         <Button
           type="button"
           variant="primary"
           size="main"
-          disabled={!selectedAnswer}
+          disabled={
+            question.type === "tap_to_match" ? !allTapPairsMatched : !selectedAnswer
+          }
           onClick={() => handleSubmit()}
           icon={<ArrowRightIcon size={22} />}
           className="w-full"

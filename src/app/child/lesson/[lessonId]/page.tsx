@@ -19,7 +19,10 @@ import {
 } from "@/components/icons";
 import YouTubePlayer from "@/components/YouTubePlayer";
 import QuestionCard from "@/components/QuestionCard";
+import DailyLimitScreen from "@/components/DailyLimitScreen";
 import {
+  checkChildDailyTimeLimit,
+  DailyTimeLimitReachedError,
   fetchLessonSessionProgress,
   LESSON_STEP_SEQUENCE,
   performLessonTransition,
@@ -28,6 +31,11 @@ import {
 import { fetchLessonBundle, type LessonBundle } from "@/modules/curriculum";
 import { recordQuestionAttempt } from "@/modules/assessment";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
+import {
+  computeStarsForAssignment,
+  syncChildRewards,
+  type RewardSummary,
+} from "@/modules/rewards";
 import { createClient } from "@/lib/supabase/client";
 import type { GradeLevel } from "@/types/database.types";
 
@@ -66,7 +74,9 @@ export default function LessonPlayerPage() {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answeredQuestionIds, setAnsweredQuestionIds] = useState<Set<string>>(new Set());
   const [assignmentScore, setAssignmentScore] = useState(0);
-  const [eventsRecordedCount, setEventsRecordedCount] = useState(0);
+  const [dailyLimitBlocked, setDailyLimitBlocked] = useState(false);
+  const [limitReachedAfterQuestion, setLimitReachedAfterQuestion] = useState(false);
+  const [rewardSummary, setRewardSummary] = useState<RewardSummary | null>(null);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -105,7 +115,13 @@ export default function LessonPlayerPage() {
         return;
       }
 
-      const bundle = await fetchLessonBundle(supabase, lessonId);
+      const [bundle, limitStatus] = await Promise.all([
+        fetchLessonBundle(supabase, lessonId),
+        checkChildDailyTimeLimit({
+          supabase,
+          childId: childRow.id as string,
+        }),
+      ]);
       setLesson(bundle);
 
       if (bundle) {
@@ -120,7 +136,22 @@ export default function LessonPlayerPage() {
         setCurrentQuestionIndex(resumed.currentQuestionIndex);
         setAnsweredQuestionIds(resumed.answeredQuestionIds);
         setAssignmentScore(resumed.assignmentScore);
-        setEventsRecordedCount(resumed.eventsRecordedCount);
+
+        if (limitStatus.limitReached) {
+          // Block starting a new lesson or advancing outside an active question
+          if (
+            resumed.currentStep === "not_started" ||
+            resumed.currentStep === "watching" ||
+            resumed.currentStep === "explained"
+          ) {
+            setDailyLimitBlocked(true);
+          } else {
+            // Let child finish the current question in practising/assignment first
+            setLimitReachedAfterQuestion(true);
+          }
+        }
+      } else if (limitStatus.limitReached) {
+        setDailyLimitBlocked(true);
       }
 
       const schoolGrade = childRow.grade_level as GradeLevel;
@@ -146,12 +177,17 @@ export default function LessonPlayerPage() {
 
   const handleTransition = async (nextStep: LessonStep) => {
     if (!activeChild || !lesson || isTransitioning) return;
+    if (limitReachedAfterQuestion && nextStep !== "completed") {
+      setDailyLimitBlocked(true);
+      return;
+    }
+
     setIsTransitioning(true);
     setErrorMsg(null);
 
     try {
       const supabase = createClient();
-      const { writtenEvents } = await performLessonTransition({
+      await performLessonTransition({
         supabase,
         activeChildId: activeChild.id,
         targetChildId: activeChild.id,
@@ -160,16 +196,36 @@ export default function LessonPlayerPage() {
         toStep: nextStep,
         assignmentScore,
         assignmentTotal: lesson.assignmentQuestions.length,
+        enforceDailyTimeLimit: currentStep === "not_started" && nextStep === "watching",
       });
 
-      setEventsRecordedCount((prev) => prev + writtenEvents.length);
       setCurrentStep(nextStep);
       setCurrentQuestionIndex(0);
+
+      if (nextStep === "completed") {
+        const summary = await syncChildRewards({
+          supabase,
+          childId: activeChild.id,
+        });
+        setRewardSummary(summary);
+      }
     } catch (err: unknown) {
+      if (err instanceof DailyTimeLimitReachedError) {
+        setDailyLimitBlocked(true);
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : "Could not advance lesson step.");
     } finally {
       setIsTransitioning(false);
     }
+  };
+
+  const handleAdvanceQuestion = () => {
+    if (limitReachedAfterQuestion) {
+      setDailyLimitBlocked(true);
+      return;
+    }
+    setCurrentQuestionIndex((prev) => prev + 1);
   };
 
   const handleAnswer = async (
@@ -203,7 +259,14 @@ export default function LessonPlayerPage() {
         isCorrect,
         isAssignment,
       });
-      setEventsRecordedCount((prev) => prev + 1);
+
+      const limitStatus = await checkChildDailyTimeLimit({
+        supabase,
+        childId: activeChild.id,
+      });
+      if (limitStatus.limitReached) {
+        setLimitReachedAfterQuestion(true);
+      }
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Could not save your answer.");
     }
@@ -214,6 +277,16 @@ export default function LessonPlayerPage() {
       <div className="flex flex-1 items-center justify-center p-6 bg-cream font-heading text-h2 text-ink">
         Loading lesson...
       </div>
+    );
+  }
+
+  if (dailyLimitBlocked) {
+    return (
+      <DailyLimitScreen
+        childName={activeChild.firstName}
+        dailyLimitMinutes={activeChild.dailyTimeLimitMinutes}
+        starsCount={rewardSummary?.stars ?? 0}
+      />
     );
   }
 
@@ -422,11 +495,11 @@ export default function LessonPlayerPage() {
                     variant="primary"
                     size="main"
                     disabled={!isCurrentPracticeAnswered}
-                    onClick={() => setCurrentQuestionIndex((prev) => prev + 1)}
+                    onClick={handleAdvanceQuestion}
                     icon={<ArrowRightIcon size={22} />}
                     className="w-full"
                   >
-                    Next Practice Question
+                    {limitReachedAfterQuestion ? "Finish Question" : "Next Practice Question"}
                   </Button>
                 ) : (
                   <Button
@@ -438,7 +511,7 @@ export default function LessonPlayerPage() {
                     icon={<ArrowRightIcon size={22} />}
                     className="w-full"
                   >
-                    Start Assignment
+                    {limitReachedAfterQuestion ? "Finish Question" : "Start Assignment"}
                   </Button>
                 )}
               </>
@@ -484,11 +557,11 @@ export default function LessonPlayerPage() {
                     variant="primary"
                     size="main"
                     disabled={!isCurrentAssignmentAnswered}
-                    onClick={() => setCurrentQuestionIndex((prev) => prev + 1)}
+                    onClick={handleAdvanceQuestion}
                     icon={<ArrowRightIcon size={22} />}
                     className="w-full"
                   >
-                    Next Assignment Question
+                    {limitReachedAfterQuestion ? "Finish Question" : "Next Assignment Question"}
                   </Button>
                 ) : (
                   <Button
@@ -534,7 +607,13 @@ export default function LessonPlayerPage() {
                 <StarIcon size={36} className="text-ink fill-sun" />
               </div>
 
-              <StarCounter count={50} size="large" />
+              <StarCounter
+                count={
+                  rewardSummary?.stars ??
+                  computeStarsForAssignment(assignmentScore, lesson.assignmentQuestions.length)
+                }
+                size="large"
+              />
             </div>
 
             <div className="space-y-2">
@@ -542,7 +621,9 @@ export default function LessonPlayerPage() {
                 Well done, {activeChild.firstName}!
               </h1>
               <p className="font-body text-lesson text-ink max-w-[60ch]">
-                You completed {lesson.title}.
+                You earned{" "}
+                {computeStarsForAssignment(assignmentScore, lesson.assignmentQuestions.length)}{" "}
+                star(s) for completing {lesson.title}.
               </p>
             </div>
 
@@ -558,29 +639,35 @@ export default function LessonPlayerPage() {
 
               <div className="p-4 bg-leaf border-2 border-ink rounded-md space-y-1">
                 <span className="font-heading text-caption uppercase text-ink block">
-                  Lesson Status
+                  Total Points &amp; Badges
                 </span>
                 <span className="font-heading text-h2 text-ink">
-                  Completed ({eventsRecordedCount} Events)
+                  {rewardSummary?.points ?? 50} pts • {rewardSummary?.badges.length ?? 0} Sticker(s)
                 </span>
               </div>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-3">
-              <Link href={`/child/subject/${lesson.subjectCode}`} className="flex-1">
+              <Link href="/child/stickers" className="flex-1">
                 <Button
                   type="button"
                   variant="primary"
+                  size="main"
+                  icon={<StarIcon size={22} />}
+                  className="w-full"
+                >
+                  Open Sticker Book
+                </Button>
+              </Link>
+              <Link href={`/child/subject/${lesson.subjectCode}`} className="flex-1">
+                <Button
+                  type="button"
+                  variant="secondary"
                   size="main"
                   icon={<ArrowRightIcon size={22} />}
                   className="w-full"
                 >
                   Back to Lessons
-                </Button>
-              </Link>
-              <Link href="/child/home" className="flex-1">
-                <Button type="button" variant="secondary" size="main" className="w-full">
-                  Subjects Home
                 </Button>
               </Link>
             </div>

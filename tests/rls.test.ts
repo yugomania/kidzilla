@@ -5,8 +5,18 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { middleware, ACTIVE_CHILD_COOKIE } from "../src/middleware";
 import { fetchLessonBundle, fetchLessonsForChildSubject } from "../src/modules/curriculum";
-import { performLessonTransition, getNextStep, type LessonStep } from "../src/modules/sessions";
-import { recordQuestionAttempt } from "../src/modules/assessment";
+import {
+  performLessonTransition,
+  getNextStep,
+  DailyTimeLimitReachedError,
+  type LessonStep,
+} from "../src/modules/sessions";
+import {
+  recordQuestionAttempt,
+  batchGenerateDraftQuestions,
+  evaluateWorkingLevelProposal,
+} from "../src/modules/assessment";
+import { syncChildRewards } from "../src/modules/rewards";
 import {
   addManualCandidate,
   approveCandidate,
@@ -1560,6 +1570,332 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         .from("youtube_search_cache")
         .delete()
         .eq("query_key", "grade 1 mathematics counting 11 to 20 (pipeline test) for kids");
+      await admin.client.from("lessons").delete().eq("id", tempLesson!.id);
+
+      if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+      if (prevAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
+    }
+  });
+
+  it("enforces Milestone 4A question approval, mastery/proposals without auto-change, idempotent/RLS rewards, and daily time limit", async () => {
+    const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const prevAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = config.url;
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = config.anonKey;
+
+    const runId = `${Date.now()}_m4a`;
+    const password = "TestPassword123!";
+    const parentAEmail = `m4a_parent_a_${runId}@test.local`;
+
+    const admin = await createTestUserClient(
+      config,
+      serviceClient,
+      `m4a_admin_${runId}@test.local`,
+      "admin",
+      cleanupUserIds
+    );
+    const parentA = await createTestUserClient(
+      config,
+      serviceClient,
+      parentAEmail,
+      "parent",
+      cleanupUserIds
+    );
+    const parentB = await createTestUserClient(
+      config,
+      serviceClient,
+      `m4a_parent_b_${runId}@test.local`,
+      "parent",
+      cleanupUserIds
+    );
+
+    const { data: tempLesson, error: lessonErr } = await admin.client
+      .from("lessons")
+      .insert({
+        topic_id: "d0000000-0000-0000-0000-000000000001",
+        title: "Milestone 4A Test Lesson",
+        short_explanation: "Practice counting and matching.",
+        is_sample: false,
+      })
+      .select()
+      .single();
+    expect(lessonErr).toBeNull();
+
+    const { data: tempObj, error: objErr } = await admin.client
+      .from("objectives")
+      .insert({
+        lesson_id: tempLesson!.id,
+        description: "Match numbers to words",
+        order_index: 1,
+      })
+      .select()
+      .single();
+    expect(objErr).toBeNull();
+
+    try {
+      // 1. Batch generate drafts -> all land as draft; non-admin sees 0
+      const genRes = await batchGenerateDraftQuestions({
+        supabase: admin.client,
+        lessonIds: [tempLesson!.id],
+        questionsPerObjective: 2,
+      });
+      expect(genRes.questionsInserted).toBe(2);
+      expect(genRes.generationStatus).toBe("unscored");
+
+      const { data: adminDrafts } = await admin.client
+        .from("questions")
+        .select("*")
+        .eq("lesson_id", tempLesson!.id);
+      const draftRows = (adminDrafts ?? []) as Array<{
+        id: string;
+        type: string;
+        status: string;
+        correct_answer: string;
+      }>;
+      expect(draftRows).toHaveLength(2);
+      expect(draftRows.every((q) => q.status === "draft")).toBe(true);
+
+      const { data: parentSeenBeforeApprove } = await parentA.client
+        .from("questions")
+        .select("id")
+        .eq("lesson_id", tempLesson!.id);
+      expect(parentSeenBeforeApprove).toHaveLength(0);
+
+      // Middleware blocks non-admin on /admin/questions and /api/admin/questions
+      const cookieJar = new Map<string, string>();
+      const ssrParentA = createServerClient<Database>(config.url, config.anonKey, {
+        cookies: {
+          getAll() {
+            return Array.from(cookieJar.entries()).map(([name, value]) => ({ name, value }));
+          },
+          setAll(cookiesToSet: Array<{ name: string; value: string }>) {
+            for (const { name, value } of cookiesToSet) {
+              if (value) cookieJar.set(name, value);
+              else cookieJar.delete(name);
+            }
+          },
+        },
+      });
+      await ssrParentA.auth.signInWithPassword({
+        email: parentAEmail,
+        password,
+      });
+      const parentACookieHeader = Array.from(cookieJar.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join("; ");
+
+      const adminQuestionsPageRes = await middleware(
+        new NextRequest("http://127.0.0.1:3000/admin/questions", {
+          headers: { cookie: parentACookieHeader },
+        })
+      );
+      expect(adminQuestionsPageRes.status).toBe(307);
+
+      const adminQuestionsApiRes = await middleware(
+        new NextRequest("http://127.0.0.1:3000/api/admin/questions", {
+          headers: { cookie: parentACookieHeader },
+        })
+      );
+      expect(adminQuestionsApiRes.status).toBe(403);
+
+      // Admin approves one question (tap_to_match) and rejects the other -> child sees ONLY approved
+      const matchQuestion = draftRows.find((q) => q.type === "tap_to_match")!;
+      const otherQuestion = draftRows.find((q) => q.id !== matchQuestion.id)!;
+      await admin.client
+        .from("questions")
+        .update({ status: "approved" })
+        .eq("id", matchQuestion.id);
+      await admin.client
+        .from("questions")
+        .update({ status: "rejected", rejection_reason: "Too vague" })
+        .eq("id", otherQuestion.id);
+
+      const childBundle = await fetchLessonBundle(parentA.client, tempLesson!.id);
+      expect(childBundle?.practiceQuestions.length ?? 0).toBe(0);
+      expect(childBundle?.assignmentQuestions).toHaveLength(1);
+      expect(childBundle?.assignmentQuestions[0].id).toBe(matchQuestion.id);
+
+      // 2. Setup consent + children for Parent A and Parent B
+      await Promise.all([
+        parentA.client.from("consents").insert({
+          parent_id: parentA.userId,
+          consent_version: "placeholder-0.1",
+        }),
+        parentB.client.from("consents").insert({
+          parent_id: parentB.userId,
+          consent_version: "placeholder-0.1",
+        }),
+      ]);
+
+      const [{ data: childA }, { data: childB }] = await Promise.all([
+        parentA.client
+          .from("children")
+          .insert({
+            parent_id: parentA.userId,
+            first_name: "Tunde",
+            avatar: "avatar_lion",
+            grade_level: "grade_1",
+            daily_time_limit_minutes: 1,
+          })
+          .select()
+          .single(),
+        parentB.client
+          .from("children")
+          .insert({
+            parent_id: parentB.userId,
+            first_name: "Ada",
+            avatar: "avatar_owl",
+            grade_level: "grade_1",
+            daily_time_limit_minutes: 30,
+          })
+          .select()
+          .single(),
+      ]);
+
+      await parentA.client.from("child_subject_levels").insert({
+        child_id: childA!.id,
+        subject_code: "mathematics",
+        working_level: "grade_1",
+        source: "parent",
+      });
+
+      // 3. Recording 4 correct attempts moves mastery to 'secure' without auto-changing working level
+      for (let i = 0; i < 4; i++) {
+        await recordQuestionAttempt({
+          supabase: parentA.client,
+          activeChildId: childA!.id,
+          targetChildId: childA!.id,
+          lessonId: tempLesson!.id,
+          questionId: matchQuestion.id,
+          givenAnswer: matchQuestion.correct_answer,
+          isCorrect: true,
+          isAssignment: true,
+        });
+      }
+
+      const { data: masteryRow } = await parentA.client
+        .from("objective_mastery")
+        .select("status, attempts_count, recent_correct_count")
+        .eq("child_id", childA!.id)
+        .eq("objective_id", tempObj!.id)
+        .single();
+      expect(masteryRow?.status).toBe("secure");
+      expect(masteryRow?.recent_correct_count).toBe(4);
+
+      const levelProposal = evaluateWorkingLevelProposal({
+        subjectCode: "mathematics",
+        currentLevel: "grade_1",
+        currentLevelObjectiveIds: [tempObj!.id],
+        belowLevelObjectiveIds: [],
+        prerequisiteEdges: [],
+        masteryByObjectiveId: new Map([[tempObj!.id, "secure"]]),
+      });
+      expect(levelProposal?.proposedLevel).toBe("grade_2");
+
+      const { error: propErr } = await parentA.client.from("working_level_proposals").insert({
+        child_id: childA!.id,
+        subject_code: "mathematics",
+        current_level: "grade_1",
+        proposed_level: "grade_2",
+        direction: "up",
+        reason: levelProposal!.reason,
+        status: "pending",
+      });
+      expect(propErr).toBeNull();
+
+      // Pending proposal never mutates child_subject_levels automatically
+      const { data: cslAfterProposal } = await parentA.client
+        .from("child_subject_levels")
+        .select("working_level, source")
+        .eq("child_id", childA!.id)
+        .eq("subject_code", "mathematics")
+        .single();
+      expect(cslAfterProposal?.working_level).toBe("grade_1");
+      expect(cslAfterProposal?.source).toBe("parent");
+
+      // 4. Rewards idempotency & cross-parent / append-only RLS
+      await performLessonTransition({
+        supabase: parentA.client,
+        activeChildId: childA!.id,
+        targetChildId: childA!.id,
+        lessonId: tempLesson!.id,
+        fromStep: "assignment",
+        toStep: "completed",
+        assignmentScore: 1,
+        assignmentTotal: 1,
+      });
+
+      const firstRewards = await syncChildRewards({
+        supabase: parentA.client,
+        childId: childA!.id,
+      });
+      const secondRewards = await syncChildRewards({
+        supabase: parentA.client,
+        childId: childA!.id,
+      });
+      expect(firstRewards.stars).toBe(3);
+      expect(firstRewards.badges.map((b) => b.code)).toContain("first_lesson");
+      expect(firstRewards.badges.map((b) => b.code)).toContain("first_perfect_assignment");
+      expect(secondRewards).toEqual(firstRewards);
+
+      // Cross-parent reward write rejected by RLS
+      const { error: crossParentRewardErr } = await parentA.client.from("points_ledger").insert({
+        child_id: childB!.id,
+        event_key: "hack-key",
+        event_type: "step_completed",
+        points: 999,
+      });
+      expect(crossParentRewardErr).not.toBeNull();
+
+      const { error: crossParentBadgeErr } = await parentA.client.from("badges").insert({
+        child_id: childB!.id,
+        badge_code: "first_lesson",
+        title: "Hack",
+        description: "Hack",
+      });
+      expect(crossParentBadgeErr).not.toBeNull();
+
+      // Append-only RLS blocks updates/deletes on own child's points_ledger
+      const { data: updatedLedger } = await parentA.client
+        .from("points_ledger")
+        .update({ points: 9999 })
+        .eq("child_id", childA!.id)
+        .select();
+      expect(updatedLedger).toHaveLength(0);
+
+      // 5. Daily time limit blocks starting another lesson once daily_time_limit_minutes reached
+      const nowMs = Date.now();
+      await serviceClient.from("learning_events").insert([
+        {
+          child_id: childA!.id,
+          lesson_id: tempLesson!.id,
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+          created_at: new Date(nowMs - 90_000).toISOString(),
+        },
+        {
+          child_id: childA!.id,
+          lesson_id: tempLesson!.id,
+          event_type: "step_transition",
+          payload: { fromStep: "watching", toStep: "explained" },
+          created_at: new Date(nowMs).toISOString(),
+        },
+      ]);
+
+      await expect(
+        performLessonTransition({
+          supabase: parentA.client,
+          activeChildId: childA!.id,
+          targetChildId: childA!.id,
+          lessonId: tempLesson!.id,
+          fromStep: "not_started",
+          toStep: "watching",
+          enforceDailyTimeLimit: true,
+        })
+      ).rejects.toThrow(DailyTimeLimitReachedError);
+    } finally {
       await admin.client.from("lessons").delete().eq("id", tempLesson!.id);
 
       if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;

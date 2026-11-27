@@ -2,9 +2,15 @@
 // Public interface for questions, evaluation, filtering approved questions, and recording attempts
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { updateObjectiveMasteryAndProposeLevel } from "./mastery";
 
 export type QuestionType = "multiple_choice" | "true_false" | "tap_to_match" | "number_entry";
 export type QuestionStatus = "draft" | "approved" | "rejected";
+
+export interface TapToMatchPair {
+  left: string;
+  right: string;
+}
 
 export interface Question {
   id: string;
@@ -12,11 +18,14 @@ export interface Question {
   objectiveId?: string;
   type: QuestionType;
   prompt: string;
-  options: string[];
+  options: Array<string | TapToMatchPair>;
   correctAnswer: string;
   explanation: string;
   isAssignment: boolean;
   status?: QuestionStatus;
+  rejectionReason?: string | null;
+  generationSource?: "manual" | "stub" | "ai";
+  generationStatus?: "unscored" | "scored";
   orderIndex: number;
 }
 
@@ -39,14 +48,83 @@ export function filterApprovedQuestions<T extends { status?: QuestionStatus }>(
 }
 
 /**
+ * Parses tap_to_match pairs from stored JSONB options, a JSON string, or a key->value map.
+ */
+export function parseTapToMatchPairs(raw: unknown): TapToMatchPair[] {
+  let value = raw;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+    try {
+      value = JSON.parse(trimmed);
+    } catch {
+      return trimmed
+        .split(";")
+        .map((segment) => {
+          const [left, right] = segment.split(/->|=/);
+          if (!left || !right) return null;
+          return { left: left.trim(), right: right.trim() };
+        })
+        .filter((p): p is TapToMatchPair => p !== null);
+    }
+  }
+
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === "string") {
+          const [left, right] = item.split(/->|=/);
+          if (!left || !right) return null;
+          return { left: left.trim(), right: right.trim() };
+        }
+        if (item && typeof item === "object" && "left" in item && "right" in item) {
+          const left = String((item as Record<string, unknown>).left ?? "").trim();
+          const right = String((item as Record<string, unknown>).right ?? "").trim();
+          if (!left || !right) return null;
+          return { left, right };
+        }
+        return null;
+      })
+      .filter((p): p is TapToMatchPair => p !== null);
+  }
+
+  if (value && typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([left, right]) => ({
+        left: left.trim(),
+        right: String(right ?? "").trim(),
+      }))
+      .filter((p) => Boolean(p.left) && Boolean(p.right));
+  }
+
+  return [];
+}
+
+/**
  * Checks a child's answer against the correct answer.
- * Trims whitespace and is case-insensitive for text/number answers.
+ * Trims whitespace and is case-insensitive for text/number answers,
+ * and matches pairs order-independently for tap_to_match.
  */
 export function evaluateAnswer(
   type: QuestionType,
   givenAnswer: string | number,
   correctAnswer: string | number
 ): boolean {
+  if (type === "tap_to_match") {
+    const givenPairs = parseTapToMatchPairs(givenAnswer);
+    const expectedPairs = parseTapToMatchPairs(correctAnswer);
+    if (expectedPairs.length === 0 || givenPairs.length !== expectedPairs.length) {
+      return false;
+    }
+    const givenMap = new Map(
+      givenPairs.map((p) => [p.left.toLowerCase(), p.right.toLowerCase()])
+    );
+    if (givenMap.size !== expectedPairs.length) return false;
+    return expectedPairs.every(
+      (exp) => givenMap.get(exp.left.toLowerCase()) === exp.right.toLowerCase()
+    );
+  }
+
   const formattedGiven = String(givenAnswer).trim().toLowerCase();
   const formattedCorrect = String(correctAnswer).trim().toLowerCase();
 
@@ -122,6 +200,39 @@ export async function recordQuestionAttempt(params: {
   if (eventErr) {
     throw new Error(`Failed to record answer event: ${eventErr.message}`);
   }
+
+  // Update objective mastery and check working-level proposal (never blocks progression)
+  try {
+    await updateObjectiveMasteryAndProposeLevel({
+      supabase: params.supabase,
+      childId: params.activeChildId,
+      lessonId: params.lessonId,
+      questionId: params.questionId,
+    });
+  } catch {
+    // Mastery projection update is advisory and must never block the child
+  }
 }
+
+export {
+  MASTERY_WINDOW_SIZE,
+  MASTERY_MIN_ATTEMPTS_FOR_EVALUATION,
+  MASTERY_SECURE_MIN_CORRECT,
+  MASTERY_NEEDS_REVISION_MAX_CORRECT,
+  PROPOSAL_UP_SECURE_RATIO,
+  PROPOSAL_DOWN_NEEDS_REVISION_RATIO,
+  GRADE_LEVEL_SEQUENCE,
+} from "./mastery-constants";
+
+export {
+  computeObjectiveMasteryStatus,
+  evaluateWorkingLevelProposal,
+  updateObjectiveMasteryAndProposeLevel,
+  type ObjectiveMasteryEvaluation,
+  type WorkingLevelProposalCandidate,
+  type PrerequisiteEdge,
+} from "./mastery";
+
+export { batchGenerateDraftQuestions, type BatchGenerateResult } from "./generate";
 
 export const ASSESSMENT_MODULE = "assessment";

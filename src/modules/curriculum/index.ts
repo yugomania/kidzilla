@@ -45,7 +45,7 @@ export interface ApprovedLessonQuestion {
   objectiveId?: string;
   type: "multiple_choice" | "true_false" | "tap_to_match" | "number_entry";
   prompt: string;
-  options: string[];
+  options: Array<string | { left: string; right: string }>;
   correctAnswer: string;
   explanation: string;
   isAssignment: boolean;
@@ -311,7 +311,9 @@ export async function fetchLessonBundle(
       objectiveId: (q.objective_id as string | null) ?? undefined,
       type: q.type as ApprovedLessonQuestion["type"],
       prompt: q.prompt as string,
-      options: Array.isArray(q.options) ? (q.options as string[]) : [],
+      options: Array.isArray(q.options)
+        ? (q.options as Array<string | { left: string; right: string }>)
+        : [],
       correctAnswer: q.correct_answer as string,
       explanation: q.explanation as string,
       isAssignment: Boolean(q.is_assignment),

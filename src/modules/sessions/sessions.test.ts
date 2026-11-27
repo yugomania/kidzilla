@@ -7,6 +7,9 @@ import {
   getNextStep,
   performLessonTransition,
   deriveResumableLessonState,
+  calculateActiveTimeSecondsForDay,
+  evaluateDailyTimeLimit,
+  ACTIVE_TIME_GAP_CAP_SECONDS,
   InvalidStateTransitionError,
   ChildOwnershipMismatchError,
   type LessonStep,
@@ -203,5 +206,38 @@ describe("Sessions Module - Lesson Player State Machine", () => {
     expect(afterCompletion.currentStep).toBe("not_started");
     expect(afterCompletion.answeredQuestionIds.size).toBe(0);
     expect(afterCompletion.assignmentScore).toBe(0);
+  });
+
+  it("caps single idle tab gaps when tracking daily active time and triggers limit once exceeded", () => {
+    const timestamps = [
+      "2026-11-27T09:00:00Z", // 10:00 WAT
+      "2026-11-27T09:02:00Z", // +120s
+      "2026-11-27T11:30:00Z", // +2h28m idle tab gap -> capped at ACTIVE_TIME_GAP_CAP_SECONDS (180s)
+      "2026-11-27T11:31:00Z", // +60s -> total 360s = 6 min
+    ];
+
+    const activeSeconds = calculateActiveTimeSecondsForDay({
+      eventTimestampsIso: timestamps,
+      targetDateYYYYMMDD: "2026-11-27",
+      timeZone: "Africa/Lagos",
+    });
+
+    expect(activeSeconds).toBe(120 + ACTIVE_TIME_GAP_CAP_SECONDS + 60);
+
+    const underLimit = evaluateDailyTimeLimit({
+      eventTimestampsIso: timestamps,
+      dailyLimitMinutes: 10,
+      timeZone: "Africa/Lagos",
+      now: new Date("2026-11-27T12:00:00Z"),
+    });
+    expect(underLimit.limitReached).toBe(false);
+
+    const atOrOverLimit = evaluateDailyTimeLimit({
+      eventTimestampsIso: timestamps,
+      dailyLimitMinutes: 6,
+      timeZone: "Africa/Lagos",
+      now: new Date("2026-11-27T12:00:00Z"),
+    });
+    expect(atOrOverLimit.limitReached).toBe(true);
   });
 });
