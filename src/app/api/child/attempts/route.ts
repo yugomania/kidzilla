@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { ACTIVE_CHILD_COOKIE, createServiceRoleClient } from "@/lib/supabase/admin-auth";
 import { evaluateAnswer, type QuestionType } from "@/modules/assessment";
+import { updateObjectiveMasteryAndProposeLevel } from "@/modules/assessment/mastery";
 
 export async function POST(request: NextRequest) {
   const client = await createClient(request);
@@ -34,6 +35,11 @@ export async function POST(request: NextRequest) {
   });
   if (error || typeof savedCorrect !== "boolean") {
     return NextResponse.json({ error: "Could not save answer" }, { status: 500 });
+  }
+  try {
+    await updateObjectiveMasteryAndProposeLevel({ supabase: service, childId, lessonId: body.lessonId, questionId: body.questionId });
+  } catch {
+    console.error("Assessment mastery refresh failed");
   }
   return NextResponse.json({ isCorrect: savedCorrect, isAssignment: question.is_assignment, explanation: question.explanation });
 }
