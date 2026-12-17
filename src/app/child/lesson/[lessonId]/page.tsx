@@ -28,7 +28,7 @@ import {
   performLessonTransition,
   type LessonStep,
 } from "@/modules/sessions";
-import { fetchLessonBundle, type LessonBundle } from "@/modules/curriculum";
+import { type LessonBundle } from "@/modules/curriculum";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
 import {
   completeLessonAndUpdateProjections,
@@ -107,7 +107,7 @@ export default function LessonPlayerPage() {
       }
 
       const [bundle, limitStatus] = await Promise.all([
-        fetchLessonBundle(supabase, lessonId),
+        fetch(`/api/child/lesson?lessonId=${encodeURIComponent(lessonId)}`, { cache: "no-store" }).then(async (res): Promise<LessonBundle | null> => res.ok ? await res.json() : null),
         checkChildDailyTimeLimit({
           supabase,
           childId: childRow.id as string,
