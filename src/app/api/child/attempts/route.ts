@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { ACTIVE_CHILD_COOKIE, createServiceRoleClient } from "@/lib/supabase/admin-auth";
-import { evaluateAnswer, type QuestionType } from "@/modules/assessment";
-import { updateObjectiveMasteryAndProposeLevel } from "@/modules/assessment/mastery";
+import { evaluateAnswer, updateObjectiveMasteryAndProposeLevel, type QuestionType } from "@/modules/assessment";
 
 export async function POST(request: NextRequest) {
   const client = await createClient(request);
