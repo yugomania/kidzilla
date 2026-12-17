@@ -729,13 +729,17 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         .eq("id", unapprovedResource!.id);
       expect(parentSeenPendingRes).toHaveLength(0);
 
-      // Non-admin CAN read approved questions and objective_prerequisites
+      // Non-admin cannot read question keys; approved questions are retrieved by the server.
       const { data: approvedQuestions, error: readQErr } = await parentUser.client
         .from("questions")
         .select("id, status");
       expect(readQErr).toBeNull();
-      expect((approvedQuestions ?? []).length).toBeGreaterThanOrEqual(6);
-      expect(approvedQuestions?.every((q) => q.status === "approved")).toBe(true);
+      expect(approvedQuestions).toHaveLength(0);
+      const { data: serverQuestions, error: serverQuestionError } = await serviceClient
+        .from("questions").select("id, status").eq("status", "approved");
+      expect(serverQuestionError).toBeNull();
+      expect((serverQuestions ?? []).length).toBeGreaterThanOrEqual(6);
+      expect(serverQuestions?.every((q) => q.status === "approved")).toBe(true);
 
       const { error: readPrereqErr } = await parentUser.client
         .from("objective_prerequisites")
