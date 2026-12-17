@@ -29,7 +29,6 @@ import {
   type LessonStep,
 } from "@/modules/sessions";
 import { fetchLessonBundle, type LessonBundle } from "@/modules/curriculum";
-import { recordQuestionAttempt } from "@/modules/assessment";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
 import {
   completeLessonAndUpdateProjections,
@@ -226,48 +225,25 @@ export default function LessonPlayerPage() {
     setCurrentQuestionIndex((prev) => prev + 1);
   };
 
-  const handleAnswer = async (
-    questionId: string,
-    givenAnswer: string,
-    isCorrect: boolean,
-    isAssignment: boolean
-  ) => {
-    if (!activeChild || !lesson) return;
+  const handleAnswer = async (questionId: string, givenAnswer: string, submissionId: string) => {
+    if (!activeChild || !lesson) throw new Error("Lesson unavailable");
     setErrorMsg(null);
-
-    setAnsweredQuestionIds((prev) => {
-      const next = new Set(prev);
-      next.add(questionId);
-      return next;
+    const response = await fetch("/api/child/attempts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lessonId: lesson.id, questionId, givenAnswer, submissionId }),
     });
-
-    if (isAssignment && isCorrect) {
-      setAssignmentScore((prev) => prev + 1);
-    }
-
+    if (!response.ok) throw new Error("Could not save answer");
+    const result = await response.json() as { isCorrect: boolean; isAssignment: boolean; explanation: string };
+    setAnsweredQuestionIds((prev) => new Set([...prev, questionId]));
+    if (result.isAssignment && result.isCorrect) setAssignmentScore((prev) => prev + 1);
     try {
-      const supabase = createClient();
-      await recordQuestionAttempt({
-        supabase,
-        activeChildId: activeChild.id,
-        targetChildId: activeChild.id,
-        lessonId: lesson.id,
-        questionId,
-        givenAnswer,
-        isCorrect,
-        isAssignment,
-      });
-
-      const limitStatus = await checkChildDailyTimeLimit({
-        supabase,
-        childId: activeChild.id,
-      });
-      if (limitStatus.limitReached) {
-        setLimitReachedAfterQuestion(true);
-      }
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not save your answer.");
+      const limit = await checkChildDailyTimeLimit({ supabase: createClient(), childId: activeChild.id });
+      if (limit.limitReached) setLimitReachedAfterQuestion(true);
+    } catch {
+      setErrorMsg("Could not refresh daily time limit.");
     }
+    return result;
   };
 
   if (isLoading || !activeChild) {
@@ -481,9 +457,7 @@ export default function LessonPlayerPage() {
                   question={currentPracticeQ}
                   questionNumber={currentQuestionIndex + 1}
                   totalQuestions={lesson.practiceQuestions.length}
-                  onAnswerSubmitted={(givenAnswer, isCorrect) => {
-                    void handleAnswer(currentPracticeQ.id, givenAnswer, isCorrect, false);
-                  }}
+                  onAnswerSubmitted={(givenAnswer, submissionId) => handleAnswer(currentPracticeQ.id, givenAnswer, submissionId)}
                 />
 
                 {currentQuestionIndex < lesson.practiceQuestions.length - 1 ? (
@@ -543,9 +517,7 @@ export default function LessonPlayerPage() {
                   question={currentAssignmentQ}
                   questionNumber={currentQuestionIndex + 1}
                   totalQuestions={lesson.assignmentQuestions.length}
-                  onAnswerSubmitted={(givenAnswer, isCorrect) => {
-                    void handleAnswer(currentAssignmentQ.id, givenAnswer, isCorrect, true);
-                  }}
+                  onAnswerSubmitted={(givenAnswer, submissionId) => handleAnswer(currentAssignmentQ.id, givenAnswer, submissionId)}
                 />
 
                 {currentQuestionIndex < lesson.assignmentQuestions.length - 1 ? (
