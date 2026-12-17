@@ -24,5 +24,16 @@ export async function POST(request: NextRequest) {
   const { data: question } = await service.from("questions").select("type, correct_answer, explanation, is_assignment").eq("id", body.questionId).eq("lesson_id", body.lessonId).eq("status", "approved").maybeSingle();
   if (!question) return NextResponse.json({ error: "Question unavailable" }, { status: 404 });
   const isCorrect = evaluateAnswer(question.type as QuestionType, body.givenAnswer, question.correct_answer);
-  return NextResponse.json({ isCorrect, isAssignment: question.is_assignment, explanation: question.explanation });
+  const { data: savedCorrect, error } = await service.rpc("save_verified_attempt", {
+    p_child_id: childId,
+    p_lesson_id: body.lessonId,
+    p_question_id: body.questionId,
+    p_submission_id: body.submissionId,
+    p_given_answer: body.givenAnswer,
+    p_is_correct: isCorrect,
+  });
+  if (error || typeof savedCorrect !== "boolean") {
+    return NextResponse.json({ error: "Could not save answer" }, { status: 500 });
+  }
+  return NextResponse.json({ isCorrect: savedCorrect, isAssignment: question.is_assignment, explanation: question.explanation });
 }
