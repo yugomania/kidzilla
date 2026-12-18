@@ -169,6 +169,7 @@ export default function LoginPage() {
                 <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="min-h-[48px] font-heading text-caption underline focus-ring rounded-sm px-2">{showPassword ? "Hide password" : "Show password"}</button>
             </div>
 
+            <Link href="/auth/forgot-password" className="inline-flex min-h-[48px] items-center underline focus-ring">Forgot password?</Link>
             {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
             {noticeMsg && <FeedbackBanner variant="correct" message={noticeMsg} />}
 
