@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Mascot from "@/components/Mascot";
+import OwlTutor from "@/components/OwlTutor";
 import styles from "./lesson.module.css";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -453,13 +454,14 @@ export default function LessonPlayerPage() {
               />
             </div>
 
-            <div className={styles.welcome}><Mascot variant="owl" className={styles.character} sizes="120px" /><p>Here is the big idea.</p></div>
+
             <div className="p-5 bg-cream border-3 border-ink rounded-md">
               <p className="font-body text-lesson text-ink leading-relaxed max-w-[60ch]">
                 {lesson.shortExplanation}
               </p>
             </div>
 
+            <OwlTutor key={lesson.id} lessonId={lesson.id} />
             <Button
               type="button"
               variant="primary"
