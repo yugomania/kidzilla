@@ -26,6 +26,8 @@ jobs:
         run: |
           npm install --package-lock-only --ignore-scripts --save-exact next@15.5.31
           npm install --package-lock-only --ignore-scripts --save-dev --save-exact eslint-config-next@15.5.31 vitest@5.1.2
+          npm pkg set 'overrides.next.postcss=^8.5.23'
+          npm install --package-lock-only --ignore-scripts
           npm audit fix --package-lock-only --ignore-scripts || true
       - name: Upload candidate dependency files
         uses: actions/upload-artifact@v4
@@ -39,7 +41,7 @@ jobs:
 
       - name: Report dependency vulnerabilities
         run: npm audit --json
-        continue-on-error: true
+
 
       - name: Run Gitleaks secret scan
         uses: gitleaks/gitleaks-action@v2
