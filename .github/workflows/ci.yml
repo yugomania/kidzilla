@@ -30,6 +30,7 @@ jobs:
           npm install --package-lock-only --ignore-scripts
           node -e 'const fs=require("fs");const p="package-lock.json";const l=JSON.parse(fs.readFileSync(p));delete l.packages["node_modules/next/node_modules/postcss"];fs.writeFileSync(p,JSON.stringify(l,null,2)+"\n")'
           npm install --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
           npm ls postcss --package-lock-only
       - name: Upload candidate dependency files
         uses: actions/upload-artifact@v4
