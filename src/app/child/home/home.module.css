@@ -9,3 +9,5 @@
 .progress{background:#f1e7ff;border:1px solid #dfcfee;border-radius:24px;padding:24px;display:grid;gap:12px}
 .rewardLink{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:56px;background:#68429a;color:#fffaf0;border-radius:18px;padding:12px 20px;font-family:var(--font-fredoka),sans-serif;font-size:20px;justify-self:start}
 @media(max-width:480px){.heroArt{flex-basis:100%}}
+
+.heroArt{background:#dcefc7 url('/assets/backgrounds/treehouse.webp') center/cover no-repeat;overflow:hidden;padding:8px}.mascot{width:min(100%,160px);height:auto;filter:drop-shadow(0 4px 4px #30234d33)}

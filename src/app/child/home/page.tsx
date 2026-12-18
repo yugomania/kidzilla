@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import Mascot from "@/components/Mascot";
 import styles from "./home.module.css";
 import { useRouter } from "next/navigation";
 import {
@@ -12,7 +13,7 @@ import {
   StarCounter,
   SubjectTile,
 } from "@/components/design";
-import { LockIcon, StarIcon, StoryTreehouseIcon } from "@/components/icons";
+import { LockIcon, StarIcon } from "@/components/icons";
 import ParentGateModal from "@/components/ParentGateModal";
 import { createClient } from "@/lib/supabase/client";
 import { fetchLessonsForChildSubject, type GradeLevel } from "@/modules/curriculum";
@@ -231,7 +232,7 @@ export default function ChildHomePage() {
             </h2>
           </div>
 
-          <div className={styles.heroArt} aria-hidden="true"><StoryTreehouseIcon size={120} /></div>
+          <div className={styles.heroArt} aria-hidden="true"><Mascot variant="dinosaur" className={styles.mascot} sizes="160px" /></div>
           <SpeakerButton
             label="Read subject selection instructions aloud"
             textToRead={`Hi ${activeChild.firstName}! Tap Mathematics or English to pick a lesson.`}

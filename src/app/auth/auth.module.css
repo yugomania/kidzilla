@@ -11,3 +11,5 @@
 .action{width:100%;background:#68429a!important;color:#fffaf0!important;border:2px solid #68429a!important;box-shadow:none!important;border-radius:18px!important}
 .action:disabled{opacity:.55}
 @media(min-width:900px){.shell{grid-template-columns:1fr 1fr}.art{min-height:300px}}
+
+.art{background:#dcefc7 url('/assets/backgrounds/treehouse.webp') center/cover no-repeat;overflow:hidden;align-items:flex-end;padding:12px}.mascot{width:clamp(120px,40%,220px);height:auto;filter:drop-shadow(0 5px 6px #30234d44)}

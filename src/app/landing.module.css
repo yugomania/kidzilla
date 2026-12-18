@@ -20,3 +20,6 @@
 .cta { background:#e5f2d5; padding:28px; border-radius:28px; display:grid; gap:16px; }
 .footer { border-top:1px solid #e5d9ed; display:grid; gap:12px; }
 @media(min-width:900px){ .hero { grid-template-columns:1.1fr 1fr; } .scene { min-height:340px; } .header .brandRow { flex:1; } }
+
+.scene{overflow:hidden;isolation:isolate;min-height:260px;display:grid;place-items:center;background:#e5f2d5}.landscape{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}.mascot{align-self:end;justify-self:end;width:clamp(110px,35%,190px);height:auto;margin:0 8px 8px 0;filter:drop-shadow(0 5px 5px #30234d44)}
+@media(min-width:900px){.scene{min-height:340px}}

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import Mascot from "@/components/Mascot";
 import styles from "./subject.module.css";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -216,6 +217,7 @@ export default function SubjectLessonsPage() {
             </div>
           </div>
 
+          <Mascot variant={isMath ? "dinosaur" : "owl"} className={styles.roomMascot} sizes="96px" />
           <SpeakerButton
             label="Read subject instructions aloud"
             textToRead={`Welcome to ${isMath ? "Mathematics" : "English"}, ${formatGradeLabel(workingLevel)}! Tap a lesson below to begin.`}

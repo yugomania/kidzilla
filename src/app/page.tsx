@@ -1,6 +1,7 @@
 import Link from "next/link";
+import Mascot from "@/components/Mascot";
 import styles from "./landing.module.css";
-import { CheckIcon, LockIcon, PlayIcon, StarIcon, StoryTreehouseIcon } from "@/components/icons";
+import { CheckIcon, LockIcon, PlayIcon, StarIcon } from "@/components/icons";
 
 const primary = styles.primary;
 const secondary = styles.secondary;
@@ -35,7 +36,7 @@ export default function HomePage() {
             <Link href="/auth/login" className={secondary}>Parent log in</Link>
           </div>
           </div>
-          <div className={styles.scene} aria-hidden="true"><StoryTreehouseIcon size={144} /><div className={styles.sceneStars}><StarIcon size={40} /><StarIcon size={26} /></div><span>Explore · Learn · Grow</span></div>
+          <div className={styles.scene} aria-hidden="true"><Mascot variant="treehouse" className={styles.landscape} priority sizes="(max-width: 899px) 90vw, 540px" /><Mascot variant="dinosaur" className={styles.mascot} priority sizes="180px" /></div>
         </section>
         <section id="curriculum" className="space-y-4">
           <h2 className="font-heading text-h1">Explore our subjects</h2>

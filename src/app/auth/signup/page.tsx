@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button, FeedbackBanner } from "@/components/design";
 import { ArrowRightIcon, CheckIcon, LockIcon, StarIcon } from "@/components/icons";
 import styles from "../auth.module.css";
-import { StoryTreehouseIcon } from "@/components/icons";
+import Mascot from "@/components/Mascot";
 import { createClient } from "@/lib/supabase/client";
 
 export default function SignUpPage() {
@@ -103,7 +103,7 @@ export default function SignUpPage() {
     <div className={styles.shell} data-public-site>
       <aside className={styles.story}>
         <Link href="/" className={styles.brand}>Kidzilla</Link>
-        <div className={styles.art} aria-hidden="true"><StoryTreehouseIcon size={160} /></div>
+        <div className={styles.art} aria-hidden="true"><Mascot variant="dinosaur" className={styles.mascot} sizes="220px" /></div>
         <h2>Every adventure starts with a little curiosity.</h2>
         <p>Explore English and Mathematics, one joyful step at a time.</p>
       </aside>

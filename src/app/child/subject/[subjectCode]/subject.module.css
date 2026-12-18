@@ -10,3 +10,5 @@
 .lessons{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
 .action{width:100%;background:#68429a!important;color:#fffaf0!important;border:2px solid #68429a!important;border-radius:18px!important;box-shadow:none!important}
 .action:disabled{opacity:.55}
+
+.roomMascot{width:clamp(72px,12vw,110px);height:auto;flex-shrink:0}
