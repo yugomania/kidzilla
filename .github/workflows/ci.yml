@@ -28,7 +28,8 @@ jobs:
           npm install --package-lock-only --ignore-scripts --save-dev --save-exact eslint-config-next@15.5.31 vitest@5.1.2
           npm pkg set 'overrides.next.postcss=^8.5.23'
           npm install --package-lock-only --ignore-scripts
-          npm update postcss --package-lock-only --ignore-scripts
+          node -e 'const fs=require("fs");const p="package-lock.json";const l=JSON.parse(fs.readFileSync(p));delete l.packages["node_modules/next/node_modules/postcss"];fs.writeFileSync(p,JSON.stringify(l,null,2)+"\n")'
+          npm install --package-lock-only --ignore-scripts
           npm ls postcss --package-lock-only
       - name: Upload candidate dependency files
         uses: actions/upload-artifact@v4
