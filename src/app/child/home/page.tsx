@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import Mascot from "@/components/Mascot";
+import styles from "./home.module.css";
 import { useRouter } from "next/navigation";
 import {
   AVATAR_PALETTE_OPTIONS,
@@ -172,13 +174,13 @@ export default function ChildHomePage() {
   return (
     <div
       data-density={density}
-      className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-treehouse-pattern"
+      className={styles.shell} data-public-site
     >
-      <div className="space-y-6">
+      <main className={styles.content}>
         {/* Top Child Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <header className={styles.header}>
           <div className="flex items-center gap-3">
-            <div className="w-16 h-16 bg-sun-tint rounded-md border-3 border-ink shadow-sm flex items-center justify-center shrink-0">
+            <div className={styles.avatar}>
               {avatarOption.svg(true)}
             </div>
             <div>
@@ -220,16 +222,17 @@ export default function ChildHomePage() {
         )}
 
         {/* Instructions Banner */}
-        <Card variant="sun-tint" className="flex items-center justify-between gap-4">
-          <div className="space-y-1">
+        <Card variant="sun-tint" className={styles.hero}>
+          <div className={styles.heroCopy}>
             <span className="inline-block px-3 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption text-ink">
               Pick a room to learn
             </span>
             <h2 className="font-heading text-h2 text-ink">
-              Choose Mathematics or English below
+              Your learning adventure awaits!
             </h2>
           </div>
 
+          <div className={styles.heroArt} aria-hidden="true"><Mascot variant="dinosaur" className={styles.mascot} sizes="160px" /></div>
           <SpeakerButton
             label="Read subject selection instructions aloud"
             textToRead={`Hi ${activeChild.firstName}! Tap Mathematics or English to pick a lesson.`}
@@ -237,7 +240,8 @@ export default function ChildHomePage() {
         </Card>
 
         {/* Large Visual SubjectTiles (driven by working level per subject) */}
-        <section aria-label="Subjects" className="space-y-4">
+        <h2 className="font-heading text-h2">Choose your learning room</h2>
+        <section aria-label="Subjects" className={styles.subjects}>
           <SubjectTile
             subject="maths"
             title="Mathematics"
@@ -256,7 +260,12 @@ export default function ChildHomePage() {
             onClick={() => router.push("/child/subject/english")}
           />
         </section>
-      </div>
+        <section className={styles.progress} aria-label="Learning progress">
+          <h2 className="font-heading text-h2">Look how far you have come!</h2>
+          <p>{mathDoneCount + englishDoneCount} lessons completed across your current learning rooms.</p>
+          <Link href="/child/stickers" className={styles.rewardLink}>Open my sticker book <StarIcon size={24} /></Link>
+        </section>
+      </main>
 
       <ParentGateModal
         isOpen={isGateOpen}
@@ -267,7 +276,7 @@ export default function ChildHomePage() {
 
       <footer className="pt-6 pb-2 text-center">
         <p className="font-body text-caption text-ink-soft">
-          KidHubby Child Mode • Ask a grown-up to tap Parents to switch profiles
+          Kidzilla Child Mode • Ask a grown-up to tap Parents to switch profiles
         </p>
       </footer>
     </div>

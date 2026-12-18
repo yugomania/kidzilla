@@ -3,14 +3,17 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Card, FeedbackBanner } from "@/components/design";
+import { Button, FeedbackBanner } from "@/components/design";
 import { ArrowRightIcon, LockIcon } from "@/components/icons";
+import styles from "../auth.module.css";
+import Mascot from "@/components/Mascot";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [needsVerification, setNeedsVerification] = useState(false);
@@ -44,7 +47,7 @@ export default function LoginPage() {
         if (error.message.toLowerCase().includes("email not confirmed")) {
           setNeedsVerification(true);
           setErrorMsg(
-            "Please verify your email address before logging in. Check your inbox (or local Mailpit at http://127.0.0.1:54324)."
+            "Please verify your email address before logging in. Check your inbox."
           );
           return;
         }
@@ -74,7 +77,7 @@ export default function LoginPage() {
         router.refresh();
       }
     } catch {
-      setErrorMsg("Could not reach local authentication service. Please check Supabase is running.");
+      setErrorMsg("Unable to connect right now. Check your connection and try again.");
     } finally {
       setIsLoading(false);
     }
@@ -95,7 +98,7 @@ export default function LoginPage() {
         setErrorMsg(error.message);
       } else {
         setNoticeMsg(
-          "Verification email sent. Check your inbox (or Mailpit at http://127.0.0.1:54324)."
+          "Verification email sent. Check your inbox."
         );
       }
     } catch {
@@ -106,10 +109,17 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex flex-col flex-1 p-6 justify-between bg-cream min-h-screen">
-      <div className="space-y-6">
-        <header className="pt-4 space-y-2">
-          <div className="w-14 h-14 bg-sun rounded-md border-3 border-ink shadow-sm flex items-center justify-center">
+    <div className={styles.shell} data-public-site>
+      <aside className={styles.story}>
+        <Link href="/" className={styles.brand}>Kidzilla</Link>
+        <div className={styles.art} aria-hidden="true"><Mascot variant="dinosaur" className={styles.mascot} sizes="220px" /></div>
+        <h2>Welcome back to the learning adventure.</h2>
+        <p>Explore English and Mathematics, one joyful step at a time.</p>
+      </aside>
+      <main className={styles.panel}>
+        <header className="pt-4 space-y-3">
+          <Link href="/" className="inline-flex items-center min-h-[48px] font-heading text-caption underline focus-ring rounded-sm">Back to Kidzilla home</Link>
+          <div className={styles.icon}>
             <LockIcon size={28} className="text-ink" />
           </div>
           <h1 className="font-heading text-h1 text-ink">Parent Log In</h1>
@@ -118,7 +128,7 @@ export default function LoginPage() {
           </p>
         </header>
 
-        <Card variant="paper" isParentMode>
+        <div className={styles.formCard}>
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label
@@ -130,11 +140,12 @@ export default function LoginPage() {
               <input
                 id="login-email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="parent@example.com"
                 required
-                className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
+                className={styles.field}
               />
             </div>
 
@@ -147,15 +158,18 @@ export default function LoginPage() {
               </label>
               <input
                 id="login-password"
-                type="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Your password"
                 required
-                className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
+                className={styles.field}
               />
+                <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="min-h-[48px] font-heading text-caption underline focus-ring rounded-sm px-2">{showPassword ? "Hide password" : "Show password"}</button>
             </div>
 
+            <Link href="/auth/forgot-password" className="inline-flex min-h-[48px] items-center underline focus-ring">Forgot password?</Link>
             {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
             {noticeMsg && <FeedbackBanner variant="correct" message={noticeMsg} />}
 
@@ -165,7 +179,7 @@ export default function LoginPage() {
                 variant="secondary"
                 disabled={isResending}
                 onClick={handleResendVerification}
-                className="w-full"
+                className={styles.action}
               >
                 {isResending ? "Sending..." : "Resend Verification Email"}
               </Button>
@@ -177,22 +191,22 @@ export default function LoginPage() {
               size="main"
               disabled={isLoading}
               icon={<ArrowRightIcon size={20} />}
-              className="w-full"
+              className={styles.action}
             >
               {isLoading ? "Signing In..." : "Log In to Family Hub"}
             </Button>
           </form>
-        </Card>
-      </div>
+        </div>
 
       <footer className="pt-6 pb-2 text-center space-y-2">
         <p className="font-body text-caption text-ink-soft">
           Don&apos;t have an account yet?{" "}
-          <Link href="/auth/signup" className="font-heading text-ink underline">
+          <Link href="/auth/signup" className="inline-flex items-center min-h-[48px] font-heading text-ink underline focus-ring rounded-sm">
             Sign Up
           </Link>
         </p>
       </footer>
+      </main>
     </div>
   );
 }

@@ -46,7 +46,7 @@ export default function RootLayout({
         <link rel="icon" href="/icons/icon-192.png" />
       </head>
       <body className="antialiased min-h-screen bg-cream text-ink font-body flex flex-col items-center">
-        <div className="w-full max-w-[720px] min-h-screen flex flex-col bg-cream shadow-md">
+        <div className="app-shell w-full max-w-[720px] min-h-screen flex flex-col bg-cream shadow-md">
           {children}
         </div>
         <script

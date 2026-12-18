@@ -3,14 +3,17 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Card, FeedbackBanner } from "@/components/design";
+import { Button, FeedbackBanner } from "@/components/design";
 import { ArrowRightIcon, CheckIcon, LockIcon, StarIcon } from "@/components/icons";
+import styles from "../auth.module.css";
+import Mascot from "@/components/Mascot";
 import { createClient } from "@/lib/supabase/client";
 
 export default function SignUpPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [awaitingVerification, setAwaitingVerification] = useState(false);
@@ -58,10 +61,10 @@ export default function SignUpPage() {
       // Local Supabase with enable_confirmations = true sends link to Mailpit
       setAwaitingVerification(true);
       setStatusMessage(
-        "Verification email sent. Open the confirmation link in your inbox (locally: Mailpit at http://127.0.0.1:54324) to verify and continue."
+        "Verification email sent. Open the confirmation link in your inbox to verify and continue."
       );
     } catch {
-      setErrorMsg("Could not reach local authentication service. Please check Supabase is running.");
+      setErrorMsg("Unable to connect right now. Check your connection and try again.");
     } finally {
       setIsLoading(false);
     }
@@ -86,7 +89,7 @@ export default function SignUpPage() {
         setErrorMsg(error.message);
       } else {
         setStatusMessage(
-          "A fresh verification email has been sent. Check your inbox (or Mailpit at http://127.0.0.1:54324)."
+          "A fresh verification email has been sent. Check your inbox."
         );
       }
     } catch {
@@ -97,10 +100,17 @@ export default function SignUpPage() {
   };
 
   return (
-    <div className="flex flex-col flex-1 p-6 justify-between bg-cream min-h-screen">
-      <div className="space-y-6">
-        <header className="pt-4 space-y-2">
-          <div className="w-14 h-14 bg-sun rounded-md border-3 border-ink shadow-sm flex items-center justify-center">
+    <div className={styles.shell} data-public-site>
+      <aside className={styles.story}>
+        <Link href="/" className={styles.brand}>Kidzilla</Link>
+        <div className={styles.art} aria-hidden="true"><Mascot variant="dinosaur" className={styles.mascot} sizes="220px" /></div>
+        <h2>Every adventure starts with a little curiosity.</h2>
+        <p>Explore English and Mathematics, one joyful step at a time.</p>
+      </aside>
+      <main className={styles.panel}>
+        <header className="pt-4 space-y-3">
+          <Link href="/" className="inline-flex items-center min-h-[48px] font-heading text-caption underline focus-ring rounded-sm">Back to Kidzilla home</Link>
+          <div className={styles.icon}>
             <StarIcon size={28} className="text-ink fill-sun" />
           </div>
           <h1 className="font-heading text-h1 text-ink">Create Parent Account</h1>
@@ -109,7 +119,8 @@ export default function SignUpPage() {
           </p>
         </header>
 
-        <Card variant="paper" isParentMode>
+        <p className="font-heading text-caption text-ink">Step 1 of 3 · Account → Consent → Child profile</p>
+        <div className={styles.formCard}>
           {awaitingVerification ? (
             <div className="space-y-4">
               <div className="flex items-center gap-3">
@@ -133,15 +144,11 @@ export default function SignUpPage() {
                   variant="secondary"
                   disabled={isResending}
                   onClick={handleResendVerification}
-                  className="w-full"
+                  className={styles.action}
                 >
                   {isResending ? "Sending..." : "Resend Verification Email"}
                 </Button>
-                <Link href="/auth/login" className="block">
-                  <Button type="button" variant="primary" className="w-full">
-                    Go to Parent Log In
-                  </Button>
-                </Link>
+                <Link href="/auth/login" className="flex min-h-[56px] items-center justify-center bg-sun border-3 border-ink rounded-md shadow-md font-heading text-button focus-ring">Go to Parent Log In</Link>
               </div>
             </div>
           ) : (
@@ -156,11 +163,12 @@ export default function SignUpPage() {
                 <input
                   id="signup-email"
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="parent@example.com"
                   required
-                  className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
+                  className={styles.field}
                 />
               </div>
 
@@ -173,14 +181,16 @@ export default function SignUpPage() {
                 </label>
                 <input
                   id="signup-password"
-                  type="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 6 characters"
                   minLength={6}
                   required
-                  className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
+                  className={styles.field}
                 />
+                <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="min-h-[48px] font-heading text-caption underline focus-ring rounded-sm px-2">{showPassword ? "Hide password" : "Show password"}</button>
               </div>
 
               {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
@@ -191,14 +201,13 @@ export default function SignUpPage() {
                 size="main"
                 disabled={isLoading}
                 icon={<ArrowRightIcon size={20} />}
-                className="w-full"
+                className={styles.action}
               >
                 {isLoading ? "Creating Account..." : "Sign Up & Verify Email"}
               </Button>
             </form>
           )}
-        </Card>
-      </div>
+        </div>
 
       <footer className="pt-6 pb-2 space-y-3 text-center">
         <div className="inline-flex items-center gap-2 px-4 py-2 bg-sun-tint border-2 border-ink rounded-full font-body text-caption text-ink">
@@ -208,11 +217,12 @@ export default function SignUpPage() {
 
         <p className="font-body text-caption text-ink-soft">
           Already have an account?{" "}
-          <Link href="/auth/login" className="font-heading text-ink underline">
+          <Link href="/auth/login" className="inline-flex items-center min-h-[48px] font-heading text-ink underline focus-ring rounded-sm">
             Log In
           </Link>
         </p>
       </footer>
+      </main>
     </div>
   );
 }

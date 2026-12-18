@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import styles from "./QuestionCard.module.css";
 import {
   Button,
   Card,
@@ -139,9 +140,9 @@ export default function QuestionCard({
   };
 
   return (
-    <Card variant="cream" className="w-full flex flex-col gap-5">
+    <Card variant="cream" className={styles.card}>
       {/* Header Row with Question Counter & SpeakerButton */}
-      <div className="flex items-center justify-between gap-3 pb-3 border-b-2 border-ink/20">
+      <div className={styles.header}>
         <span className="font-heading text-caption uppercase tracking-wider px-3.5 py-1.5 bg-sun-tint border-2 border-ink rounded-full text-ink">
           Question {questionNumber} of {totalQuestions}
         </span>
@@ -149,6 +150,7 @@ export default function QuestionCard({
         <SpeakerButton label="Read question aloud" textToRead={question.prompt} />
       </div>
 
+      <progress className={styles.progress} aria-label="Question progress" value={questionNumber} max={Math.max(1,totalQuestions)} />
       {/* Prompt (Andika 24px+, max 60ch) */}
       <h2 className="font-body text-lesson font-bold text-ink leading-snug max-w-[60ch]">
         {question.prompt}
@@ -337,7 +339,7 @@ export default function QuestionCard({
           }
           onClick={() => handleSubmit()}
           icon={<ArrowRightIcon size={22} />}
-          className="w-full"
+          className={styles.action}
         >
           Check My Answer
         </Button>

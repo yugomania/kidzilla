@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import styles from "./dashboard.module.css";
 import { useRouter } from "next/navigation";
 import {
   AVATAR_PALETTE_OPTIONS,
@@ -279,10 +280,21 @@ export default function ParentDashboardPage() {
   }
 
   return (
-    <div className="flex flex-col flex-1 p-6 bg-cream min-h-screen space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-ink/20">
+    <div className={styles.shell} data-public-site>
+      <aside className={styles.sidebar}>
+        <Link href="/family" className={styles.brand}>Kidzilla</Link>
+        <nav aria-label="Parent navigation" className={styles.nav}>
+          <Link href="/dashboard" aria-current="page">Overview</Link>
+          <Link href="/family">Child profiles</Link>
+          {childrenData.length > 0 && <a href="#subjects">Learning progress</a>}
+          {childrenData.length > 0 && <a href="#settings">Settings &amp; privacy</a>}
+        </nav>
+        <p className="font-body text-caption">A little progress every day.</p>
+      </aside>
+      <main className={styles.main}>
+      <header className={styles.header}>
         <div>
-          <h1 className="font-heading text-h1 text-ink">Parent Progress Report</h1>
+          <h1 className="font-heading text-h1 text-ink">Parent Dashboard</h1>
           <p className="font-body text-caption text-ink-soft">
             {parentEmail} • Time zone: {parentTimezone}
           </p>
@@ -312,7 +324,7 @@ export default function ParentDashboardPage() {
       {noticeMsg && <FeedbackBanner variant="correct" message={noticeMsg} />}
 
       {childrenData.length === 0 ? (
-        <Card variant="paper" isParentMode className="space-y-3">
+        <Card variant="paper" isParentMode className={styles.card}>
           <h2 className="font-heading text-h2 text-ink">No child profiles yet</h2>
           <p className="font-body text-body text-ink-soft">
             Add a child profile in the Family Hub first to view learning summaries here.
@@ -337,8 +349,9 @@ export default function ParentDashboardPage() {
                   key={child.childId}
                   type="button"
                   onClick={() => setSelectedChildId(child.childId)}
+                  aria-pressed={isSelected}
                   className={`flex items-center gap-2.5 px-4 py-2 min-h-[48px] rounded-sm border-2 border-ink font-heading text-body text-ink focus-ring cursor-pointer ${
-                    isSelected ? "bg-sun shadow-sm" : "bg-paper hover:bg-sun-tint"
+                    isSelected ? styles.selected : styles.unselected
                   }`}
                 >
                   <span className="w-8 h-8 flex items-center justify-center shrink-0">
@@ -365,8 +378,8 @@ export default function ParentDashboardPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <Card variant="paper" isParentMode className="space-y-1">
+              <div className={styles.metrics}>
+                <Card variant="paper" isParentMode className={styles.metric}>
                   <span className="font-heading text-caption uppercase text-ink-soft block">
                     Lessons Completed
                   </span>
@@ -375,7 +388,7 @@ export default function ParentDashboardPage() {
                   </span>
                 </Card>
 
-                <Card variant="paper" isParentMode className="space-y-1">
+                <Card variant="paper" isParentMode className={styles.metric}>
                   <span className="font-heading text-caption uppercase text-ink-soft block">
                     Active Time Today
                   </span>
@@ -387,7 +400,7 @@ export default function ParentDashboardPage() {
                   </span>
                 </Card>
 
-                <Card variant="paper" isParentMode className="space-y-1">
+                <Card variant="paper" isParentMode className={styles.metric}>
                   <span className="font-heading text-caption uppercase text-ink-soft block">
                     Active Time This Week
                   </span>
@@ -402,7 +415,7 @@ export default function ParentDashboardPage() {
 
               {/* Pending Working-Level Proposals */}
               {selectedChild.pendingProposals.length > 0 && (
-                <Card variant="sun-tint" isParentMode className="space-y-4">
+                <Card variant="sun-tint" isParentMode className={styles.card}>
                   <h3 className="font-heading text-h2 text-ink">
                     Working-Level Proposals ({selectedChild.pendingProposals.length})
                   </h3>
@@ -448,8 +461,8 @@ export default function ParentDashboardPage() {
               )}
 
               {/* Scores by Subject + Manual Working Level */}
-              <Card variant="paper" isParentMode className="space-y-4">
-                <h3 className="font-heading text-h2 text-ink">Subjects &amp; Working Levels</h3>
+              <Card variant="paper" isParentMode className={styles.card}>
+                <h3 id="subjects" className="font-heading text-h2 text-ink">Subjects &amp; Working Levels</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {selectedChild.subjectScores.map((subj) => (
                     <div
@@ -507,7 +520,7 @@ export default function ParentDashboardPage() {
               </Card>
 
               {/* Revision Suggestions (Prerequisite-Driven) */}
-              <Card variant="paper" isParentMode className="space-y-4">
+              <Card variant="paper" isParentMode className={styles.card}>
                 <h3 className="font-heading text-h2 text-ink">Revision Suggestions</h3>
                 {selectedChild.revisionSuggestions.length === 0 ? (
                   <p className="font-body text-body text-ink-soft">
@@ -547,7 +560,7 @@ export default function ParentDashboardPage() {
               </Card>
 
               {/* Strengths & Areas to Practise (Honest Empty States + Neutral Language) */}
-              <Card variant="paper" isParentMode className="space-y-4">
+              <Card variant="paper" isParentMode className={styles.card}>
                 <h3 className="font-heading text-h2 text-ink">
                   Learning Objectives &amp; Progress
                 </h3>
@@ -625,7 +638,7 @@ export default function ParentDashboardPage() {
               </Card>
 
               {/* Recent Daily Activity */}
-              <Card variant="paper" isParentMode className="space-y-3">
+              <Card variant="paper" isParentMode className={styles.card}>
                 <h3 className="font-heading text-h2 text-ink">Recent Daily Activity</h3>
                 {selectedChild.recentActivity.length === 0 ? (
                   <p className="font-body text-body text-ink-soft">
@@ -652,8 +665,8 @@ export default function ParentDashboardPage() {
               </Card>
 
               {/* Family & Child Settings */}
-              <Card variant="paper" isParentMode className="space-y-4">
-                <h3 className="font-heading text-h2 text-ink">Settings</h3>
+              <Card variant="paper" isParentMode className={styles.card}>
+                <h3 id="settings" className="font-heading text-h2 text-ink">Settings</h3>
                 <form onSubmit={handleSaveSettings} className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -703,7 +716,7 @@ export default function ParentDashboardPage() {
               </Card>
 
               {/* Child Data Control (Compliance Delete) */}
-              <Card variant="paper" isParentMode className="space-y-3">
+              <Card variant="paper" isParentMode className={styles.card}>
                 <h3 className="font-heading text-h2 text-ink">Data &amp; Privacy Control</h3>
                 <p className="font-body text-caption text-ink-soft max-w-[60ch]">
                   Permanently remove {selectedChild.firstName}&apos;s profile along with all learning
@@ -727,6 +740,7 @@ export default function ParentDashboardPage() {
         </>
       )}
 
+      </main>
       {/* Delete Confirmation Modal */}
       {deleteTargetChild && (
         <div

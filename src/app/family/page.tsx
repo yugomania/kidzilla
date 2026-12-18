@@ -1,5 +1,6 @@
 "use client";
 
+import styles from "@/app/onboarding/onboarding.module.css";
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -251,12 +252,13 @@ export default function FamilyDashboardPage() {
   }
 
   return (
-    <div className="flex flex-col flex-1 p-6 justify-between bg-cream min-h-screen">
-      <div className="space-y-6">
+    <div className={styles.shell} data-public-site>
+      <div className={styles.content}>
         {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-ink/20">
+        <header className={styles.header}>
           <div>
-            <h1 className="font-heading text-h1 text-ink">Family Hub</h1>
+            <p className={styles.step}>Kidzilla · Family Hub</p>
+            <h1 className="font-heading text-h1 text-ink">Choose a learner</h1>
             <p className="font-body text-caption text-ink-soft">{parentEmail}</p>
           </div>
 
@@ -305,7 +307,7 @@ export default function FamilyDashboardPage() {
               {CURRENT_CONSENT_VERSION}).
             </p>
             <Link href="/onboarding/consent" className="block">
-              <Button type="button" variant="primary" size="main" className="w-full">
+              <Button type="button" variant="primary" size="main" className={styles.action}>
                 Review &amp; Accept Consent
               </Button>
             </Link>
@@ -338,7 +340,7 @@ export default function FamilyDashboardPage() {
           </div>
 
           {childrenList.length === 0 ? (
-            <Card variant="paper" isParentMode className="space-y-2">
+            <Card variant="paper" isParentMode className={styles.card}>
               <h3 className="font-heading text-h2 text-ink">No child profiles yet</h3>
               <p className="font-body text-body text-ink-soft">
                 {hasConsent
@@ -347,14 +349,14 @@ export default function FamilyDashboardPage() {
               </p>
             </Card>
           ) : (
-            <div className="space-y-4">
+            <div className={styles.grid}>
               {childrenList.map((child) => {
                 const avatarOption =
                   AVATAR_PALETTE_OPTIONS.find((a) => a.id === child.avatar) ||
                   AVATAR_PALETTE_OPTIONS[0];
 
                 return (
-                  <Card key={child.id} variant="paper" isParentMode className="space-y-4">
+                  <Card key={child.id} variant="paper" isParentMode className={styles.card}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div className="w-14 h-14 bg-sun-tint rounded-md border-2 border-ink flex items-center justify-center shrink-0">
@@ -401,7 +403,7 @@ export default function FamilyDashboardPage() {
                       icon={<PlayIcon size={20} />}
                       className="w-full"
                     >
-                      Enter Child Mode as {child.firstName}
+                      Start learning as {child.firstName}
                     </Button>
                   </Card>
                 );
@@ -423,7 +425,7 @@ export default function FamilyDashboardPage() {
 
       <footer className="pt-6 pb-2 text-center">
         <p className="font-body text-caption text-ink-soft">
-          KidHubby Family Hub • Protected by Row-Level Security
+          Kidzilla Family Hub • Protected by Row-Level Security
         </p>
       </footer>
     </div>
