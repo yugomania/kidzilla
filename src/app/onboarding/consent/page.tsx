@@ -1,5 +1,6 @@
 "use client";
 
+import styles from "@/app/onboarding/onboarding.module.css";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, FeedbackBanner } from "@/components/design";
@@ -99,9 +100,10 @@ export default function ConsentPage() {
   }
 
   return (
-    <div className="flex flex-col flex-1 p-6 justify-between bg-cream min-h-screen">
-      <div className="space-y-5">
-        <header className="flex items-start justify-between gap-3 pt-2">
+    <div className={styles.shell} data-public-site>
+      <div className={styles.content}>
+        <p className={styles.step}>Step 2 of 3 · Parental consent</p>
+        <header className={styles.header}>
           <div className="space-y-2">
             <div className="w-14 h-14 bg-teal-tint rounded-md border-3 border-ink shadow-sm flex items-center justify-center">
               <LockIcon size={28} className="text-ink" />
@@ -118,14 +120,14 @@ export default function ConsentPage() {
         </header>
 
         {/* Placeholder Notice Banner */}
-        <div className="p-4 bg-sun-tint border-2 border-ink rounded-sm font-body text-caption text-ink">
+        <div className={styles.notice}>
           <strong>Placeholder Consent Copy ({CURRENT_CONSENT_VERSION}):</strong> This is temporary
           placeholder wording for development and will be replaced after legal review before the
           pilot.
         </div>
 
         {alreadyConsented ? (
-          <Card variant="paper" isParentMode className="space-y-4">
+          <Card variant="paper" isParentMode className={styles.card}>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-leaf border-2 border-ink flex items-center justify-center shrink-0">
                 <CheckIcon size={20} className="text-ink" />
@@ -142,7 +144,7 @@ export default function ConsentPage() {
               size="main"
               onClick={() => router.push("/family")}
               icon={<ArrowRightIcon size={20} />}
-              className="w-full"
+              className={styles.action}
             >
               Continue to Family Hub
             </Button>
@@ -160,7 +162,7 @@ export default function ConsentPage() {
               </li>
               <li>
                 <strong>No child email or ads:</strong> Children never have email accounts, and
-                KidHubby shows no advertisements or third-party trackers.
+                Kidzilla shows no advertisements or third-party trackers.
               </li>
               <li>
                 <strong>Parent-controlled:</strong> You can edit child settings at any time and exit
@@ -212,7 +214,7 @@ export default function ConsentPage() {
 
       <footer className="pt-6 pb-2 text-center">
         <p className="font-body text-caption text-ink-soft">
-          KidHubby • Verifiable Parental Consent ({CURRENT_CONSENT_VERSION})
+          Kidzilla • Verifiable Parental Consent ({CURRENT_CONSENT_VERSION})
         </p>
       </footer>
     </div>
