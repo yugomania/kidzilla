@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -10,13 +10,13 @@ import {
   type QuestionOptionState,
 } from "@/components/design";
 import { ArrowRightIcon, CheckIcon, CurvedArrowIcon } from "@/components/icons";
-import { evaluateAnswer, parseTapToMatchPairs, type Question } from "@/modules/assessment";
+import { parseTapToMatchPairs, type Question } from "@/modules/assessment";
 
 interface QuestionCardProps {
   question: Question;
   questionNumber: number;
   totalQuestions: number;
-  onAnswerSubmitted: (givenAnswer: string, isCorrect: boolean) => void;
+  onAnswerSubmitted: (givenAnswer: string, submissionId: string) => Promise<{ isCorrect: boolean; explanation: string }>;
 }
 
 export default function QuestionCard({
@@ -32,6 +32,12 @@ export default function QuestionCard({
   const [hasSubmitted, setHasSubmitted] = useState<boolean>(false);
   const [isCorrect, setIsCorrect] = useState<boolean | null>(null);
 
+  const pending = useRef(false);
+  const retry = useRef<{ answer: string; id: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [saveError, setSaveError] = useState(false);
+
   const tapPairs = useMemo(
     () => (question.type === "tap_to_match" ? parseTapToMatchPairs(question.options) : []),
     [question.type, question.options]
@@ -45,7 +51,7 @@ export default function QuestionCard({
   }, [tapPairs]);
 
   const handleSelectLeft = (leftItem: string) => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     if (selectedLeft === leftItem) {
       setSelectedLeft(null);
       return;
@@ -54,7 +60,7 @@ export default function QuestionCard({
   };
 
   const handleSelectRight = (rightItem: string) => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     if (!selectedLeft) return;
     setMatchedPairs((prev) => {
       const next: Record<string, string> = {};
@@ -70,7 +76,7 @@ export default function QuestionCard({
   };
 
   const handleClearMatch = (leftItem: string) => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     setMatchedPairs((prev) => {
       const next = { ...prev };
       delete next[leftItem];
@@ -84,23 +90,24 @@ export default function QuestionCard({
     tapPairs.every((p) => Boolean(matchedPairs[p.left]));
 
   const handleSelectOption = (option: string) => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     setSelectedAnswer(option);
   };
 
   const handleNumberKey = (digit: string) => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     if (numberInput.length < 4) {
       setNumberInput((prev) => prev + digit);
     }
   };
 
   const handleBackspace = () => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     setNumberInput((prev) => prev.slice(0, -1));
   };
 
-  const handleSubmit = (answerToSubmit?: string) => {
+  const handleSubmit = async (answerToSubmit?: string) => {
+    if (pending.current || hasSubmitted) return;
     let finalAnswer = answerToSubmit;
     if (!finalAnswer) {
       if (question.type === "number_entry") {
@@ -118,10 +125,23 @@ export default function QuestionCard({
 
     if (!finalAnswer && finalAnswer !== "0") return;
 
-    const correct = evaluateAnswer(question.type, finalAnswer, question.correctAnswer);
-    setIsCorrect(correct);
-    setHasSubmitted(true);
-    onAnswerSubmitted(finalAnswer, correct);
+    if (!retry.current || retry.current.answer !== finalAnswer) {
+      retry.current = { answer: finalAnswer, id: crypto.randomUUID() };
+    }
+    pending.current = true;
+    setSaving(true);
+    setSaveError(false);
+    try {
+      const result = await onAnswerSubmitted(finalAnswer, retry.current.id);
+      setIsCorrect(result.isCorrect);
+      setFeedback(result.explanation);
+      setHasSubmitted(true);
+    } catch {
+      setSaveError(true);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
   };
 
   const resolveOptionState = (optionLabel: string): QuestionOptionState => {
@@ -129,7 +149,7 @@ export default function QuestionCard({
     if (!hasSubmitted) {
       return isSelected ? "selected" : "default";
     }
-    if (optionLabel.toLowerCase() === question.correctAnswer.toLowerCase()) {
+    if (isSelected && isCorrect) {
       return "correct";
     }
     if (isSelected) {
@@ -227,7 +247,7 @@ export default function QuestionCard({
               </button>
               <button
                 type="button"
-                disabled={!numberInput}
+                disabled={saving || !numberInput}
                 onClick={() => handleSubmit()}
                 aria-label="Check answer"
                 className="min-h-btn py-3 bg-sun border-3 border-ink rounded-md shadow-sm hover:bg-sun active:translate-y-[3px] active:shadow-none disabled:opacity-50 disabled:cursor-not-allowed text-ink font-heading text-button flex items-center justify-center gap-1 focus-ring cursor-pointer"
@@ -252,10 +272,7 @@ export default function QuestionCard({
               {tapPairs.map((pair, idx) => {
                 const matchedRight = matchedPairs[pair.left];
                 const isSelectedLeft = selectedLeft === pair.left;
-                const pairExpectedRight = pair.right;
-                const pairCorrect =
-                  hasSubmitted &&
-                  matchedRight?.trim().toLowerCase() === pairExpectedRight.trim().toLowerCase();
+                const pairCorrect = hasSubmitted && isCorrect;
 
                 let fillClass = "bg-paper";
                 if (hasSubmitted) {
@@ -322,10 +339,11 @@ export default function QuestionCard({
       {hasSubmitted && isCorrect !== null && (
         <FeedbackBanner
           variant={isCorrect ? "correct" : "try_again"}
-          message={question.explanation}
+          message={feedback}
         />
       )}
 
+      {saveError && <FeedbackBanner variant="try_again" message="Could not save your answer. Please try again." />}
       {/* Submit Button for Multiple Choice, True/False & Tap-to-Match */}
       {!hasSubmitted && question.type !== "number_entry" && (
         <Button
@@ -333,7 +351,7 @@ export default function QuestionCard({
           variant="primary"
           size="main"
           disabled={
-            question.type === "tap_to_match" ? !allTapPairsMatched : !selectedAnswer
+            saving || (question.type === "tap_to_match" ? !allTapPairsMatched : !selectedAnswer)
           }
           onClick={() => handleSubmit()}
           icon={<ArrowRightIcon size={22} />}

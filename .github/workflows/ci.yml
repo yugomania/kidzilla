@@ -13,15 +13,38 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: "npm"
 
+      - name: Prepare candidate dependency upgrades
+        run: |
+          npm install --package-lock-only --ignore-scripts --save-exact next@15.5.31
+          npm install --package-lock-only --ignore-scripts --save-dev --save-exact eslint-config-next@15.5.31 vitest@5.1.2
+          npm pkg set 'overrides.next.postcss=^8.5.23'
+          npm install --package-lock-only --ignore-scripts
+          node -e 'const fs=require("fs");const p="package-lock.json";const l=JSON.parse(fs.readFileSync(p));delete l.packages["node_modules/next/node_modules/postcss"];fs.writeFileSync(p,JSON.stringify(l,null,2)+"\n")'
+          npm install --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm ls postcss --package-lock-only
+      - name: Upload candidate dependency files
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-dependencies
+          path: |
+            package.json
+            package-lock.json
       - name: Install dependencies
         run: npm ci
+
+      - name: Report dependency vulnerabilities
+        run: npm audit --json
+
 
       - name: Run Gitleaks secret scan
         uses: gitleaks/gitleaks-action@v2
@@ -36,6 +59,9 @@ jobs:
 
       - name: Check TypeScript types
         run: npm run typecheck
+
+      - name: Start local Supabase
+        run: npx --no-install supabase start
 
       - name: Run automated tests
         run: npm run test

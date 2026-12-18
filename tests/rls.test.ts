@@ -729,13 +729,17 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         .eq("id", unapprovedResource!.id);
       expect(parentSeenPendingRes).toHaveLength(0);
 
-      // Non-admin CAN read approved questions and objective_prerequisites
+      // Non-admin cannot read question keys; approved questions are retrieved by the server.
       const { data: approvedQuestions, error: readQErr } = await parentUser.client
         .from("questions")
         .select("id, status");
       expect(readQErr).toBeNull();
-      expect((approvedQuestions ?? []).length).toBeGreaterThanOrEqual(6);
-      expect(approvedQuestions?.every((q) => q.status === "approved")).toBe(true);
+      expect(approvedQuestions).toHaveLength(0);
+      const { data: serverQuestions, error: serverQuestionError } = await serviceClient
+        .from("questions").select("id, status").eq("status", "approved");
+      expect(serverQuestionError).toBeNull();
+      expect((serverQuestions ?? []).length).toBeGreaterThanOrEqual(6);
+      expect(serverQuestions?.every((q) => q.status === "approved")).toBe(true);
 
       const { error: readPrereqErr } = await parentUser.client
         .from("objective_prerequisites")
@@ -870,7 +874,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const sampleLessonId = "00000001-0000-0000-0000-000000000001";
     const sampleQuestionId = "f0000001-0000-0000-0000-000000000001";
 
-    // Parent A can insert and read attempts & learning_events for their own child
+    // Parent A may record transitions, but only the server may record assessment results.
     const { data: eventRow, error: evErr } = await parentA.client
       .from("learning_events")
       .insert({
@@ -883,7 +887,13 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       .single();
     expect(evErr).toBeNull();
 
-    const { data: attemptRow, error: attErr } = await parentA.client
+    const { error: forgedAttempt } = await parentA.client.from("attempts").insert({ child_id: childA!.id, lesson_id: sampleLessonId, question_id: sampleQuestionId, given_answer: "3", is_correct: true });
+    expect(forgedAttempt).not.toBeNull();
+    const { error: forgedEvent } = await parentA.client.from("learning_events").insert({ child_id: childA!.id, lesson_id: sampleLessonId, event_type: "practice_attempt", payload: { isCorrect: true } });
+    expect(forgedEvent).not.toBeNull();
+    const { data: hiddenQuestions } = await parentA.client.from("questions").select("correct_answer").eq("id", sampleQuestionId);
+    expect(hiddenQuestions).toHaveLength(0);
+    const { data: attemptRow, error: attErr } = await serviceClient
       .from("attempts")
       .insert({
         child_id: childA!.id,
@@ -1263,8 +1273,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       .single();
 
     try {
-      const bundle = await fetchLessonBundle(
-        parentUser.client,
+      const bundle = await fetchLessonBundle(serviceClient,
         "00000001-0000-0000-0000-000000000001"
       );
       expect(bundle).not.toBeNull();
@@ -1292,7 +1301,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
       for (const q of bundle!.practiceQuestions) {
         await recordQuestionAttempt({
-          supabase: parentUser.client,
+          supabase: serviceClient,
           activeChildId: child!.id,
           targetChildId: child!.id,
           lessonId: bundle!.id,
@@ -1305,7 +1314,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
       for (const q of bundle!.assignmentQuestions) {
         await recordQuestionAttempt({
-          supabase: parentUser.client,
+          supabase: serviceClient,
           activeChildId: child!.id,
           targetChildId: child!.id,
           lessonId: bundle!.id,
@@ -1550,7 +1559,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(dupRankErr).not.toBeNull();
 
       // Child lesson bundle now reads the newly approved primary and backup videos
-      const bundle = await fetchLessonBundle(nonAdmin.client, tempLesson!.id);
+      const bundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
       expect(bundle?.primaryYoutubeId).toBe("vidValid0001");
       expect(bundle?.fallbackYoutubeId).toBe("vidValid0002");
 
@@ -1560,7 +1569,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         lessonId: tempLesson!.id,
         orderedCandidateIds: [cand2.id, cand1.id],
       });
-      const swappedBundle = await fetchLessonBundle(nonAdmin.client, tempLesson!.id);
+      const swappedBundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
       expect(swappedBundle?.primaryYoutubeId).toBe("vidValid0002");
       expect(swappedBundle?.fallbackYoutubeId).toBe("vidValid0001");
 
@@ -1581,7 +1590,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(staleRows?.every((r) => r.status === "stale")).toBe(true);
 
       // Child player no longer receives stale videos
-      const staleBundle = await fetchLessonBundle(nonAdmin.client, tempLesson!.id);
+      const staleBundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
       expect(staleBundle?.primaryYoutubeId).toBeNull();
     } finally {
       await serviceClient.from("api_usage").delete().eq("date", testDate);
@@ -1731,7 +1740,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         .update({ status: "rejected", rejection_reason: "Too vague" })
         .eq("id", otherQuestion.id);
 
-      const childBundle = await fetchLessonBundle(parentA.client, tempLesson!.id);
+      const childBundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
       expect(childBundle?.practiceQuestions.length ?? 0).toBe(0);
       expect(childBundle?.assignmentQuestions).toHaveLength(1);
       expect(childBundle?.assignmentQuestions[0].id).toBe(matchQuestion.id);
@@ -1783,7 +1792,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       // 3. Recording 4 correct attempts moves mastery to 'secure' without auto-changing working level
       for (let i = 0; i < 4; i++) {
         await recordQuestionAttempt({
-          supabase: parentA.client,
+          supabase: serviceClient,
           activeChildId: childA!.id,
           targetChildId: childA!.id,
           lessonId: tempLesson!.id,
@@ -2076,7 +2085,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       // Record attempts -> mastery & run projection twice (idempotent!)
       for (let i = 0; i < 4; i++) {
         await recordQuestionAttempt({
-          supabase: parentA.client,
+          supabase: serviceClient,
           activeChildId: childA1!.id,
           targetChildId: childA1!.id,
           lessonId: adminLesson!.id,
