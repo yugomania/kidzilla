@@ -1,3 +1,7 @@
+# Approved redesign direction (December 18, 2026)
+
+The founder approved the new illustrated Kidzilla concept: purple, gold, green and warm cream, rounded cards and richer visual storytelling. This direction supersedes conflicting visual restrictions below for redesigned screens. Preserve accessibility, large touch targets, reduced motion, child safety and existing functional behavior. Public pages may use a full-width responsive shell; child lessons retain a readable content column. The first landing implementation uses existing treehouse SVG as a temporary illustration until dedicated approved artwork is integrated. Do not present mock data as real or advertise unavailable features.
+
 # KidHubby DESIGN.md (v0.1)
 
 Save this file as docs/DESIGN.md. It is the single source of truth for how KidHubby looks and feels. Where it conflicts with an agent's habits or defaults, this file wins.

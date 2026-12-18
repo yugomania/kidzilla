@@ -1,22 +1,22 @@
 import Link from "next/link";
-import { Card } from "@/components/design";
+import styles from "./landing.module.css";
 import { CheckIcon, LockIcon, PlayIcon, StarIcon, StoryTreehouseIcon } from "@/components/icons";
 
-const primary = "font-heading font-semibold rounded-md min-h-[64px] py-4 px-6 text-button bg-sun text-ink border-3 border-ink shadow-md focus-ring flex items-center justify-center gap-3 motion-safe:transition-transform active:translate-y-[5px] active:shadow-none";
-const secondary = "font-heading font-semibold rounded-md min-h-[56px] py-3.5 px-6 text-button bg-cream text-ink border-3 border-ink shadow-md focus-ring flex items-center justify-center hover:bg-sun-tint motion-safe:transition-transform active:translate-y-[5px] active:shadow-none";
+const primary = styles.primary;
+const secondary = styles.secondary;
 
 export default function HomePage() {
   return (
-    <div className="flex flex-col flex-1 min-h-screen bg-cream">
-      <header className="p-4 sm:p-6 border-b-2 border-ink space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className={styles.site} data-public-site>
+      <header className={styles.header}>
+        <div className={styles.brandRow}>
           <Link href="/" className="flex items-center gap-3 min-h-[48px] focus-ring rounded-sm">
             <StarIcon size={32} className="text-ink fill-sun" />
-            <span className="font-heading text-h2">KidHubby</span>
+            <span className="font-heading text-h2">Kidzilla</span>
           </Link>
           <Link href="/auth/login" className={secondary}>Log in</Link>
         </div>
-        <nav aria-label="Public navigation" className="flex flex-wrap gap-x-5 gap-y-1 font-body text-caption">
+        <nav aria-label="Public navigation" className={styles.nav}>
           <a href="#about" className="inline-flex items-center min-h-[48px] underline focus-ring rounded-sm">About</a>
           <a href="#curriculum" className="inline-flex items-center min-h-[48px] underline focus-ring rounded-sm">Curriculum</a>
           <a href="#how-it-works" className="inline-flex items-center min-h-[48px] underline focus-ring rounded-sm">How it works</a>
@@ -24,30 +24,30 @@ export default function HomePage() {
           <a href="#faq" className="inline-flex items-center min-h-[48px] underline focus-ring rounded-sm">FAQs</a>
         </nav>
       </header>
-      <main id="main-content" className="p-4 sm:p-8 space-y-10 flex-1">
-        <section id="about" className="bg-treehouse-pattern rounded-lg p-4 sm:p-6 space-y-5">
-          <div className="w-24 h-24 bg-sun-tint rounded-lg border-3 border-ink shadow-md flex items-center justify-center">
-            <StoryTreehouseIcon size={64} />
-          </div>
+      <main id="main-content" className={styles.main}>
+        <section id="about" className={styles.hero}>
+          <div className={styles.heroCopy}>
           <p className="font-heading text-caption text-ink">Ages 5–8 · Grades 1–3</p>
-          <h1 className="font-heading text-display text-ink">Big adventures for little learners.</h1>
+          <h1 className={styles.headline}>Big adventures for little learners.</h1>
           <p className="font-body text-body text-ink max-w-[60ch]">Help your child explore English and Mathematics through guided daily lessons, practice questions and a playful learning treehouse.</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Link href="/auth/signup" className={primary}><PlayIcon size={22} /> Get started</Link>
             <Link href="/auth/login" className={secondary}>Parent log in</Link>
           </div>
+          </div>
+          <div className={styles.scene} aria-hidden="true"><StoryTreehouseIcon size={144} /><div className={styles.sceneStars}><StarIcon size={40} /><StarIcon size={26} /></div><span>Explore · Learn · Grow</span></div>
         </section>
         <section id="curriculum" className="space-y-4">
           <h2 className="font-heading text-h1">Explore our subjects</h2>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Card variant="cream" className="space-y-2">
+            <article className={styles.card}>
               <div className="bg-coral-tint rounded-sm p-3 font-heading text-h2">Mathematics</div>
               <p className="font-body text-body">Explore numbers, shapes and problem-solving in the Number Workshop.</p>
-            </Card>
-            <Card variant="cream" className="space-y-2">
+            </article>
+            <article className={styles.card}>
               <div className="bg-teal-tint rounded-sm p-3 font-heading text-h2">English</div>
               <p className="font-body text-body">Build reading, vocabulary and language skills in the Story Treehouse.</p>
-            </Card>
+            </article>
           </div>
         </section>
         <section id="how-it-works" className="space-y-4">
@@ -63,21 +63,21 @@ export default function HomePage() {
         </section>
         <section id="parents" className="space-y-4">
           <h2 className="font-heading text-h1">Built for families</h2>
-          <Card variant="cream" isParentMode className="space-y-3">
+          <article className={styles.card}>
             <LockIcon size={32} />
             <h3 className="font-heading text-h2">You stay in control</h3>
             <p className="font-body text-body">Manage child profiles, review consent and set daily learning limits from your parent account.</p>
-          </Card>
-          <Card variant="cream" isParentMode className="space-y-3">
+          </article>
+          <article className={styles.card}>
             <CheckIcon size={32} />
             <h3 className="font-heading text-h2">See their progress</h3>
             <p className="font-body text-body">Follow completed lessons and learning progress as your child explores the curriculum.</p>
-          </Card>
+          </article>
         </section>
         <section id="faq" className="space-y-4">
           <h2 className="font-heading text-h1">Frequently asked questions</h2>
           {[
-            ["Who is KidHubby for?", "Our current curriculum is designed for children aged 5 to 8, in Grades 1 to 3."],
+            ["Who is Kidzilla for?", "Our current curriculum is designed for children aged 5 to 8, in Grades 1 to 3."],
             ["Does my child need an email address?", "No. Parents create and manage child profiles."],
             ["Which subjects are available?", "English and Mathematics are the current subjects."],
             ["How do we start?", "Create a parent account, review consent and add your child’s profile."],
@@ -88,13 +88,13 @@ export default function HomePage() {
             </details>
           ))}
         </section>
-        <section className="bg-sun-tint border-3 border-ink rounded-lg p-5 space-y-4">
+        <section className={styles.cta}>
           <h2 className="font-heading text-h1">Ready to explore?</h2>
           <Link href="/auth/signup" className={primary}>Create parent account</Link>
         </section>
       </main>
-      <footer className="border-t-2 border-ink p-6 space-y-3">
-        <p className="font-heading text-h2">KidHubby</p>
+      <footer className={styles.footer}>
+        <p className="font-heading text-h2">Kidzilla</p>
         <p className="font-body text-caption text-ink-soft">Guided learning for young children and their families.</p>
         <nav aria-label="Footer navigation" className="flex flex-wrap gap-4">
           <a href="#parents" className="min-h-[48px] inline-flex items-center underline focus-ring">For parents</a>

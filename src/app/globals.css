@@ -83,3 +83,6 @@ input:focus-visible {
   background-blend-mode: multiply;
   opacity: 0.98;
 }
+
+/* Public landing only: preserve the child-mode reading column. */
+.app-shell:has(> main[data-public-site]), .app-shell:has(> [data-public-site]) { max-width: none; box-shadow:none; }
