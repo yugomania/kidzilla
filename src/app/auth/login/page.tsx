@@ -3,8 +3,10 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Card, FeedbackBanner } from "@/components/design";
+import { Button, FeedbackBanner } from "@/components/design";
 import { ArrowRightIcon, LockIcon } from "@/components/icons";
+import styles from "../auth.module.css";
+import { StoryTreehouseIcon } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -107,11 +109,17 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex flex-col flex-1 p-4 sm:p-8 justify-between bg-treehouse-pattern min-h-screen">
-      <div className="space-y-6">
+    <div className={styles.shell} data-public-site>
+      <aside className={styles.story}>
+        <Link href="/" className={styles.brand}>Kidzilla</Link>
+        <div className={styles.art} aria-hidden="true"><StoryTreehouseIcon size={160} /></div>
+        <h2>Welcome back to the learning adventure.</h2>
+        <p>Explore English and Mathematics, one joyful step at a time.</p>
+      </aside>
+      <main className={styles.panel}>
         <header className="pt-4 space-y-3">
-          <Link href="/" className="inline-flex items-center min-h-[48px] font-heading text-caption underline focus-ring rounded-sm">Back to KidHubby home</Link>
-          <div className="w-14 h-14 bg-sun rounded-md border-3 border-ink shadow-sm flex items-center justify-center">
+          <Link href="/" className="inline-flex items-center min-h-[48px] font-heading text-caption underline focus-ring rounded-sm">Back to Kidzilla home</Link>
+          <div className={styles.icon}>
             <LockIcon size={28} className="text-ink" />
           </div>
           <h1 className="font-heading text-h1 text-ink">Parent Log In</h1>
@@ -120,7 +128,7 @@ export default function LoginPage() {
           </p>
         </header>
 
-        <Card variant="paper" isParentMode>
+        <div className={styles.formCard}>
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label
@@ -137,7 +145,7 @@ export default function LoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="parent@example.com"
                 required
-                className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
+                className={styles.field}
               />
             </div>
 
@@ -156,7 +164,7 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Your password"
                 required
-                className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
+                className={styles.field}
               />
                 <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="min-h-[48px] font-heading text-caption underline focus-ring rounded-sm px-2">{showPassword ? "Hide password" : "Show password"}</button>
             </div>
@@ -170,7 +178,7 @@ export default function LoginPage() {
                 variant="secondary"
                 disabled={isResending}
                 onClick={handleResendVerification}
-                className="w-full"
+                className={styles.action}
               >
                 {isResending ? "Sending..." : "Resend Verification Email"}
               </Button>
@@ -182,13 +190,12 @@ export default function LoginPage() {
               size="main"
               disabled={isLoading}
               icon={<ArrowRightIcon size={20} />}
-              className="w-full"
+              className={styles.action}
             >
               {isLoading ? "Signing In..." : "Log In to Family Hub"}
             </Button>
           </form>
-        </Card>
-      </div>
+        </div>
 
       <footer className="pt-6 pb-2 text-center space-y-2">
         <p className="font-body text-caption text-ink-soft">
@@ -198,6 +205,7 @@ export default function LoginPage() {
           </Link>
         </p>
       </footer>
+      </main>
     </div>
   );
 }

@@ -3,8 +3,10 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Card, FeedbackBanner } from "@/components/design";
+import { Button, FeedbackBanner } from "@/components/design";
 import { ArrowRightIcon, CheckIcon, LockIcon, StarIcon } from "@/components/icons";
+import styles from "../auth.module.css";
+import { StoryTreehouseIcon } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
 
 export default function SignUpPage() {
@@ -98,11 +100,17 @@ export default function SignUpPage() {
   };
 
   return (
-    <div className="flex flex-col flex-1 p-4 sm:p-8 justify-between bg-treehouse-pattern min-h-screen">
-      <div className="space-y-6">
+    <div className={styles.shell} data-public-site>
+      <aside className={styles.story}>
+        <Link href="/" className={styles.brand}>Kidzilla</Link>
+        <div className={styles.art} aria-hidden="true"><StoryTreehouseIcon size={160} /></div>
+        <h2>Every adventure starts with a little curiosity.</h2>
+        <p>Explore English and Mathematics, one joyful step at a time.</p>
+      </aside>
+      <main className={styles.panel}>
         <header className="pt-4 space-y-3">
-          <Link href="/" className="inline-flex items-center min-h-[48px] font-heading text-caption underline focus-ring rounded-sm">Back to KidHubby home</Link>
-          <div className="w-14 h-14 bg-sun rounded-md border-3 border-ink shadow-sm flex items-center justify-center">
+          <Link href="/" className="inline-flex items-center min-h-[48px] font-heading text-caption underline focus-ring rounded-sm">Back to Kidzilla home</Link>
+          <div className={styles.icon}>
             <StarIcon size={28} className="text-ink fill-sun" />
           </div>
           <h1 className="font-heading text-h1 text-ink">Create Parent Account</h1>
@@ -112,7 +120,7 @@ export default function SignUpPage() {
         </header>
 
         <p className="font-heading text-caption text-ink">Step 1 of 3 · Account → Consent → Child profile</p>
-        <Card variant="paper" isParentMode>
+        <div className={styles.formCard}>
           {awaitingVerification ? (
             <div className="space-y-4">
               <div className="flex items-center gap-3">
@@ -136,7 +144,7 @@ export default function SignUpPage() {
                   variant="secondary"
                   disabled={isResending}
                   onClick={handleResendVerification}
-                  className="w-full"
+                  className={styles.action}
                 >
                   {isResending ? "Sending..." : "Resend Verification Email"}
                 </Button>
@@ -160,7 +168,7 @@ export default function SignUpPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="parent@example.com"
                   required
-                  className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
+                  className={styles.field}
                 />
               </div>
 
@@ -180,7 +188,7 @@ export default function SignUpPage() {
                   placeholder="At least 6 characters"
                   minLength={6}
                   required
-                  className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
+                  className={styles.field}
                 />
                 <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="min-h-[48px] font-heading text-caption underline focus-ring rounded-sm px-2">{showPassword ? "Hide password" : "Show password"}</button>
               </div>
@@ -193,14 +201,13 @@ export default function SignUpPage() {
                 size="main"
                 disabled={isLoading}
                 icon={<ArrowRightIcon size={20} />}
-                className="w-full"
+                className={styles.action}
               >
                 {isLoading ? "Creating Account..." : "Sign Up & Verify Email"}
               </Button>
             </form>
           )}
-        </Card>
-      </div>
+        </div>
 
       <footer className="pt-6 pb-2 space-y-3 text-center">
         <div className="inline-flex items-center gap-2 px-4 py-2 bg-sun-tint border-2 border-ink rounded-full font-body text-caption text-ink">
@@ -215,6 +222,7 @@ export default function SignUpPage() {
           </Link>
         </p>
       </footer>
+      </main>
     </div>
   );
 }
