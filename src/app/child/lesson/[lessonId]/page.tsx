@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import Mascot from "@/components/Mascot";
+import styles from "./lesson.module.css";
 import { useParams, useRouter } from "next/navigation";
 import {
   Button,
@@ -321,11 +323,11 @@ export default function LessonPlayerPage() {
   return (
     <div
       data-density={density}
-      className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-cream"
+      className={styles.shell}
     >
-      <div className="space-y-5">
+      <main className={styles.content}>
         {/* Top Bar & Step Indicator */}
-        <header className="flex items-center justify-between gap-3">
+        <header className={styles.header}>
           <Link href={`/child/subject/${lesson.subjectCode}`}>
             <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
               Lessons
@@ -344,7 +346,7 @@ export default function LessonPlayerPage() {
 
         {/* 6-Step Strip (flat color + ink border, no countdowns) */}
         <div
-          className="grid grid-cols-6 gap-2"
+          className={styles.steps} role="progressbar" aria-valuemin={1} aria-valuemax={6} aria-valuenow={STEP_LABELS[currentStep].stepNumber}
           aria-label={`Lesson progress: step ${STEP_LABELS[currentStep].stepNumber} of 6`}
         >
           {LESSON_STEP_SEQUENCE.map((step, idx) => {
@@ -355,8 +357,7 @@ export default function LessonPlayerPage() {
             return (
               <div
                 key={step}
-                className={`h-3 rounded-full border-2 border-ink ${isDone ? "bg-leaf" : isCurrent ? "bg-sun" : "bg-paper"
-                  }`}
+                className={isDone ? styles.done : isCurrent ? styles.current : styles.future}
               />
             );
           })}
@@ -366,7 +367,7 @@ export default function LessonPlayerPage() {
 
         {/* STEP 1: NOT STARTED */}
         {currentStep === "not_started" && (
-          <Card variant={isMath ? "coral-tint" : "teal-tint"} className="space-y-5">
+          <Card variant={isMath ? "coral-tint" : "teal-tint"} className={styles.panel}>
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-2">
                 <span className="inline-block px-3 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption text-ink">
@@ -384,6 +385,7 @@ export default function LessonPlayerPage() {
               />
             </div>
 
+            <div className={styles.welcome}><Mascot variant="dinosaur" className={styles.character} sizes="120px" /><p>Ready for a new adventure?</p></div>
             <div className="p-4 bg-cream border-2 border-ink rounded-md space-y-2">
               <h2 className="font-heading text-body text-ink">What you will learn today:</h2>
               <ul className="list-disc pl-5 space-y-1 font-body text-body text-ink max-w-[60ch]">
@@ -400,7 +402,7 @@ export default function LessonPlayerPage() {
               disabled={isTransitioning}
               onClick={() => handleTransition("watching")}
               icon={<PlayIcon size={22} />}
-              className="w-full"
+              className={styles.action}
             >
               Start &amp; Watch Video
             </Button>
@@ -409,8 +411,8 @@ export default function LessonPlayerPage() {
 
         {/* STEP 2: WATCHING */}
         {currentStep === "watching" && (
-          <div className="space-y-5">
-            <Card variant="cream" className="space-y-4">
+          <div className={styles.stack}>
+            <Card variant="cream" className={styles.stack}>
               <div className="flex items-center justify-between gap-3">
                 <h1 className="font-heading text-h2 text-ink">Watch the Lesson Video</h1>
                 <SpeakerButton
@@ -433,7 +435,7 @@ export default function LessonPlayerPage() {
               disabled={isTransitioning}
               onClick={() => handleTransition("explained")}
               icon={<ArrowRightIcon size={22} />}
-              className="w-full"
+              className={styles.action}
             >
               I Finished Watching
             </Button>
@@ -442,7 +444,7 @@ export default function LessonPlayerPage() {
 
         {/* STEP 3: EXPLAINED (Static Lesson Text Only, No AI) */}
         {currentStep === "explained" && (
-          <Card variant="sun-tint" className="space-y-5">
+          <Card variant="sun-tint" className={styles.panel}>
             <div className="flex items-center justify-between gap-3">
               <h1 className="font-heading text-h2 text-ink">Lesson Key Idea</h1>
               <SpeakerButton
@@ -451,6 +453,7 @@ export default function LessonPlayerPage() {
               />
             </div>
 
+            <div className={styles.welcome}><Mascot variant="owl" className={styles.character} sizes="120px" /><p>Here is the big idea.</p></div>
             <div className="p-5 bg-cream border-3 border-ink rounded-md">
               <p className="font-body text-lesson text-ink leading-relaxed max-w-[60ch]">
                 {lesson.shortExplanation}
@@ -464,7 +467,7 @@ export default function LessonPlayerPage() {
               disabled={isTransitioning}
               onClick={() => handleTransition("practising")}
               icon={<ArrowRightIcon size={22} />}
-              className="w-full"
+              className={styles.action}
             >
               Start Practice Questions
             </Button>
@@ -473,7 +476,7 @@ export default function LessonPlayerPage() {
 
         {/* STEP 4: PRACTISING (Approved Questions Only, One Per Screen) */}
         {currentStep === "practising" && (
-          <div className="space-y-4">
+          <div className={styles.stack}>
             {currentPracticeQ ? (
               <>
                 <QuestionCard
@@ -494,7 +497,7 @@ export default function LessonPlayerPage() {
                     disabled={!isCurrentPracticeAnswered}
                     onClick={handleAdvanceQuestion}
                     icon={<ArrowRightIcon size={22} />}
-                    className="w-full"
+                    className={styles.action}
                   >
                     {limitReachedAfterQuestion ? "Finish Question" : "Next Practice Question"}
                   </Button>
@@ -506,14 +509,14 @@ export default function LessonPlayerPage() {
                     disabled={!isCurrentPracticeAnswered || isTransitioning}
                     onClick={() => handleTransition("assignment")}
                     icon={<ArrowRightIcon size={22} />}
-                    className="w-full"
+                    className={styles.action}
                   >
                     {limitReachedAfterQuestion ? "Finish Question" : "Start Assignment"}
                   </Button>
                 )}
               </>
             ) : (
-              <Card variant="cream" className="space-y-4">
+              <Card variant="cream" className={styles.stack}>
                 <p className="font-body text-lesson text-ink">
                   No practice questions yet for this lesson. Continue to the assignment!
                 </p>
@@ -524,7 +527,7 @@ export default function LessonPlayerPage() {
                   disabled={isTransitioning}
                   onClick={() => handleTransition("assignment")}
                   icon={<ArrowRightIcon size={22} />}
-                  className="w-full"
+                  className={styles.action}
                 >
                   Continue to Assignment
                 </Button>
@@ -535,7 +538,7 @@ export default function LessonPlayerPage() {
 
         {/* STEP 5: ASSIGNMENT (Approved Questions Only, One Per Screen) */}
         {currentStep === "assignment" && (
-          <div className="space-y-4">
+          <div className={styles.stack}>
             {currentAssignmentQ ? (
               <>
                 <QuestionCard
@@ -556,7 +559,7 @@ export default function LessonPlayerPage() {
                     disabled={!isCurrentAssignmentAnswered}
                     onClick={handleAdvanceQuestion}
                     icon={<ArrowRightIcon size={22} />}
-                    className="w-full"
+                    className={styles.action}
                   >
                     {limitReachedAfterQuestion ? "Finish Question" : "Next Assignment Question"}
                   </Button>
@@ -568,14 +571,14 @@ export default function LessonPlayerPage() {
                     disabled={!isCurrentAssignmentAnswered || isTransitioning}
                     onClick={() => handleTransition("completed")}
                     icon={<CheckIcon size={22} />}
-                    className="w-full"
+                    className={styles.action}
                   >
                     Finish Lesson
                   </Button>
                 )}
               </>
             ) : (
-              <Card variant="cream" className="space-y-4">
+              <Card variant="cream" className={styles.stack}>
                 <p className="font-body text-lesson text-ink">
                   Great work! Tap below to complete this lesson.
                 </p>
@@ -586,7 +589,7 @@ export default function LessonPlayerPage() {
                   disabled={isTransitioning}
                   onClick={() => handleTransition("completed")}
                   icon={<CheckIcon size={22} />}
-                  className="w-full"
+                  className={styles.action}
                 >
                   Finish Lesson
                 </Button>
@@ -597,10 +600,10 @@ export default function LessonPlayerPage() {
 
         {/* STEP 6: COMPLETED */}
         {currentStep === "completed" && (
-          <Card variant="sun-tint" className="space-y-5">
+          <Card variant="sun-tint" className={styles.stack}>
             <div className="flex items-center justify-between gap-3">
               {/* One celebration moment respecting prefers-reduced-motion */}
-              <div className="w-16 h-16 rounded-md bg-sun border-3 border-ink shadow-sm flex items-center justify-center motion-safe:animate-bounce">
+              <div className="w-16 h-16 rounded-md bg-sun border-3 border-ink shadow-sm flex items-center justify-center ">
                 <StarIcon size={36} className="text-ink fill-sun" />
               </div>
 
@@ -613,6 +616,7 @@ export default function LessonPlayerPage() {
               />
             </div>
 
+            <div className={styles.welcome}><Mascot variant="dinosaur" className={styles.character} sizes="120px" /><p>Great effort!</p></div>
             <div className="space-y-2">
               <h1 className="font-heading text-h1 text-ink leading-tight">
                 Well done, {activeChild.firstName}!
@@ -651,7 +655,7 @@ export default function LessonPlayerPage() {
                   variant="primary"
                   size="main"
                   icon={<StarIcon size={22} />}
-                  className="w-full"
+                  className={styles.action}
                 >
                   Open Sticker Book
                 </Button>
@@ -662,7 +666,7 @@ export default function LessonPlayerPage() {
                   variant="secondary"
                   size="main"
                   icon={<ArrowRightIcon size={22} />}
-                  className="w-full"
+                  className={styles.action}
                 >
                   Back to Lessons
                 </Button>
@@ -670,11 +674,11 @@ export default function LessonPlayerPage() {
             </div>
           </Card>
         )}
-      </div>
+      </main>
 
       <footer className="pt-6 pb-2 text-center">
         <p className="font-body text-caption text-ink-soft">
-          KidHubby Guided Lesson • Step {STEP_LABELS[currentStep].stepNumber} of 6
+          Kidzilla Guided Lesson • Step {STEP_LABELS[currentStep].stepNumber} of 6
         </p>
       </footer>
     </div>
