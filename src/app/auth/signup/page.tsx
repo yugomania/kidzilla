@@ -11,6 +11,7 @@ export default function SignUpPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [awaitingVerification, setAwaitingVerification] = useState(false);
@@ -58,10 +59,10 @@ export default function SignUpPage() {
       // Local Supabase with enable_confirmations = true sends link to Mailpit
       setAwaitingVerification(true);
       setStatusMessage(
-        "Verification email sent. Open the confirmation link in your inbox (locally: Mailpit at http://127.0.0.1:54324) to verify and continue."
+        "Verification email sent. Open the confirmation link in your inbox to verify and continue."
       );
     } catch {
-      setErrorMsg("Could not reach local authentication service. Please check Supabase is running.");
+      setErrorMsg("Unable to connect right now. Check your connection and try again.");
     } finally {
       setIsLoading(false);
     }
@@ -86,7 +87,7 @@ export default function SignUpPage() {
         setErrorMsg(error.message);
       } else {
         setStatusMessage(
-          "A fresh verification email has been sent. Check your inbox (or Mailpit at http://127.0.0.1:54324)."
+          "A fresh verification email has been sent. Check your inbox."
         );
       }
     } catch {
@@ -97,9 +98,10 @@ export default function SignUpPage() {
   };
 
   return (
-    <div className="flex flex-col flex-1 p-6 justify-between bg-cream min-h-screen">
+    <div className="flex flex-col flex-1 p-4 sm:p-8 justify-between bg-treehouse-pattern min-h-screen">
       <div className="space-y-6">
-        <header className="pt-4 space-y-2">
+        <header className="pt-4 space-y-3">
+          <Link href="/" className="inline-flex items-center min-h-[48px] font-heading text-caption underline focus-ring rounded-sm">Back to KidHubby home</Link>
           <div className="w-14 h-14 bg-sun rounded-md border-3 border-ink shadow-sm flex items-center justify-center">
             <StarIcon size={28} className="text-ink fill-sun" />
           </div>
@@ -109,6 +111,7 @@ export default function SignUpPage() {
           </p>
         </header>
 
+        <p className="font-heading text-caption text-ink">Step 1 of 3 · Account → Consent → Child profile</p>
         <Card variant="paper" isParentMode>
           {awaitingVerification ? (
             <div className="space-y-4">
@@ -137,11 +140,7 @@ export default function SignUpPage() {
                 >
                   {isResending ? "Sending..." : "Resend Verification Email"}
                 </Button>
-                <Link href="/auth/login" className="block">
-                  <Button type="button" variant="primary" className="w-full">
-                    Go to Parent Log In
-                  </Button>
-                </Link>
+                <Link href="/auth/login" className="flex min-h-[56px] items-center justify-center bg-sun border-3 border-ink rounded-md shadow-md font-heading text-button focus-ring">Go to Parent Log In</Link>
               </div>
             </div>
           ) : (
@@ -156,6 +155,7 @@ export default function SignUpPage() {
                 <input
                   id="signup-email"
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="parent@example.com"
@@ -173,7 +173,8 @@ export default function SignUpPage() {
                 </label>
                 <input
                   id="signup-password"
-                  type="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 6 characters"
@@ -181,6 +182,7 @@ export default function SignUpPage() {
                   required
                   className="w-full px-4 py-3 bg-cream border-2 border-ink rounded-sm font-body text-body text-ink min-h-[48px] focus-ring"
                 />
+                <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="min-h-[48px] font-heading text-caption underline focus-ring rounded-sm px-2">{showPassword ? "Hide password" : "Show password"}</button>
               </div>
 
               {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
@@ -208,7 +210,7 @@ export default function SignUpPage() {
 
         <p className="font-body text-caption text-ink-soft">
           Already have an account?{" "}
-          <Link href="/auth/login" className="font-heading text-ink underline">
+          <Link href="/auth/login" className="inline-flex items-center min-h-[48px] font-heading text-ink underline focus-ring rounded-sm">
             Log In
           </Link>
         </p>
