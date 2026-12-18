@@ -47,3 +47,30 @@ jobs:
 
       - name: Build Next.js application
         run: npm run build
+
+      - name: Install browser test runner
+        run: |
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx --no-install playwright install --with-deps chromium
+
+      - name: Run responsive browser smoke tests
+        run: |
+          npm run start -- --hostname 127.0.0.1 > /tmp/kidzilla-browser-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/ >/dev/null
+          node scripts/browser-smoke.mjs
+
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-screenshots
+          path: |
+            browser-results/
+            /tmp/kidzilla-browser-server.log
+          if-no-files-found: ignore
