@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Button, FeedbackBanner } from "@/components/design";
-import { ArrowRightIcon, LockIcon } from "@/components/icons";
+import { ArrowRightIcon, LockIcon, StarIcon } from "@/components/icons";
 import styles from "../auth.module.css";
 import Mascot from "@/components/Mascot";
 import { createClient } from "@/lib/supabase/client";
@@ -111,10 +112,26 @@ export default function LoginPage() {
   return (
     <div className={styles.shell} data-public-site>
       <aside className={styles.story}>
-        <Link href="/" className={styles.brand}>Kidzilla</Link>
-        <div className={styles.art} aria-hidden="true"><Mascot variant="dinosaur" className={styles.mascot} sizes="220px" /></div>
+        <Link href="/" className={`${styles.brand} focus-ring rounded-sm`}>
+          <StarIcon size={28} className="fill-gold text-ink" />
+          <span>Kidzilla</span>
+        </Link>
+        <div className={styles.photoFrame}>
+          <Image
+            src="/assets/children/hero-learning.webp"
+            alt="Two smiling young African children learning together at a sunlit table"
+            width={1200}
+            height={675}
+            priority
+            className={styles.photo}
+          />
+        </div>
         <h2>Welcome back to the learning adventure.</h2>
         <p>Explore English and Mathematics, one joyful step at a time.</p>
+        <div className={styles.companionNote}>
+          <Mascot variant="dinosaur" className={styles.mascotSmall} sizes="34px" />
+          <span>Dino is waiting inside the treehouse</span>
+        </div>
       </aside>
       <main className={styles.panel}>
         <header className="pt-4 space-y-3">

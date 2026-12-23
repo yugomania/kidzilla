@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Button, FeedbackBanner } from "@/components/design";
 import { ArrowRightIcon, CheckIcon, LockIcon, StarIcon } from "@/components/icons";
@@ -102,10 +103,26 @@ export default function SignUpPage() {
   return (
     <div className={styles.shell} data-public-site>
       <aside className={styles.story}>
-        <Link href="/" className={styles.brand}>Kidzilla</Link>
-        <div className={styles.art} aria-hidden="true"><Mascot variant="dinosaur" className={styles.mascot} sizes="220px" /></div>
+        <Link href="/" className={`${styles.brand} focus-ring rounded-sm`}>
+          <StarIcon size={28} className="fill-gold text-ink" />
+          <span>Kidzilla</span>
+        </Link>
+        <div className={styles.photoFrame}>
+          <Image
+            src="/assets/children/english-reading.webp"
+            alt="Young African girl and a friend joyfully reading a storybook together"
+            width={960}
+            height={640}
+            priority
+            className={styles.photo}
+          />
+        </div>
         <h2>Every adventure starts with a little curiosity.</h2>
-        <p>Explore English and Mathematics, one joyful step at a time.</p>
+        <p>Create your parent account to guide English and Mathematics lessons every day.</p>
+        <div className={styles.companionNote}>
+          <Mascot variant="owl" className={styles.mascotSmall} sizes="34px" />
+          <span>With safe study help from Owl</span>
+        </div>
       </aside>
       <main className={styles.panel}>
         <header className="pt-4 space-y-3">

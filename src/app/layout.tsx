@@ -18,21 +18,21 @@ const andika = Andika({
 });
 
 export const metadata: Metadata = {
-  title: "KidHubby — Guided Tutoring for Young Children",
-  description: "Guided daily lessons for children aged 5 to 8 (Grades 1 to 3)",
+  title: "Kidzilla — Guided Learning for Young Children",
+  description: "Guided daily Mathematics and English lessons for children aged 5 to 8 (Grades 1 to 3)",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "KidHubby",
+    title: "Kidzilla",
   },
 };
 
-// Removed userScalable=false to support pinch-zoom as mandated by accessibility guidelines
+// Pinch-zoom remains enabled for accessibility
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#FFF8EC",
+  themeColor: "#FFF8E7",
 };
 
 export default function RootLayout({
@@ -45,8 +45,8 @@ export default function RootLayout({
       <head>
         <link rel="icon" href="/icons/icon-192.png" />
       </head>
-      <body className="antialiased min-h-screen bg-cream text-ink font-body flex flex-col items-center">
-        <div className="app-shell w-full max-w-[720px] min-h-screen flex flex-col bg-cream shadow-md">
+      <body className="antialiased min-h-screen bg-cream text-ink font-body flex flex-col">
+        <div className="app-shell w-full min-h-screen flex flex-col bg-cream">
           {children}
         </div>
         <script

@@ -4,8 +4,7 @@ import { ACTIVE_CHILD_COOKIE, createServiceRoleClient } from "@/lib/supabase/adm
 import { fetchLessonBundle, fetchLessonsForChildSubject } from "@/modules/curriculum";
 import { CURRENT_CONSENT_VERSION } from "@/modules/identity";
 import { checkChildDailyTimeLimit, fetchLessonSessionProgress } from "@/modules/sessions";
-import { processTutorHintRequest } from "@/modules/tutor/gateway";
-import { ProviderConfigurationError } from "@/modules/tutor/providers";
+import { processTutorHintRequest, ProviderConfigurationError } from "@/modules/tutor";
 import type { GradeLevel } from "@/types/database.types";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

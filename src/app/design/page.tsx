@@ -11,6 +11,8 @@ import {
   SpeakerButton,
   AvatarPicker,
   QuestionOption,
+  StatusBadge,
+  EmptyState,
   type TrailNode,
   type QuestionOptionState,
 } from "@/components/design";
@@ -45,20 +47,21 @@ export default function DesignFoundationPage() {
   ];
 
   const paletteTokens = [
-    { name: "cream", hex: "#FFF8EC", role: "App background", contrast: "12.93:1", pass: true },
-    { name: "paper", hex: "#FFFFFF", role: "Parent-mode cards only", contrast: "13.65:1", pass: true },
-    { name: "ink", hex: "#2B2A4C", role: "Text, outlines, shadows", contrast: "Base", pass: true },
-    { name: "ink-soft", hex: "#5B5A7A", role: "Secondary text on cream", contrast: "6.24:1", pass: true },
-    { name: "sun", hex: "#FFC233", role: "Primary action, rewards", contrast: "8.46:1", pass: true },
-    { name: "sun-tint", hex: "#FFF0C2", role: "Highlight backgrounds", contrast: "12.02:1", pass: true },
-    { name: "coral", hex: "#FF6B4A", role: "Maths (Number Workshop)", contrast: "4.85:1", pass: true },
-    { name: "coral-tint", hex: "#FFE3DC", role: "Maths backgrounds", contrast: "11.23:1", pass: true },
-    { name: "teal", hex: "#1FB5A3", role: "English (Story Treehouse)", contrast: "5.33:1", pass: true },
-    { name: "teal-tint", hex: "#D5F3EF", role: "English backgrounds", contrast: "11.63:1", pass: true },
-    { name: "sky", hex: "#4DA3FF", role: "Science (reserved)", contrast: "5.20:1", pass: true },
-    { name: "sky-tint", hex: "#DCEBFF", role: "Science backgrounds", contrast: "11.29:1", pass: true },
-    { name: "leaf", hex: "#5CC46B", role: "Correct feedback", contrast: "6.22:1", pass: true },
-    { name: "tangerine", hex: "#FF9F43", role: "Try again (never red)", contrast: "6.69:1", pass: true },
+    { name: "purple", hex: "#68429A", role: "Primary actions, Owl Tutor", contrast: "7.41:1 (white)", pass: true },
+    { name: "deep-purple", hex: "#43246C", role: "Headings, hover states", contrast: "12.30:1 (white)", pass: true },
+    { name: "lavender", hex: "#F1E7FF", role: "Sidebars, tutor panels", contrast: "11.96:1 (ink)", pass: true },
+    { name: "cream", hex: "#FFF8E7", role: "App background", contrast: "13.46:1 (ink)", pass: true },
+    { name: "paper", hex: "#FFFFFF", role: "Cards & forms", contrast: "14.25:1 (ink)", pass: true },
+    { name: "forest", hex: "#438B53", role: "Borders, icons, accents", contrast: "4.15:1 (UI >= 3:1)", pass: true },
+    { name: "forest-tint", hex: "#E5F2E8", role: "Correct banners & hero", contrast: "12.35:1 (ink)", pass: true },
+    { name: "gold", hex: "#FFC857", role: "Rewards, stars, focus ring", contrast: "9.27:1 (ink)", pass: true },
+    { name: "gold-tint", hex: "#FFF1CC", role: "Try-again & highlights", contrast: "12.70:1 (ink)", pass: true },
+    { name: "coral", hex: "#F08080", role: "Maths borders (never white)", contrast: "5.50:1 (ink)", pass: true },
+    { name: "coral-tint", hex: "#FCE5E5", role: "Maths room cards", contrast: "11.86:1 (ink)", pass: true },
+    { name: "teal", hex: "#369C9C", role: "English borders & accents", contrast: "4.34:1 (UI >= 3:1)", pass: true },
+    { name: "teal-tint", hex: "#E0F2F2", role: "English room cards", contrast: "12.32:1 (ink)", pass: true },
+    { name: "ink", hex: "#30234D", role: "Primary text & outlines", contrast: "Base", pass: true },
+    { name: "ink-soft", hex: "#5B4F78", role: "Secondary text & captions", contrast: "7.00:1 (cream)", pass: true },
   ];
 
   return (
@@ -408,9 +411,29 @@ export default function DesignFoundationPage() {
         </div>
       </section>
 
-      <footer className="border-t-2 border-ink/20 pt-6 text-center">
+      {/* 12. Status Badges & Empty State (New in Milestone 11B) */}
+      <section className="space-y-4">
+        <h2 className="text-h2 font-heading">12. Status Badges & Empty State</h2>
+        <div className="flex flex-wrap gap-2">
+          <StatusBadge tone="purple">Primary</StatusBadge>
+          <StatusBadge tone="lavender">Draft</StatusBadge>
+          <StatusBadge tone="success">Approved</StatusBadge>
+          <StatusBadge tone="warning">Needs Review</StatusBadge>
+          <StatusBadge tone="coral">Mathematics</StatusBadge>
+          <StatusBadge tone="teal">English</StatusBadge>
+        </div>
+        <EmptyState
+          title="No lessons queued yet"
+          description="When new lessons are ready to explore, they will appear right here."
+          icon={<StarIcon size={28} className="fill-gold text-ink" />}
+          actionLabel="Back to Home"
+          actionHref="/"
+        />
+      </section>
+
+      <footer className="border-t-2 border-lavender-border pt-6 text-center">
         <p className="text-caption text-ink-soft">
-          KidHubby Design Foundation • Verified WCAG AA Compliant
+          Kidzilla Unified Design Foundation • Verified WCAG AA Compliant
         </p>
       </footer>
     </div>
