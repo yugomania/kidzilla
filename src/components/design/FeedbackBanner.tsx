@@ -5,49 +5,44 @@ export type FeedbackVariant = "correct" | "try_again";
 
 export interface FeedbackBannerProps {
   variant: FeedbackVariant;
-  message?: string;
+  message: string;
+  title?: string;
   className?: string;
 }
 
 export function FeedbackBanner({
   variant,
   message,
+  title,
   className = "",
 }: FeedbackBannerProps) {
   const isCorrect = variant === "correct";
+  const defaultTitle = isCorrect ? "Awesome!" : "Let's Try Again!";
 
-  // Design Spec #8 & #11:
-  // Correct: leaf green (#5CC46B), check icon, rounded-lg (28px)
-  // Try again: tangerine (#FF9F43), curved-arrow icon, speech-bubble shape with tail. NEVER red.
-  // Text is always ink (#2B2A4C).
-  const defaultMessage = isCorrect
-    ? "Super job! You've got this!"
-    : "Let's give it another go! You can do it.";
-
+  // forest-tint + ink = 12.35:1 (AAA); gold-tint + ink = 12.70:1 (AAA).
+  // Shape and icon reinforce status alongside colour (never colour alone).
   return (
     <div
-      role="status"
-      className={`border-3 border-ink shadow-md p-5 text-ink flex items-start gap-4 transition-all text-left relative ${
+      role={isCorrect ? "status" : "alert"}
+      aria-live={isCorrect ? "polite" : "assertive"}
+      className={`p-4 sm:p-5 border-2 flex items-start gap-4 text-ink shadow-soft ${
         isCorrect
-          ? "bg-leaf rounded-lg"
-          : "bg-tangerine rounded-md rounded-bl-none after:content-[''] after:absolute after:-bottom-3.5 after:left-6 after:border-solid after:border-t-tangerine after:border-t-[14px] after:border-r-transparent after:border-r-[14px] after:border-b-0 after:border-l-0"
+          ? "bg-forest-tint border-forest rounded-md"
+          : "bg-gold-tint border-gold rounded-lg rounded-bl-sm"
       } ${className}`}
     >
-      <div className="w-10 h-10 rounded-full bg-cream border-2 border-ink flex items-center justify-center shrink-0 mt-0.5">
-        {isCorrect ? (
-          <CheckIcon size={24} className="text-ink" />
-        ) : (
-          <CurvedArrowIcon size={24} className="text-ink" />
-        )}
+      <div
+        className={`w-12 h-12 rounded-full border-2 border-ink flex items-center justify-center shrink-0 ${
+          isCorrect ? "bg-paper text-forest" : "bg-gold text-ink"
+        }`}
+      >
+        {isCorrect ? <CheckIcon size={24} /> : <CurvedArrowIcon size={24} />}
       </div>
-
-      <div className="flex-1">
-        <span className="font-heading text-h2 block leading-snug">
-          {isCorrect ? "Super Star!" : "Good Try!"}
-        </span>
-        <p className="font-body text-lesson font-medium mt-0.5">
-          {message || defaultMessage}
+      <div className="space-y-1 min-w-0">
+        <p className="font-heading text-h2 text-deep-purple leading-tight">
+          {title ?? defaultTitle}
         </p>
+        <p className="font-body text-body text-ink max-w-[60ch]">{message}</p>
       </div>
     </div>
   );

@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import Mascot from "@/components/Mascot";
+import styles from "./subject.module.css";
 import { useParams, useRouter } from "next/navigation";
 import {
   Button,
@@ -173,11 +175,11 @@ export default function SubjectLessonsPage() {
   return (
     <div
       data-density={density}
-      className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-cream"
+      className={styles.shell} data-public-site data-subject={subjectCode}
     >
-      <div className="space-y-6">
+      <main className={styles.content}>
         {/* Top Bar */}
-        <header className="flex items-center justify-between gap-3">
+        <header className={styles.header}>
           <Link href="/child/home">
             <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
               Subjects
@@ -192,7 +194,7 @@ export default function SubjectLessonsPage() {
         {/* Subject Banner */}
         <Card
           variant={isMath ? "coral-tint" : "teal-tint"}
-          className="flex items-center justify-between gap-4"
+          className={styles.banner}
         >
           <div className="flex items-center gap-4">
             <div
@@ -200,9 +202,9 @@ export default function SubjectLessonsPage() {
                 }`}
             >
               {isMath ? (
-                <MathWorkshopIcon size={30} className="text-ink" />
+                <MathWorkshopIcon size={44} className="text-ink" />
               ) : (
-                <StoryTreehouseIcon size={30} className="text-ink" />
+                <StoryTreehouseIcon size={44} className="text-ink" />
               )}
             </div>
             <div>
@@ -215,6 +217,7 @@ export default function SubjectLessonsPage() {
             </div>
           </div>
 
+          <Mascot variant={isMath ? "dinosaur" : "owl"} className={styles.roomMascot} sizes="96px" />
           <SpeakerButton
             label="Read subject instructions aloud"
             textToRead={`Welcome to ${isMath ? "Mathematics" : "English"}, ${formatGradeLabel(workingLevel)}! Tap a lesson below to begin.`}
@@ -231,8 +234,10 @@ export default function SubjectLessonsPage() {
         ) : (
           <>
             {/* Winding Learning Trail */}
-            <Card variant="cream" className="space-y-2">
+            <Card variant="cream" className={styles.trail}>
               <h2 className="font-heading text-h2 text-ink">Your Learning Trail</h2>
+              <p className="font-body text-body">{allLessons.filter(lesson => completedLessonIds.has(lesson.id)).length} of {allLessons.length} lessons completed</p>
+              <progress className={styles.progress} aria-label="Subject lesson completion" value={allLessons.filter(lesson => completedLessonIds.has(lesson.id)).length} max={Math.max(1, allLessons.length)} />
               <ProgressTrail
                 nodes={trailNodes}
                 onNodeClick={(node) => router.push(`/child/lesson/${node.id}`)}
@@ -240,9 +245,9 @@ export default function SubjectLessonsPage() {
             </Card>
 
             {/* Topics and Lessons List */}
-            <section aria-label="Topics and lessons" className="space-y-6">
+            <section aria-label="Topics and lessons" className={styles.topics}>
               {topicGroups.map((group) => (
-                <div key={group.id} className="space-y-3">
+                <div key={group.id} className={styles.topic}>
                   <div className="space-y-1">
                     {group.strandTitle && (
                       <span className="font-body text-caption text-ink-soft block">
@@ -257,14 +262,14 @@ export default function SubjectLessonsPage() {
                     )}
                   </div>
 
-                  <div className="space-y-4">
+                  <div className={styles.lessons}>
                     {group.lessons.map((lesson) => {
                       const isDone = completedLessonIds.has(lesson.id);
                       return (
                         <Card
                           key={lesson.id}
                           variant={isMath ? "coral-tint" : "teal-tint"}
-                          className="flex flex-col gap-4"
+                          className={styles.lesson}
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="space-y-1">
@@ -303,7 +308,7 @@ export default function SubjectLessonsPage() {
                               variant={isMath ? "subject-math" : "subject-english"}
                               size="main"
                               icon={<PlayIcon size={20} />}
-                              className="w-full"
+                              className={styles.action}
                             >
                               {isDone ? "Play Lesson Again" : "Start Lesson"}
                             </Button>
@@ -317,11 +322,11 @@ export default function SubjectLessonsPage() {
             </section>
           </>
         )}
-      </div>
+      </main>
 
       <footer className="pt-6 pb-2 text-center">
         <p className="font-body text-caption text-ink-soft">
-          KidHubby Guided Learning • Hand-Curated Lessons
+          Kidzilla Guided Learning • Hand-Curated Lessons
         </p>
       </footer>
     </div>

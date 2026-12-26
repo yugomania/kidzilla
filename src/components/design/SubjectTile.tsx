@@ -25,7 +25,10 @@ export function SubjectTile({
   className = "",
 }: SubjectTileProps) {
   const isMath = subject === "maths";
-  const bgClass = isMath ? "bg-coral" : "bg-teal";
+  // Soft coral tint (11.86:1 ink contrast) & teal tint (12.32:1 ink contrast)
+  const themeClass = isMath
+    ? "bg-coral-tint border-coral hover:bg-coral/40"
+    : "bg-teal-tint border-teal hover:bg-teal/20";
 
   return (
     <div
@@ -38,11 +41,10 @@ export function SubjectTile({
           onClick?.();
         }
       }}
-      className={`min-h-[140px] rounded-lg border-3 border-ink shadow-md p-6 text-ink flex flex-col justify-between cursor-pointer select-none text-left focus-ring motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out active:translate-y-[5px] active:shadow-none ${bgClass} ${className}`}
+      className={`min-h-[140px] rounded-lg border-2 shadow-soft p-6 text-ink flex flex-col justify-between cursor-pointer select-none text-left focus-ring motion-safe:transition-all motion-safe:duration-press motion-safe:ease-press active:translate-y-[2px] ${themeClass} ${className}`}
     >
-      {/* Top Header with Icon and Room Name */}
-      <div className="flex items-start justify-between">
-        <div className="w-12 h-12 rounded-md bg-cream border-2 border-ink flex items-center justify-center shrink-0">
+      <div className="flex items-start justify-between gap-3">
+        <div className="w-12 h-12 rounded-md bg-paper border-2 border-ink flex items-center justify-center shrink-0">
           {isMath ? (
             <MathWorkshopIcon size={28} className="text-ink" />
           ) : (
@@ -50,32 +52,30 @@ export function SubjectTile({
           )}
         </div>
 
-        <span className="text-caption font-heading font-semibold uppercase tracking-wider px-3 py-1 bg-cream border-2 border-ink rounded-full">
+        <span className="text-caption font-heading font-semibold uppercase tracking-wider px-3 py-1 bg-paper border-2 border-lavender-border rounded-full text-deep-purple">
           {roomName}
         </span>
       </div>
 
-      {/* Title & Progress Trail */}
-      <div className="mt-4 flex items-end justify-between">
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-h2 font-heading leading-tight">{title}</h2>
-          <p className="text-caption font-body mt-1">
+          <h2 className="text-h2 font-heading leading-tight text-deep-purple">{title}</h2>
+          <p className="text-caption font-body mt-1 text-ink">
             {isMath ? "Puzzles, counting & numbers" : "Stories, phonics & words"}
           </p>
         </div>
 
-        {/* Mini progress trail preview */}
-        <div className="flex items-center gap-1.5 bg-cream/90 border-2 border-ink px-2.5 py-1.5 rounded-full shrink-0">
+        <div className="flex items-center gap-1.5 bg-paper border-2 border-lavender-border px-2.5 py-1.5 rounded-full shrink-0">
           {Array.from({ length: totalNodesCount }).map((_, i) => {
             const isDone = i < completedNodesCount;
             return (
               <span
                 key={i}
-                className={`w-4 h-4 rounded-full border border-ink flex items-center justify-center ${
-                  isDone ? "bg-sun text-ink" : "bg-cream"
+                className={`w-5 h-5 rounded-full border-2 border-ink flex items-center justify-center ${
+                  isDone ? "bg-gold text-ink" : "bg-cream"
                 }`}
               >
-                {isDone && <CheckIcon size={10} />}
+                {isDone && <CheckIcon size={12} />}
               </span>
             );
           })}

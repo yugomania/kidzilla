@@ -1,0 +1,73 @@
+.panel {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-md);
+  background: var(--kz-lavender);
+  color: var(--kz-ink);
+  box-shadow: var(--kz-shadow-soft);
+}
+
+.intro {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.intro h2 {
+  font-family: var(--font-fredoka), sans-serif;
+  font-size: 24px;
+  color: var(--kz-deep-purple);
+}
+
+.owl {
+  width: clamp(64px, 22%, 100px);
+  height: auto;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.actions button {
+  flex: 1 1 160px;
+  min-height: 48px;
+  padding: 12px 16px;
+  background: var(--kz-purple);
+  color: var(--kz-paper);
+  border: 2px solid var(--kz-deep-purple);
+  border-radius: var(--kz-radius-sm);
+  font-family: var(--font-fredoka), sans-serif;
+  font-size: 18px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--kz-duration-press) ease-out;
+}
+
+.actions button:hover:not(:disabled) {
+  background: var(--kz-deep-purple);
+}
+
+.actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.answer {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-sm);
+}
+
+/* Minimum 16px font size enforced across all child-facing copy */
+.answer small {
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--kz-ink-soft);
+}

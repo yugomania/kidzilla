@@ -1,0 +1,333 @@
+.shell {
+  display: grid;
+  grid-template-columns: 1fr;
+  min-height: 100vh;
+  width: 100%;
+  background: var(--kz-cream);
+  color: var(--kz-ink);
+  overflow-x: clip;
+}
+
+.sidebar {
+  background: var(--kz-lavender);
+  border-bottom: 2px solid var(--kz-lavender-border);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-fredoka), sans-serif;
+  font-size: 28px;
+  color: var(--kz-deep-purple);
+  text-decoration: none;
+  min-height: 48px;
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.navLink,
+.logoutBtn {
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--kz-radius-sm);
+  font-family: var(--font-fredoka), sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--kz-deep-purple);
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--kz-duration-press) ease-out,
+    color var(--kz-duration-press) ease-out,
+    border-color var(--kz-duration-press) ease-out;
+  white-space: nowrap;
+}
+
+.navLink:hover,
+.navLinkActive {
+  background: var(--kz-purple);
+  border-color: var(--kz-deep-purple);
+  color: var(--kz-paper);
+}
+
+.logoutBtn {
+  background: transparent;
+  border-color: var(--kz-deep-purple);
+  color: var(--kz-deep-purple);
+}
+
+.logoutBtn:hover:not(:disabled) {
+  background: var(--kz-coral-tint);
+  border-color: var(--kz-coral);
+  color: var(--kz-ink);
+}
+
+.main {
+  min-width: 0;
+  padding: clamp(16px, 3vw, 40px);
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+}
+
+.heroHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: clamp(20px, 3vw, 28px);
+  border-radius: var(--kz-radius-lg);
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  box-shadow: var(--kz-shadow-soft);
+}
+
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 16px;
+}
+
+.metricCard {
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-md);
+  box-shadow: var(--kz-shadow-soft);
+  padding: 20px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.metricLavender {
+  background: var(--kz-lavender);
+}
+
+.metricGold {
+  background: var(--kz-gold-tint);
+  border-color: var(--kz-gold);
+}
+
+.metricForest {
+  background: var(--kz-forest-tint);
+  border-color: var(--kz-forest);
+}
+
+.metricTeal {
+  background: var(--kz-teal-tint);
+  border-color: var(--kz-teal);
+}
+
+.section {
+  display: grid;
+  gap: 16px;
+  scroll-margin-top: 24px;
+}
+
+.sectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panelCard {
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-md);
+  box-shadow: var(--kz-shadow-soft);
+  padding: clamp(18px, 3vw, 24px);
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.childrenGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+
+.childCard {
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-md);
+  box-shadow: var(--kz-shadow-soft);
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.childCardActive {
+  border-color: var(--kz-purple);
+  background: var(--kz-lavender);
+}
+
+.childSwitcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.selected {
+  background: var(--kz-purple);
+  color: var(--kz-paper);
+  border-color: var(--kz-deep-purple);
+}
+
+.unselected {
+  background: var(--kz-paper);
+  color: var(--kz-ink);
+  border-color: var(--kz-lavender-border);
+}
+
+/* Weekly activity bar chart */
+.weekChart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  padding-top: 8px;
+}
+
+.weekBarCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.weekBarTrack {
+  width: 100%;
+  max-width: 44px;
+  height: 112px;
+  border-radius: 10px;
+  background: var(--kz-cream);
+  border: 2px solid var(--kz-lavender-border);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.weekBarFill {
+  width: 100%;
+  background: var(--kz-purple);
+  border-radius: 6px 6px 0 0;
+  min-height: 0;
+  transition: height var(--kz-duration-transition) ease-out;
+}
+
+.weekBarLabel {
+  font-family: var(--font-fredoka), sans-serif;
+  font-size: 16px;
+  color: var(--kz-ink-soft);
+  text-align: center;
+}
+
+.weekBarVal {
+  font-family: var(--font-andika), sans-serif;
+  font-size: 16px;
+  color: var(--kz-ink);
+  text-align: center;
+}
+
+.twoCol {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+.badgeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+}
+
+.field {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  background: var(--kz-cream);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-sm);
+  font-family: var(--font-andika), sans-serif;
+  font-size: 16px;
+  color: var(--kz-ink);
+}
+
+.field:focus {
+  border-color: var(--kz-purple);
+}
+
+.sidebarFooter {
+  display: none;
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 2px solid var(--kz-lavender-border);
+}
+
+@media (min-width: 768px) {
+  .twoCol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .shell {
+    grid-template-columns: 264px minmax(0, 1fr);
+  }
+  .sidebar {
+    border-bottom: 0;
+    border-right: 2px solid var(--kz-lavender-border);
+    padding: 24px 20px;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    min-height: 100vh;
+  }
+  .nav {
+    flex-direction: column;
+  }
+  .navLink,
+  .logoutBtn {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .sidebarFooter {
+    display: grid;
+    gap: 12px;
+  }
+}

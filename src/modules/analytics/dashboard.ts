@@ -6,6 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getLocalDateString } from "@/modules/sessions";
 import type {
+  BadgeRow,
   ChildDailySummaryRow,
   ChildObjectiveSummaryRow,
   GradeLevel,
@@ -77,6 +78,9 @@ export interface DashboardChildData {
   lessonsCompletedTotal: number;
   activeMinutesToday: number;
   activeMinutesThisWeek: number;
+  starsTotal: number;
+  pointsTotal: number;
+  badges: BadgeRow[];
   subjectScores: DashboardSubjectScore[];
   objectives: DashboardObjectiveItem[];
   strengths: DashboardObjectiveItem[];
@@ -280,6 +284,8 @@ export async function fetchParentDashboardData(params: {
     { data: objSummaryRows },
     { data: proposalRows },
     { data: subjectLevelRows },
+    { data: badgeRows },
+    { data: ledgerRows },
   ] = await Promise.all([
     params.supabase
       .from("child_daily_summary")
@@ -299,6 +305,15 @@ export async function fetchParentDashboardData(params: {
     params.supabase
       .from("child_subject_levels")
       .select("child_id, subject_code, working_level")
+      .in("child_id", childIds),
+    params.supabase
+      .from("badges")
+      .select("*")
+      .in("child_id", childIds)
+      .order("earned_at", { ascending: false }),
+    params.supabase
+      .from("points_ledger")
+      .select("child_id, points, stars")
       .in("child_id", childIds),
   ]);
 
@@ -373,6 +388,14 @@ export async function fetchParentDashboardData(params: {
     const childProposals = (proposalRows ?? []).filter(
       (p) => p.child_id === cid
     ) as WorkingLevelProposalRow[];
+    const childBadges = (badgeRows ?? []).filter((b) => b.child_id === cid) as BadgeRow[];
+    const childLedger = (ledgerRows ?? []).filter((l) => l.child_id === cid) as Array<{
+      child_id: string;
+      points: number;
+      stars: number;
+    }>;
+    const starsTotal = childLedger.reduce((sum, row) => sum + Number(row.stars ?? 0), 0);
+    const pointsTotal = childLedger.reduce((sum, row) => sum + Number(row.points ?? 0), 0);
 
     const lessonsCompletedTotal = childDaily.reduce(
       (sum, row) => sum + Number(row.lessons_completed ?? 0),
@@ -459,6 +482,9 @@ export async function fetchParentDashboardData(params: {
       lessonsCompletedTotal,
       activeMinutesToday,
       activeMinutesThisWeek,
+      starsTotal,
+      pointsTotal,
+      badges: childBadges,
       subjectScores,
       objectives,
       strengths,

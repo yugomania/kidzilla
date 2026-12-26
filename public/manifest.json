@@ -1,11 +1,11 @@
 {
-  "name": "KidHubby",
-  "short_name": "KidHubby",
-  "description": "Guided tutoring platform for children aged 5 to 8 (Grades 1 to 3)",
+  "name": "Kidzilla",
+  "short_name": "Kidzilla",
+  "description": "Guided learning adventures for children aged 5 to 8 (Grades 1 to 3)",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F0F9FF",
-  "theme_color": "#2563EB",
+  "background_color": "#FFF8E7",
+  "theme_color": "#68429A",
   "orientation": "portrait",
   "icons": [
     {
