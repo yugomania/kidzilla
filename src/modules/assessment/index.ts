@@ -129,11 +129,13 @@ export function evaluateAnswer(
   const formattedCorrect = String(correctAnswer).trim().toLowerCase();
 
   if (type === "number_entry") {
-    const numGiven = parseFloat(formattedGiven);
-    const numCorrect = parseFloat(formattedCorrect);
-    if (!Number.isNaN(numGiven) && !Number.isNaN(numCorrect)) {
-      return numGiven === numCorrect;
+    const numericPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+    if (!numericPattern.test(formattedGiven) || !numericPattern.test(formattedCorrect)) {
+      return false;
     }
+    const numGiven = Number(formattedGiven);
+    const numCorrect = Number(formattedCorrect);
+    return Number.isFinite(numGiven) && Number.isFinite(numCorrect) && numGiven === numCorrect;
   }
 
   return formattedGiven === formattedCorrect;

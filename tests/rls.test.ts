@@ -729,13 +729,17 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         .eq("id", unapprovedResource!.id);
       expect(parentSeenPendingRes).toHaveLength(0);
 
-      // Non-admin CAN read approved questions and objective_prerequisites
+      // Non-admin cannot read question keys; approved questions are retrieved by the server.
       const { data: approvedQuestions, error: readQErr } = await parentUser.client
         .from("questions")
         .select("id, status");
       expect(readQErr).toBeNull();
-      expect((approvedQuestions ?? []).length).toBeGreaterThanOrEqual(6);
-      expect(approvedQuestions?.every((q) => q.status === "approved")).toBe(true);
+      expect(approvedQuestions).toHaveLength(0);
+      const { data: serverQuestions, error: serverQuestionError } = await serviceClient
+        .from("questions").select("id, status").eq("status", "approved");
+      expect(serverQuestionError).toBeNull();
+      expect((serverQuestions ?? []).length).toBeGreaterThanOrEqual(6);
+      expect(serverQuestions?.every((q) => q.status === "approved")).toBe(true);
 
       const { error: readPrereqErr } = await parentUser.client
         .from("objective_prerequisites")
@@ -870,7 +874,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const sampleLessonId = "00000001-0000-0000-0000-000000000001";
     const sampleQuestionId = "f0000001-0000-0000-0000-000000000001";
 
-    // Parent A can insert and read attempts & learning_events for their own child
+    // Parent A may record transitions, but only the server may record assessment results.
     const { data: eventRow, error: evErr } = await parentA.client
       .from("learning_events")
       .insert({
@@ -883,7 +887,13 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       .single();
     expect(evErr).toBeNull();
 
-    const { data: attemptRow, error: attErr } = await parentA.client
+    const { error: forgedAttempt } = await parentA.client.from("attempts").insert({ child_id: childA!.id, lesson_id: sampleLessonId, question_id: sampleQuestionId, given_answer: "3", is_correct: true });
+    expect(forgedAttempt).not.toBeNull();
+    const { error: forgedEvent } = await parentA.client.from("learning_events").insert({ child_id: childA!.id, lesson_id: sampleLessonId, event_type: "practice_attempt", payload: { isCorrect: true } });
+    expect(forgedEvent).not.toBeNull();
+    const { data: hiddenQuestions } = await parentA.client.from("questions").select("correct_answer").eq("id", sampleQuestionId);
+    expect(hiddenQuestions).toHaveLength(0);
+    const { data: attemptRow, error: attErr } = await serviceClient
       .from("attempts")
       .insert({
         child_id: childA!.id,
@@ -1263,8 +1273,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       .single();
 
     try {
-      const bundle = await fetchLessonBundle(
-        parentUser.client,
+      const bundle = await fetchLessonBundle(serviceClient,
         "00000001-0000-0000-0000-000000000001"
       );
       expect(bundle).not.toBeNull();
@@ -1292,7 +1301,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
       for (const q of bundle!.practiceQuestions) {
         await recordQuestionAttempt({
-          supabase: parentUser.client,
+          supabase: serviceClient,
           activeChildId: child!.id,
           targetChildId: child!.id,
           lessonId: bundle!.id,
@@ -1305,7 +1314,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
       for (const q of bundle!.assignmentQuestions) {
         await recordQuestionAttempt({
-          supabase: parentUser.client,
+          supabase: serviceClient,
           activeChildId: child!.id,
           targetChildId: child!.id,
           lessonId: bundle!.id,
@@ -1550,7 +1559,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(dupRankErr).not.toBeNull();
 
       // Child lesson bundle now reads the newly approved primary and backup videos
-      const bundle = await fetchLessonBundle(nonAdmin.client, tempLesson!.id);
+      const bundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
       expect(bundle?.primaryYoutubeId).toBe("vidValid0001");
       expect(bundle?.fallbackYoutubeId).toBe("vidValid0002");
 
@@ -1560,7 +1569,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         lessonId: tempLesson!.id,
         orderedCandidateIds: [cand2.id, cand1.id],
       });
-      const swappedBundle = await fetchLessonBundle(nonAdmin.client, tempLesson!.id);
+      const swappedBundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
       expect(swappedBundle?.primaryYoutubeId).toBe("vidValid0002");
       expect(swappedBundle?.fallbackYoutubeId).toBe("vidValid0001");
 
@@ -1581,7 +1590,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(staleRows?.every((r) => r.status === "stale")).toBe(true);
 
       // Child player no longer receives stale videos
-      const staleBundle = await fetchLessonBundle(nonAdmin.client, tempLesson!.id);
+      const staleBundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
       expect(staleBundle?.primaryYoutubeId).toBeNull();
     } finally {
       await serviceClient.from("api_usage").delete().eq("date", testDate);
@@ -1731,7 +1740,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         .update({ status: "rejected", rejection_reason: "Too vague" })
         .eq("id", otherQuestion.id);
 
-      const childBundle = await fetchLessonBundle(parentA.client, tempLesson!.id);
+      const childBundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
       expect(childBundle?.practiceQuestions.length ?? 0).toBe(0);
       expect(childBundle?.assignmentQuestions).toHaveLength(1);
       expect(childBundle?.assignmentQuestions[0].id).toBe(matchQuestion.id);
@@ -1783,7 +1792,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       // 3. Recording 4 correct attempts moves mastery to 'secure' without auto-changing working level
       for (let i = 0; i < 4; i++) {
         await recordQuestionAttempt({
-          supabase: parentA.client,
+          supabase: serviceClient,
           activeChildId: childA!.id,
           targetChildId: childA!.id,
           lessonId: tempLesson!.id,
@@ -2076,7 +2085,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       // Record attempts -> mastery & run projection twice (idempotent!)
       for (let i = 0; i < 4; i++) {
         await recordQuestionAttempt({
-          supabase: parentA.client,
+          supabase: serviceClient,
           activeChildId: childA1!.id,
           targetChildId: childA1!.id,
           lessonId: adminLesson!.id,
@@ -2877,6 +2886,252 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
       if (prevService === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
       else process.env.SUPABASE_SERVICE_ROLE_KEY = prevService;
+    }
+  });
+
+  it("enforces verified assessment migrations, save_verified_attempt RPC idempotency/conflict, and access restrictions", async () => {
+    const suffix = Date.now();
+    const parentEmail = `rls-verified-attempt-${suffix}@example.com`;
+    const parent = await createTestUserClient(
+      config,
+      serviceClient,
+      parentEmail,
+      "parent",
+      cleanupUserIds
+    );
+
+    const { data: lessonRow, error: lessonErr } = await serviceClient
+      .from("lessons")
+      .insert({
+        topic_id: "d0000000-0000-0000-0000-000000000001",
+        title: "Verified Attempt RPC Integration Test",
+        short_explanation: "Practice and assignment verification.",
+        is_sample: false,
+      })
+      .select()
+      .single();
+    expect(lessonErr).toBeNull();
+    expect(lessonRow).not.toBeNull();
+
+    try {
+      const { error: consentErr } = await parent.client.from("consents").insert({
+        parent_id: parent.userId,
+        consent_version: "placeholder-0.1",
+      });
+      expect(consentErr).toBeNull();
+
+      const { data: child, error: childErr } = await parent.client
+        .from("children")
+        .insert({
+          parent_id: parent.userId,
+          first_name: "Amara",
+          avatar: "avatar_owl",
+          grade_level: "grade_1",
+          daily_time_limit_minutes: 20,
+        })
+        .select()
+        .single();
+      expect(childErr).toBeNull();
+      expect(child).not.toBeNull();
+
+      const [{ data: practiceQ, error: pqErr }, { data: assignmentQ, error: aqErr }, { data: draftQ, error: dqErr }] =
+        await Promise.all([
+          serviceClient
+            .from("questions")
+            .insert({
+              lesson_id: lessonRow!.id,
+              type: "number_entry",
+              prompt: "What is 2 + 2?",
+              options: [],
+              correct_answer: "4",
+              explanation: "2 + 2 equals 4.",
+              is_assignment: false,
+              status: "approved",
+            })
+            .select()
+            .single(),
+          serviceClient
+            .from("questions")
+            .insert({
+              lesson_id: lessonRow!.id,
+              type: "number_entry",
+              prompt: "What is 5 - 2?",
+              options: [],
+              correct_answer: "3",
+              explanation: "5 - 2 equals 3.",
+              is_assignment: true,
+              status: "approved",
+            })
+            .select()
+            .single(),
+          serviceClient
+            .from("questions")
+            .insert({
+              lesson_id: lessonRow!.id,
+              type: "true_false",
+              prompt: "Draft question must be rejected by RPC.",
+              options: ["True", "False"],
+              correct_answer: "True",
+              explanation: "Not approved.",
+              is_assignment: false,
+              status: "draft",
+            })
+            .select()
+            .single(),
+        ]);
+      expect(pqErr).toBeNull();
+      expect(aqErr).toBeNull();
+      expect(dqErr).toBeNull();
+
+      // 1. Non-admin cannot read questions (incl. correct_answer/explanation)
+      const { data: hiddenQs, error: hiddenQErr } = await parent.client
+        .from("questions")
+        .select("id, correct_answer, explanation")
+        .eq("lesson_id", lessonRow!.id);
+      expect(hiddenQErr).toBeNull();
+      expect(hiddenQs).toHaveLength(0);
+
+      // 2. Non-admin cannot insert directly into attempts or forge assessment learning_events
+      const { error: directAttemptErr } = await parent.client.from("attempts").insert({
+        child_id: child!.id,
+        lesson_id: lessonRow!.id,
+        question_id: practiceQ!.id,
+        given_answer: "4",
+        is_correct: true,
+      });
+      expect(directAttemptErr).not.toBeNull();
+
+      const { error: forgedPracticeEventErr } = await parent.client
+        .from("learning_events")
+        .insert({
+          child_id: child!.id,
+          lesson_id: lessonRow!.id,
+          event_type: "practice_attempt",
+          payload: { questionId: practiceQ!.id, isCorrect: true },
+        });
+      expect(forgedPracticeEventErr).not.toBeNull();
+
+      const { error: forgedAssignmentEventErr } = await parent.client
+        .from("learning_events")
+        .insert({
+          child_id: child!.id,
+          lesson_id: lessonRow!.id,
+          event_type: "assignment_completed",
+          payload: { questionId: assignmentQ!.id, isCorrect: true },
+        });
+      expect(forgedAssignmentEventErr).not.toBeNull();
+
+      // 3. Authenticated user cannot execute save_verified_attempt RPC
+      const subPractice = crypto.randomUUID();
+      const subAssignment = crypto.randomUUID();
+      const subDraft = crypto.randomUUID();
+      const { error: authRpcErr } = await parent.client.rpc("save_verified_attempt", {
+        p_child_id: child!.id,
+        p_lesson_id: lessonRow!.id,
+        p_question_id: practiceQ!.id,
+        p_submission_id: subPractice,
+        p_given_answer: "4",
+        p_is_correct: true,
+      });
+      expect(authRpcErr).not.toBeNull();
+
+      // 4. Draft question rejected by RPC with no persisted attempt or event
+      const { error: draftRpcErr } = await serviceClient.rpc("save_verified_attempt", {
+        p_child_id: child!.id,
+        p_lesson_id: lessonRow!.id,
+        p_question_id: draftQ!.id,
+        p_submission_id: subDraft,
+        p_given_answer: "True",
+        p_is_correct: true,
+      });
+      expect(draftRpcErr).not.toBeNull();
+      expect(draftRpcErr!.message).toMatch(/Question unavailable/i);
+
+      // 5. Atomic persistence: approved practice question (correct) + assignment question (incorrect)
+      const { data: practiceRes, error: practiceRpcErr } = await serviceClient.rpc(
+        "save_verified_attempt",
+        {
+          p_child_id: child!.id,
+          p_lesson_id: lessonRow!.id,
+          p_question_id: practiceQ!.id,
+          p_submission_id: subPractice,
+          p_given_answer: "4",
+          p_is_correct: true,
+        }
+      );
+      expect(practiceRpcErr).toBeNull();
+      expect(practiceRes).toBe(true);
+
+      const { data: assignmentRes, error: assignmentRpcErr } = await serviceClient.rpc(
+        "save_verified_attempt",
+        {
+          p_child_id: child!.id,
+          p_lesson_id: lessonRow!.id,
+          p_question_id: assignmentQ!.id,
+          p_submission_id: subAssignment,
+          p_given_answer: "99",
+          p_is_correct: false,
+        }
+      );
+      expect(assignmentRpcErr).toBeNull();
+      expect(assignmentRes).toBe(false);
+
+      // 6. Duplicate identical submission_id is idempotent (no extra attempt or event)
+      const { data: replayRes, error: replayRpcErr } = await serviceClient.rpc(
+        "save_verified_attempt",
+        {
+          p_child_id: child!.id,
+          p_lesson_id: lessonRow!.id,
+          p_question_id: practiceQ!.id,
+          p_submission_id: subPractice,
+          p_given_answer: "4",
+          p_is_correct: true,
+        }
+      );
+      expect(replayRpcErr).toBeNull();
+      expect(replayRes).toBe(true);
+
+      // 7. Conflicting submission_id reuse is rejected with no extra rows
+      const { error: conflictRpcErr } = await serviceClient.rpc("save_verified_attempt", {
+        p_child_id: child!.id,
+        p_lesson_id: lessonRow!.id,
+        p_question_id: practiceQ!.id,
+        p_submission_id: subPractice,
+        p_given_answer: "9",
+        p_is_correct: false,
+      });
+      expect(conflictRpcErr).not.toBeNull();
+      expect(conflictRpcErr!.message).toMatch(/Submission identifier already used/i);
+
+      // 8. Verify exact persisted counts and event types
+      const [{ data: savedAttempts }, { data: savedEvents }] = await Promise.all([
+        serviceClient
+          .from("attempts")
+          .select("id, question_id, submission_id, given_answer, is_correct")
+          .eq("child_id", child!.id)
+          .eq("lesson_id", lessonRow!.id),
+        serviceClient
+          .from("learning_events")
+          .select("id, event_type, payload")
+          .eq("child_id", child!.id)
+          .eq("lesson_id", lessonRow!.id),
+      ]);
+      expect(savedAttempts).toHaveLength(2);
+      expect(
+        savedAttempts?.find((a) => a.question_id === practiceQ!.id)?.submission_id
+      ).toBe(subPractice);
+      expect(
+        savedAttempts?.find((a) => a.question_id === assignmentQ!.id)?.is_correct
+      ).toBe(false);
+
+      const practiceEvents = (savedEvents ?? []).filter((e) => e.event_type === "practice_attempt");
+      const assignmentEvents = (savedEvents ?? []).filter(
+        (e) => e.event_type === "assignment_completed"
+      );
+      expect(practiceEvents).toHaveLength(1);
+      expect(assignmentEvents).toHaveLength(1);
+    } finally {
+      await serviceClient.from("lessons").delete().eq("id", lessonRow!.id);
     }
   });
 });

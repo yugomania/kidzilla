@@ -3,6 +3,11 @@
 
 export {
   CURRENT_CONSENT_VERSION,
+  evaluateParentalConsent,
+  checkParentCurrentConsent,
+  type ConsentDenialReason,
+  type ConsentRowInput,
+  type ConsentEvaluation,
   type ConsentRecord,
   type ConsentCheckResult,
 } from "./consent";

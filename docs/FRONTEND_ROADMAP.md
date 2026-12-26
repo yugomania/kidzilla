@@ -151,7 +151,6 @@ Defined in `docs/DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, and `s
 - Keep `/auth/login` free of client-side minimum-length blocking for backwards compatibility.
 
 ### Remaining Hardcoded Colours (Scheduled for Later Frontend Milestones)
-- `src/app/child/subject/[subjectCode]/subject.module.css`
 - `src/app/child/lesson/[lessonId]/lesson.module.css`
 - `src/app/onboarding/onboarding.module.css`
 
@@ -177,3 +176,81 @@ Defined in `docs/DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, and `s
 
 ### Features Awaiting Live Database Integration
 - Real parent auth session, `consents` rows, `children` / `child_subject_levels` CRUD, `child_daily_summary` / `child_objective_summary` projections, `badges` / `points_ledger` reads, `working_level_proposals` accept/dismiss, `/api/family/enter-child-mode`, `/api/family/settings`, `/api/family/children/[id]` deletion, and deferred `tests/rls.test.ts` (`16` DB integration tests — pending Docker/local Supabase).
+
+## 11. Milestone 11E — Children's Home Dashboard & Subject/Lesson Selection (Final Acceptance Audit Complete, Uncommitted)
+
+### Implemented Features
+- **Pure curriculum progression & extensible subject metadata (`src/modules/curriculum/progression.ts`):** Re-exported through `@/modules/curriculum` with `computeLessonProgression`, `selectContinueLearningTarget`, `getSubjectDisplayMeta` (supports Mathematics, English, and clean fallbacks for future subjects), and `formatGradeLevelLabel`. Covered by `src/modules/curriculum/progression.test.ts` (`11/11` tests including subject isolation, working-level transition isolation, replayability/eligibility, and immutability).
+- **Shared child navigation (`src/components/ChildNavBar.tsx`):** Accessible, large-touch-target (`>= 48px`) navigation with **Home**, **Subjects**, **My Achievements**, `StarCounter`, and **Parents** (always opens `ParentGateModal` for secure exit to Parent Mode).
+- **Tokenised design components (`SubjectTile.tsx`, `ProgressTrail.tsx`):** Widened `SubjectTile` to support extensible subjects, working-level pills, and dot caps (max 6 dots + `+N`). Updated `ProgressTrail` to unified `var(--kz-*)` tokens with `disabled`/`aria-disabled` locked nodes, and **removed continuous `animate-pulse` from the Next Up node** in favour of a stable purple circle, crisp gold ring (`ring-4 ring-gold`), and gold star icon.
+- **Shared `ChildHomeView.tsx` & `ChildSubjectView.tsx`:** Reused identically by production (`/child/home`, `/child/subject/[subjectCode]`) and isolated development previews (`/preview/child-home`, `/preview/subject`):
+  - Personalised welcome card (avatar, first name, encouraging message, stars, stickers, streak, points, `SpeakerButton`, Dino mascot).
+  - Prominent **Continue Learning** card driven by `selectContinueLearningTarget` (with honest All Caught Up / Empty states, zero fabricated production progress).
+  - Data-driven **Subject Selection** cards (Number Workshop / Story Treehouse, extensible for future subjects) and **Learning Journey** preview with 3-state legend.
+  - Subject rooms displaying Working Level badge, accessible `role="progressbar"`, `ProgressTrail`, and ordered topic/lesson cards distinguishing **Completed** (`Play Lesson Again`), **Next Up / Available** (`Start Lesson`), and **Locked** (genuinely `disabled`, non-navigable, friendly unlock hint).
+  - Explicit Loading, Empty, Error (with Retry), and `DailyLimitScreen` states.
+- **Zero hardcoded colours or `!important` overrides:** Upgraded `src/app/child/home/home.module.css` and fully rewrote `src/app/child/subject/[subjectCode]/subject.module.css` to strictly use `var(--kz-*)` design tokens.
+
+### Progression Rules & Authoritative Sources
+- **Authoritative curriculum & working levels:** `fetchLessonsForChildSubject` (`src/modules/curriculum/index.ts`) resolves `child_subject_levels.working_level` per child and subject (falling back to `schoolGrade` only when no row exists) and loads ordered `levels → subjects → strands → topics → lessons`.
+- **Authoritative completion history:** Production pages read append-only `learning_events` scoped by `child_id` (`lesson_completed` or `step_transition` with `toStep === "completed"`).
+- **Presentation-layer scope:** `computeLessonProgression` and `selectContinueLearningTarget` are pure ordering/presentation helpers. They do **not** override `child_subject_levels` resolution, advisory mastery updates (`src/modules/assessment/mastery.ts`), or `objective_prerequisites` revision suggestions (`src/modules/analytics/dashboard.ts`). Completed lessons remain replayable; locked lessons remain non-interactive in dashboard and subject UI controls; Continue Learning only targets the first `"available"` lesson.
+
+### Child Safety Verification
+- **Child Mode isolation (`src/middleware.ts`):** Enforces `HttpOnly` `kidhubby_active_child_id` cookie owned by `user.id` across `/child/*`; blocks `/dashboard`, `/family`, `/onboarding`, `/admin`, and `/api/family/*` (except `/api/family/exit-child-mode`) while Child Mode is active (`403` for API, redirect to `/child/home` for pages).
+- **Active child ownership:** `/api/child/active-child` validates `children.parent_id === user.id` and `canAccessChildProfile` server-side before returning the active profile; client pages re-check ownership.
+- **Parent Gate unlock:** `ParentGateModal` submits to `/api/family/exit-child-mode`, which verifies the arithmetic answer server-side before clearing the cookie.
+- **Daily learning limits:** Enforced in `ChildHomeView` (disables Start Next Lesson CTA + calm notice), `ChildSubjectView` (`DailyLimitScreen`), and `performLessonTransition` (`enforceDailyTimeLimit`).
+- **Zero synthetic fixtures in production:** `git grep` confirmed `fixtures` is imported **only** under `src/app/preview/*` (which returns `HTTP 404` in production).
+
+### Security & Learning-Integrity Corrections Implemented (Milestone 11E Follow-Up)
+- **Authoritative Server-Side Lesson Eligibility (`src/modules/curriculum/eligibility.ts` + `src/lib/supabase/child-access.ts`):**
+  - `evaluateLessonEligibility` enforces valid UUID lesson ID (`400`), lesson existence (`404`), current subject working level (`403 wrong_working_level`), sequential progression within that working level (`403 lesson_locked`, completed lessons remain replayable), and daily learning limits (`403 daily_limit_reached`, allowing active in-progress `practising`/`assignment` steps to finish cleanly).
+  - Protected server endpoints: `GET /api/child/lessons/[lessonId]`, `POST /api/child/lessons/[lessonId]/transition`, `POST /api/child/lessons/[lessonId]/attempt` (server-side answer evaluation via `evaluateAnswer`), and refactored `POST /api/child/tutor`. Denied responses never include lesson content.
+  - `src/app/child/lesson/[lessonId]/page.tsx` now hydrates, transitions, and submits attempts strictly through these server endpoints instead of direct client-side curriculum/assessment writes (reducing First Load JS from `213 kB` to `137 kB`).
+  - *Policy nuance:* Sequential completion within the child's current subject `working_level` is enforced server-side (matching the Milestone 11E UI); `objective_prerequisites` and mastery remain advisory for revision suggestions and working-level proposals per PRD §8.4.
+- **Current-Version Parental Consent Enforcement (`src/modules/identity/consent.ts`):**
+  - Added `evaluateParentalConsent` and `checkParentCurrentConsent` (fails closed on query error; handles `missing`, `outdated`, and `revoked` statuses).
+  - Enforced consistently across `POST /api/family/enter-child-mode`, `GET /api/child/active-child`, all child lesson/transition/attempt/tutor APIs, `/onboarding/consent`, `/family`, `/dashboard` (also fixing the `consented_at` → `agreed_at` column bug), `/auth/login`, and `/auth/callback`.
+  - When consent becomes missing/outdated/revoked during an active Child Mode session, the server returns `403 CONSENT_REQUIRED` and **preserves `ACTIVE_CHILD_COOKIE`** so the child cannot bypass Parent Gate; child pages render `ConsentRenewalRequiredScreen` requiring `ParentGateModal` before navigating to `/onboarding/consent`.
+- **Minor Branding Correction:** Replaced `"KidHubby Treehouse Sticker Book"` with `"Kidzilla Treehouse Sticker Book"` in `src/app/child/stickers/page.tsx` (footer only; no redesign).
+
+### Parent Gate Security Assessment (No Code/Migration Changes Yet)
+- The current arithmetic challenge (`src/modules/identity/parent-gate.ts`) provides **accidental-navigation friction only**, not meaningful parental authorisation:
+  - Capable 7–8 year olds, older siblings, or calculator users can solve 2-digit addition/subtraction and basic multiplication.
+  - Challenges are client-generated with no server-issued signed nonce, so a direct `POST /api/family/exit-child-mode` with any valid question/answer pair passes with zero rate-limiting or lockout.
+  - Unlocking Child Mode exposes permanent child deletion, account settings, and admin routes.
+- **Recommendation (logged in `docs/BACKLOG.md`, pending approval):** Implement a server-hashed 4–6 digit **Parent PIN** (with attempt throttling/lockout and password fallback) for exiting Child Mode, plus **Supabase password reauthentication** for high-risk actions.
+
+### Final Verification Results (After Security Hardening)
+- **Milestone 11D commit & push:** `2e38a83` fast-forward pushed (`1a06995..2e38a83`) to `origin/feat/frontend-experience`.
+- **ESLint (`npm run lint`):** **Passed** (`0` warnings / `0` errors).
+- **TypeScript (`npm run typecheck`):** **Passed** (`tsc --noEmit`, `0` errors).
+- **Sequential non-DB unit tests (`npx vitest run --exclude tests/rls.test.ts --no-file-parallelism`):** **Passed (`15/15` files, `109/109` tests, `24.65s`)** — including mocked regression tests in `src/lib/supabase/child-access.test.ts` (`8/8`), `src/modules/curriculum/eligibility.test.ts` (`7/7`), `src/modules/identity/consent.test.ts` (`5/5`), `src/modules/curriculum/progression.test.ts` (`11/11`), and `src/modules/tutor/tutor.test.ts` (`9/9`, `8900ms`). *Mocked unit/guard tests are strictly separated from live Postgres RLS verification.*
+- **Production build (`npm run build`):** **Passed** (`39` static pages; all `9` `/preview/*` routes marked `ƒ` dynamic).
+- **Production `/preview` 404 check (`next start` on `127.0.0.1:3005`):** `/` & `/auth/login` → **HTTP 200**; `/preview`, `/preview/child-home`, `/preview/subject`, and `/preview/child-home` (`RSC: 1`) → **HTTP 404**.
+- **Headless Chromium functional & accessibility audit (`360px`, `768px`, `1440px`):** `14/14` functional checks, `nextUpAnimation: "none"`, keyboard Tab focus (`solid 3px`), `prefers-reduced-motion` (`1e-05s`), `role="progressbar"` ARIA, zero overflow, zero broken images, zero touch targets `< 48px`, and zero visible fonts `< 16px` verified prior to server-route wiring.
+
+### Remaining Security Notes & Deferred Live DB Verification
+- **Postgres-level enforcement:** Direct PostgREST/Supabase client RLS policies do not yet enforce `consents.consent_version` or sequential lesson eligibility (enforced in Next.js server routes; DB-level enforcement requires an approved migration — tracked in `docs/BACKLOG.md`).
+- **Deferred live DB integration tests:** `tests/rls.test.ts` (`16` tests) and live verification of Child Mode cookies, `consents`, `child_subject_levels`, `learning_events`, `syncChildRewards`, `checkChildDailyTimeLimit`, and new `/api/child/lessons/*` endpoints remain deferred while Docker/WSL2/local Supabase are stopped.
+- **Remaining hardcoded colours:** `src/app/child/lesson/[lessonId]/lesson.module.css` (Milestone 11F) and `src/app/onboarding/onboarding.module.css`.
+
+## 12. Milestone 11E.3 — Controlled Assessment Integrity Integration Candidate (`feat/11e-assessment-integration`, Unpushed)
+
+- **Isolated worktree:** `C:\Users\PC\kidzilla-11e-integration` branched from verified CI checkpoint `d2f43b7` (original `c:\Users\PC\kidzilla` workspace and backup `C:\Users\PC\kidzilla-11e-backup-20261226` remain intact).
+- **Selectively adopted from `origin/fix/assessment-integrity` (no blind merge, no local DB migration run):**
+  - `supabase/migrations/20261217000001_verified_attempts.sql` (`attempts.submission_id`, unique `(child_id, submission_id)`, `save_verified_attempt` RPC for `service_role`)
+  - `supabase/migrations/20261217000002_assessment_access.sql` (`questions` `SELECT` restricted to `is_admin()`, `attempts` `INSERT` revoked from `anon, authenticated`, restrictive policy blocking `practice_attempt` / `assignment_completed` inserts on `learning_events`)
+  - Strict decimal validation in `src/modules/assessment/index.ts` + 17 test cases in `src/modules/assessment/assessment.test.ts`
+  - Updated `tests/rls.test.ts` assessment-access assertions & `serviceClient` helper calls
+  - Async `QuestionCard.tsx` submission with `pending` / `retry` refs (`crypto.randomUUID()` `submissionId`) and zero client-side ground-truth evaluation (preserving `QuestionCard.module.css`)
+- **Unified API contract (single authoritative surface, zero duplicate endpoints):**
+  - `GET /api/child/lessons/[lessonId]`: runs `requireEligibleChildLesson`, acquires `service_role` only after auth/ownership/consent/UUID succeed, returns `sanitizeLessonBundleForChild` (`correctAnswer: ""`, `explanation: ""`, `crypto.randomInt` shuffle for `tap_to_match`).
+  - `POST /api/child/lessons/[lessonId]/attempt`: enforces same-origin, UUIDs, eligible lesson, approved question belonging to that lesson, strict `evaluateAnswer`, atomic `save_verified_attempt` RPC (`409 SUBMISSION_CONFLICT` on conflicting `submissionId` reuse), advisory mastery refresh, and daily limit check.
+  - `POST /api/child/lessons/[lessonId]/transition`: enforces `auth.sessionProgress.currentStep === fromStep` (`409 STEP_MISMATCH`), removes trust in client-supplied `assignmentScore`, verifies assignment completeness and computes score strictly from current-run first verified attempts (`evaluateCurrentRunAssignment`), and fixes the `attempts.attempted_at` query column bug in `fetchLessonSessionProgress`.
+- **Live PostgreSQL integration test status:** `tests/rls.test.ts` now includes an explicit live Postgres test for both assessment migrations, `save_verified_attempt` atomic persistence (`attempts` + `learning_events`), duplicate `submission_id` idempotency, conflicting `submission_id` rejection, draft question rejection, and denial of direct client `attempts`/assessment-event writes and `questions` reads. **Important:** Mocked unit and route tests do **not** demonstrate PostgreSQL transaction safety, locking, or RLS enforcement; live verification requires running `tests/rls.test.ts` in CI (or local Supabase when enabled).
+- **Remaining concurrency & write-path blockers (for Milestone 11E.4 — requires approval, NO new migration created yet):**
+  - Timestamp-based lesson run boundaries lack `FOR UPDATE` row locking and a dedicated `lesson_runs` identifier, so concurrent requests could race on transitions or completion.
+  - `learning_events` still permits `authenticated` `INSERT` for `step_transition` and `lesson_completed` events; `points_ledger`, `badges`, and `objective_mastery` still permit `authenticated` `INSERT` (reward issuance is not yet database-locked).
+  - Proposed Milestone 11E.4 migration: add `lesson_runs` table (`FOR UPDATE` locking + partial unique active run index), nullable `attempts.run_id` / `learning_events.run_id` FKs, `complete_verified_lesson_run` transactional RPC, and revoke direct `authenticated` `INSERT` on unverified `learning_events`, `points_ledger`, `badges`, and `objective_mastery`.

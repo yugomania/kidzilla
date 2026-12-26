@@ -23,25 +23,17 @@ import {
 import YouTubePlayer from "@/components/YouTubePlayer";
 import QuestionCard from "@/components/QuestionCard";
 import DailyLimitScreen from "@/components/DailyLimitScreen";
+import ConsentRenewalRequiredScreen from "@/components/ConsentRenewalRequiredScreen";
 import {
-  checkChildDailyTimeLimit,
-  DailyTimeLimitReachedError,
-  fetchLessonSessionProgress,
   LESSON_STEP_SEQUENCE,
-  performLessonTransition,
   type LessonStep,
 } from "@/modules/sessions";
-import { fetchLessonBundle, type LessonBundle } from "@/modules/curriculum";
-import { recordQuestionAttempt } from "@/modules/assessment";
-import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
-import {
-  completeLessonAndUpdateProjections,
-} from "@/modules/analytics";
+import { type LessonBundle } from "@/modules/curriculum";
+import { type ChildProfile } from "@/modules/identity";
 import {
   computeStarsForAssignment,
   type RewardSummary,
 } from "@/modules/rewards";
-import { createClient } from "@/lib/supabase/client";
 import type { GradeLevel } from "@/types/database.types";
 
 const STEP_LABELS: Record<LessonStep, { title: string; stepNumber: number }> = {
@@ -70,29 +62,35 @@ export default function LessonPlayerPage() {
   const [rewardSummary, setRewardSummary] = useState<RewardSummary | null>(null);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [denialMessage, setDenialMessage] = useState<string | null>(null);
+  const [consentRequiredVersion, setConsentRequiredVersion] = useState<string | null>(null);
+  const [limitChildInfo, setLimitChildInfo] = useState<{
+    firstName: string;
+    dailyLimitMinutes: number;
+  } | null>(null);
 
   useEffect(() => {
     async function loadPlayerData() {
       setIsLoading(true);
       setErrorMsg(null);
-      const supabase = createClient();
+      setDenialMessage(null);
+      setConsentRequiredVersion(null);
 
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const res = await fetch(`/api/child/lessons/${encodeURIComponent(lessonId)}`, {
+        cache: "no-store",
+      });
 
-      if (!user) {
+      if (res.status === 401) {
         router.replace("/auth/login");
         return;
       }
 
-      const activeRes = await fetch("/api/child/active-child", { cache: "no-store" });
-      if (!activeRes.ok) {
-        router.replace("/family");
-        return;
-      }
-
-      const { child: childRow } = (await activeRes.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+        requiredVersion?: string;
+        childName?: string;
+        dailyLimitMinutes?: number;
         child?: {
           id: string;
           parent_id: string;
@@ -103,37 +101,60 @@ export default function LessonPlayerPage() {
           created_at: string;
           updated_at: string;
         };
+        lesson?: LessonBundle;
+        workingLevel?: GradeLevel;
+        dailyLimitReached?: boolean;
+        sessionProgress?: {
+          currentStep: LessonStep;
+          currentQuestionIndex: number;
+          answeredQuestionIds: string[];
+          assignmentScore: number;
+        };
       };
 
-      if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
-        router.replace("/family");
+      if (!res.ok) {
+        if (data.code === "NO_ACTIVE_CHILD" || data.code === "CHILD_OWNERSHIP_DENIED") {
+          router.replace("/family");
+          return;
+        }
+        if (data.code === "CONSENT_REQUIRED") {
+          setConsentRequiredVersion(data.requiredVersion ?? "current");
+          setIsLoading(false);
+          return;
+        }
+        if (data.code === "daily_limit_reached") {
+          setLimitChildInfo({
+            firstName: data.childName ?? "Learner",
+            dailyLimitMinutes: data.dailyLimitMinutes ?? 20,
+          });
+          setDailyLimitBlocked(true);
+          setIsLoading(false);
+          return;
+        }
+        setLesson(null);
+        setDenialMessage(data.error ?? "Pick another lesson from your subject room.");
+        setIsLoading(false);
         return;
       }
 
-      const [bundle, limitStatus] = await Promise.all([
-        fetchLessonBundle(supabase, lessonId),
-        checkChildDailyTimeLimit({
-          supabase,
-          childId: childRow.id as string,
-        }),
-      ]);
-      setLesson(bundle);
+      if (!data.child || !data.lesson) {
+        setLesson(null);
+        setDenialMessage("Lesson unavailable.");
+        setIsLoading(false);
+        return;
+      }
 
-      if (bundle) {
-        const resumed = await fetchLessonSessionProgress(
-          supabase,
-          childRow.id as string,
-          lessonId,
-          bundle.practiceQuestions.map((q) => q.id),
-          bundle.assignmentQuestions.map((q) => q.id)
-        );
+      const childRow = data.child;
+      const resumed = data.sessionProgress;
+      setLesson(data.lesson);
+
+      if (resumed) {
         setCurrentStep(resumed.currentStep);
         setCurrentQuestionIndex(resumed.currentQuestionIndex);
-        setAnsweredQuestionIds(resumed.answeredQuestionIds);
+        setAnsweredQuestionIds(new Set(resumed.answeredQuestionIds));
         setAssignmentScore(resumed.assignmentScore);
 
-        if (limitStatus.limitReached) {
-          // Block starting a new lesson or advancing outside an active question
+        if (data.dailyLimitReached) {
           if (
             resumed.currentStep === "not_started" ||
             resumed.currentStep === "watching" ||
@@ -141,32 +162,30 @@ export default function LessonPlayerPage() {
           ) {
             setDailyLimitBlocked(true);
           } else {
-            // Let child finish the current question in practising/assignment first
             setLimitReachedAfterQuestion(true);
           }
         }
-      } else if (limitStatus.limitReached) {
-        setDailyLimitBlocked(true);
       }
 
       const schoolGrade = childRow.grade_level as GradeLevel;
+      const workingLevel = data.workingLevel ?? schoolGrade;
       setActiveChild({
-        id: childRow.id as string,
-        parentId: childRow.parent_id as string,
-        firstName: childRow.first_name as string,
-        avatar: childRow.avatar as string,
+        id: childRow.id,
+        parentId: childRow.parent_id,
+        firstName: childRow.first_name,
+        avatar: childRow.avatar,
         gradeLevel: schoolGrade,
-        englishLevel: schoolGrade,
-        mathLevel: schoolGrade,
-        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes as number,
-        createdAt: childRow.created_at as string,
-        updatedAt: childRow.updated_at as string,
+        englishLevel: workingLevel,
+        mathLevel: workingLevel,
+        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes,
+        createdAt: childRow.created_at,
+        updatedAt: childRow.updated_at,
       });
       setIsLoading(false);
     }
 
     if (lessonId) {
-      loadPlayerData();
+      void loadPlayerData();
     }
   }, [lessonId, router]);
 
@@ -181,40 +200,49 @@ export default function LessonPlayerPage() {
     setErrorMsg(null);
 
     try {
-      const supabase = createClient();
-      if (nextStep === "completed" && currentStep === "assignment") {
-        const { rewards } = await completeLessonAndUpdateProjections({
-          supabase,
-          activeChildId: activeChild.id,
-          targetChildId: activeChild.id,
-          lessonId: lesson.id,
-          assignmentScore,
-          assignmentTotal: lesson.assignmentQuestions.length,
-        });
-        setCurrentStep(nextStep);
-        setCurrentQuestionIndex(0);
-        setRewardSummary(rewards);
-      } else {
-        await performLessonTransition({
-          supabase,
-          activeChildId: activeChild.id,
-          targetChildId: activeChild.id,
-          lessonId: lesson.id,
-          fromStep: currentStep,
-          toStep: nextStep,
-          assignmentScore,
-          assignmentTotal: lesson.assignmentQuestions.length,
-          enforceDailyTimeLimit: currentStep === "not_started" && nextStep === "watching",
-        });
+      const res = await fetch(
+        `/api/child/lessons/${encodeURIComponent(lesson.id)}/transition`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fromStep: currentStep,
+            toStep: nextStep,
+          }),
+        }
+      );
 
-        setCurrentStep(nextStep);
-        setCurrentQuestionIndex(0);
-      }
-    } catch (err: unknown) {
-      if (err instanceof DailyTimeLimitReachedError) {
-        setDailyLimitBlocked(true);
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+        requiredVersion?: string;
+        nextStep?: LessonStep;
+        assignmentScore?: number;
+        rewards?: RewardSummary | null;
+      };
+
+      if (!res.ok) {
+        if (data.code === "CONSENT_REQUIRED") {
+          setConsentRequiredVersion(data.requiredVersion ?? "current");
+          return;
+        }
+        if (data.code === "daily_limit_reached") {
+          setDailyLimitBlocked(true);
+          return;
+        }
+        setErrorMsg(data.error ?? "Could not advance lesson step.");
         return;
       }
+
+      setCurrentStep(data.nextStep ?? nextStep);
+      setCurrentQuestionIndex(0);
+      if (typeof data.assignmentScore === "number") {
+        setAssignmentScore(data.assignmentScore);
+      }
+      if (data.rewards) {
+        setRewardSummary(data.rewards);
+      }
+    } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Could not advance lesson step.");
     } finally {
       setIsTransitioning(false);
@@ -232,11 +260,48 @@ export default function LessonPlayerPage() {
   const handleAnswer = async (
     questionId: string,
     givenAnswer: string,
-    isCorrect: boolean,
-    isAssignment: boolean
-  ) => {
-    if (!activeChild || !lesson) return;
+    submissionId: string
+  ): Promise<{ isCorrect: boolean; explanation: string }> => {
+    if (!activeChild || !lesson) {
+      throw new Error("Lesson unavailable.");
+    }
     setErrorMsg(null);
+
+    const res = await fetch(
+      `/api/child/lessons/${encodeURIComponent(lesson.id)}/attempt`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          questionId,
+          givenAnswer,
+          submissionId,
+        }),
+      }
+    );
+
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      code?: string;
+      requiredVersion?: string;
+      isCorrect?: boolean;
+      isAssignment?: boolean;
+      explanation?: string;
+      dailyLimitReached?: boolean;
+    };
+
+    if (!res.ok) {
+      if (data.code === "CONSENT_REQUIRED") {
+        setConsentRequiredVersion(data.requiredVersion ?? "current");
+      }
+      const message = data.error ?? "Could not save your answer.";
+      setErrorMsg(message);
+      throw new Error(message);
+    }
+
+    if (typeof data.isCorrect !== "boolean") {
+      throw new Error("Invalid grading response.");
+    }
 
     setAnsweredQuestionIds((prev) => {
       const next = new Set(prev);
@@ -244,36 +309,37 @@ export default function LessonPlayerPage() {
       return next;
     });
 
-    if (isAssignment && isCorrect) {
+    if (data.isAssignment && data.isCorrect) {
       setAssignmentScore((prev) => prev + 1);
     }
 
-    try {
-      const supabase = createClient();
-      await recordQuestionAttempt({
-        supabase,
-        activeChildId: activeChild.id,
-        targetChildId: activeChild.id,
-        lessonId: lesson.id,
-        questionId,
-        givenAnswer,
-        isCorrect,
-        isAssignment,
-      });
-
-      const limitStatus = await checkChildDailyTimeLimit({
-        supabase,
-        childId: activeChild.id,
-      });
-      if (limitStatus.limitReached) {
-        setLimitReachedAfterQuestion(true);
-      }
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not save your answer.");
+    if (data.dailyLimitReached) {
+      setLimitReachedAfterQuestion(true);
     }
+
+    return {
+      isCorrect: data.isCorrect,
+      explanation: data.explanation ?? "",
+    };
   };
 
-  if (isLoading || !activeChild) {
+  if (consentRequiredVersion) {
+    return <ConsentRenewalRequiredScreen requiredVersion={consentRequiredVersion} />;
+  }
+
+  if (dailyLimitBlocked && (activeChild || limitChildInfo)) {
+    return (
+      <DailyLimitScreen
+        childName={activeChild?.firstName ?? limitChildInfo?.firstName ?? "Learner"}
+        dailyLimitMinutes={
+          activeChild?.dailyTimeLimitMinutes ?? limitChildInfo?.dailyLimitMinutes ?? 20
+        }
+        starsCount={rewardSummary?.stars ?? 0}
+      />
+    );
+  }
+
+  if (isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 bg-cream font-heading text-h2 text-ink">
         Loading lesson...
@@ -281,19 +347,8 @@ export default function LessonPlayerPage() {
     );
   }
 
-  if (dailyLimitBlocked) {
-    return (
-      <DailyLimitScreen
-        childName={activeChild.firstName}
-        dailyLimitMinutes={activeChild.dailyTimeLimitMinutes}
-        starsCount={rewardSummary?.stars ?? 0}
-      />
-    );
-  }
-
-  const density = activeChild.gradeLevel === "grade_1" ? "early" : "standard";
-
-  if (!lesson) {
+  if (!lesson || !activeChild) {
+    const density = activeChild?.gradeLevel === "grade_1" ? "early" : "standard";
     return (
       <div data-density={density} className="flex flex-col flex-1 p-5 bg-cream gap-4">
         <Link href="/child/home">
@@ -302,14 +357,16 @@ export default function LessonPlayerPage() {
           </Button>
         </Link>
         <Card variant="sun-tint" className="space-y-2">
-          <h1 className="font-heading text-h2 text-ink">Lesson not found</h1>
+          <h1 className="font-heading text-h2 text-ink">Lesson unavailable</h1>
           <p className="font-body text-body text-ink">
-            Pick another lesson from your subject room.
+            {denialMessage ?? "Pick another lesson from your subject room."}
           </p>
         </Card>
       </div>
     );
   }
+
+  const density = activeChild.gradeLevel === "grade_1" ? "early" : "standard";
 
   const isMath = lesson.subjectCode === "mathematics";
   const currentPracticeQ = lesson.practiceQuestions[currentQuestionIndex];
@@ -486,9 +543,9 @@ export default function LessonPlayerPage() {
                   question={currentPracticeQ}
                   questionNumber={currentQuestionIndex + 1}
                   totalQuestions={lesson.practiceQuestions.length}
-                  onAnswerSubmitted={(givenAnswer, isCorrect) => {
-                    void handleAnswer(currentPracticeQ.id, givenAnswer, isCorrect, false);
-                  }}
+                  onAnswerSubmitted={(givenAnswer, submissionId) =>
+                    handleAnswer(currentPracticeQ.id, givenAnswer, submissionId)
+                  }
                 />
 
                 {currentQuestionIndex < lesson.practiceQuestions.length - 1 ? (
@@ -548,9 +605,9 @@ export default function LessonPlayerPage() {
                   question={currentAssignmentQ}
                   questionNumber={currentQuestionIndex + 1}
                   totalQuestions={lesson.assignmentQuestions.length}
-                  onAnswerSubmitted={(givenAnswer, isCorrect) => {
-                    void handleAnswer(currentAssignmentQ.id, givenAnswer, isCorrect, true);
-                  }}
+                  onAnswerSubmitted={(givenAnswer, submissionId) =>
+                    handleAnswer(currentAssignmentQ.id, givenAnswer, submissionId)
+                  }
                 />
 
                 {currentQuestionIndex < lesson.assignmentQuestions.length - 1 ? (

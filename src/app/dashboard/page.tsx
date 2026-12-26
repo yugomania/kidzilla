@@ -10,6 +10,7 @@ import {
 } from "@/modules/analytics";
 import {
   assertConsentGranted,
+  checkParentCurrentConsent,
   type CreateChildInput,
 } from "@/modules/identity";
 import type { GradeLevel, SubjectCode } from "@/types/database.types";
@@ -51,15 +52,9 @@ export default function ParentDashboardPage() {
       setParentId(user.id);
       setParentEmail(user.email ?? "");
 
-      const [{ data: parentRow }, { data: consentRow }, dashboard] = await Promise.all([
+      const [{ data: parentRow }, consentEval, dashboard] = await Promise.all([
         supabase.from("parents").select("role").eq("id", user.id).maybeSingle(),
-        supabase
-          .from("consents")
-          .select("id, consent_version")
-          .eq("parent_id", user.id)
-          .order("consented_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+        checkParentCurrentConsent(supabase, user.id),
         fetchParentDashboardData({
           supabase,
           parentId: user.id,
@@ -67,8 +62,8 @@ export default function ParentDashboardPage() {
       ]);
 
       setIsAdmin(parentRow?.role === "admin");
-      setHasConsent(Boolean(consentRow));
-      setConsentVersion((consentRow?.consent_version as string | undefined) ?? null);
+      setHasConsent(consentEval.hasCurrentConsent);
+      setConsentVersion(consentEval.latestRecordedVersion);
       setParentTimezone(dashboard.parentTimezone);
       setChildrenData(dashboard.children);
 

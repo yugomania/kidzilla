@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Card, SpeakerButton, StarCounter } from "@/components/design";
+import ConsentRenewalRequiredScreen from "@/components/ConsentRenewalRequiredScreen";
 import { ArrowLeftIcon, CheckIcon, LockIcon, StarIcon } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
@@ -20,6 +21,7 @@ export default function ChildStickerBookPage() {
   const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
   const [rewards, setRewards] = useState<RewardSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [consentRequiredVersion, setConsentRequiredVersion] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadStickers() {
@@ -36,6 +38,15 @@ export default function ChildStickerBookPage() {
 
       const activeRes = await fetch("/api/child/active-child", { cache: "no-store" });
       if (!activeRes.ok) {
+        const errPayload = (await activeRes.json().catch(() => ({}))) as {
+          code?: string;
+          requiredVersion?: string;
+        };
+        if (activeRes.status === 403 && errPayload.code === "CONSENT_REQUIRED") {
+          setConsentRequiredVersion(errPayload.requiredVersion ?? "current");
+          setIsLoading(false);
+          return;
+        }
         router.replace("/family");
         return;
       }
@@ -82,6 +93,10 @@ export default function ChildStickerBookPage() {
 
     void loadStickers();
   }, [router]);
+
+  if (consentRequiredVersion) {
+    return <ConsentRenewalRequiredScreen requiredVersion={consentRequiredVersion} />;
+  }
 
   if (isLoading || !activeChild || !rewards) {
     return (
@@ -200,7 +215,7 @@ export default function ChildStickerBookPage() {
       </div>
 
       <footer className="pt-4 pb-2 text-center">
-        <p className="font-body text-caption text-ink-soft">KidHubby Treehouse Sticker Book</p>
+        <p className="font-body text-caption text-ink-soft">Kidzilla Treehouse Sticker Book</p>
       </footer>
     </div>
   );

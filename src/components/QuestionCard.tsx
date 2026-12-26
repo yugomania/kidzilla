@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import styles from "./QuestionCard.module.css";
 import {
   Button,
@@ -11,13 +11,21 @@ import {
   type QuestionOptionState,
 } from "@/components/design";
 import { ArrowRightIcon, CheckIcon, CurvedArrowIcon } from "@/components/icons";
-import { evaluateAnswer, parseTapToMatchPairs, type Question } from "@/modules/assessment";
+import { parseTapToMatchPairs, type Question } from "@/modules/assessment";
+
+export interface AnswerSubmissionResult {
+  isCorrect: boolean;
+  explanation: string;
+}
 
 interface QuestionCardProps {
   question: Question;
   questionNumber: number;
   totalQuestions: number;
-  onAnswerSubmitted: (givenAnswer: string, isCorrect: boolean) => void;
+  onAnswerSubmitted: (
+    givenAnswer: string,
+    submissionId: string
+  ) => Promise<AnswerSubmissionResult>;
 }
 
 export default function QuestionCard({
@@ -32,21 +40,23 @@ export default function QuestionCard({
   const [matchedPairs, setMatchedPairs] = useState<Record<string, string>>({});
   const [hasSubmitted, setHasSubmitted] = useState<boolean>(false);
   const [isCorrect, setIsCorrect] = useState<boolean | null>(null);
+  const [feedback, setFeedback] = useState<string>("");
+  const [saving, setSaving] = useState<boolean>(false);
+  const [saveError, setSaveError] = useState<boolean>(false);
+
+  const pending = useRef(false);
+  const retry = useRef<{ answer: string; id: string } | null>(null);
 
   const tapPairs = useMemo(
     () => (question.type === "tap_to_match" ? parseTapToMatchPairs(question.options) : []),
     [question.type, question.options]
   );
 
-  // Stable deterministic ordering for right-hand items that avoids trivial straight-across alignment
-  const shuffledRightItems = useMemo(() => {
-    if (tapPairs.length <= 1) return tapPairs.map((p) => p.right);
-    const items = tapPairs.map((p) => p.right);
-    return [...items.slice(1), items[0]];
-  }, [tapPairs]);
+  // Preserve server-shuffled right-hand items order cleanly; avoid exposing ground-truth pairing
+  const rightItems = useMemo(() => tapPairs.map((p) => p.right), [tapPairs]);
 
   const handleSelectLeft = (leftItem: string) => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     if (selectedLeft === leftItem) {
       setSelectedLeft(null);
       return;
@@ -55,7 +65,7 @@ export default function QuestionCard({
   };
 
   const handleSelectRight = (rightItem: string) => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     if (!selectedLeft) return;
     setMatchedPairs((prev) => {
       const next: Record<string, string> = {};
@@ -71,7 +81,7 @@ export default function QuestionCard({
   };
 
   const handleClearMatch = (leftItem: string) => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     setMatchedPairs((prev) => {
       const next = { ...prev };
       delete next[leftItem];
@@ -85,23 +95,25 @@ export default function QuestionCard({
     tapPairs.every((p) => Boolean(matchedPairs[p.left]));
 
   const handleSelectOption = (option: string) => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     setSelectedAnswer(option);
   };
 
   const handleNumberKey = (digit: string) => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     if (numberInput.length < 4) {
       setNumberInput((prev) => prev + digit);
     }
   };
 
   const handleBackspace = () => {
-    if (hasSubmitted) return;
+    if (hasSubmitted || pending.current) return;
     setNumberInput((prev) => prev.slice(0, -1));
   };
 
-  const handleSubmit = (answerToSubmit?: string) => {
+  const handleSubmit = async (answerToSubmit?: string) => {
+    if (pending.current || hasSubmitted) return;
+
     let finalAnswer = answerToSubmit;
     if (!finalAnswer) {
       if (question.type === "number_entry") {
@@ -119,10 +131,25 @@ export default function QuestionCard({
 
     if (!finalAnswer && finalAnswer !== "0") return;
 
-    const correct = evaluateAnswer(question.type, finalAnswer, question.correctAnswer);
-    setIsCorrect(correct);
-    setHasSubmitted(true);
-    onAnswerSubmitted(finalAnswer, correct);
+    if (!retry.current || retry.current.answer !== finalAnswer) {
+      retry.current = { answer: finalAnswer, id: crypto.randomUUID() };
+    }
+
+    pending.current = true;
+    setSaving(true);
+    setSaveError(false);
+
+    try {
+      const result = await onAnswerSubmitted(finalAnswer, retry.current.id);
+      setIsCorrect(result.isCorrect);
+      setFeedback(result.explanation);
+      setHasSubmitted(true);
+    } catch {
+      setSaveError(true);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
   };
 
   const resolveOptionState = (optionLabel: string): QuestionOptionState => {
@@ -130,7 +157,7 @@ export default function QuestionCard({
     if (!hasSubmitted) {
       return isSelected ? "selected" : "default";
     }
-    if (optionLabel.toLowerCase() === question.correctAnswer.toLowerCase()) {
+    if (isSelected && isCorrect) {
       return "correct";
     }
     if (isSelected) {
@@ -150,7 +177,13 @@ export default function QuestionCard({
         <SpeakerButton label="Read question aloud" textToRead={question.prompt} />
       </div>
 
-      <progress className={styles.progress} aria-label="Question progress" value={questionNumber} max={Math.max(1,totalQuestions)} />
+      <progress
+        className={styles.progress}
+        aria-label="Question progress"
+        value={questionNumber}
+        max={Math.max(1, totalQuestions)}
+      />
+
       {/* Prompt (Andika 24px+, max 60ch) */}
       <h2 className="font-body text-lesson font-bold text-ink leading-snug max-w-[60ch]">
         {question.prompt}
@@ -167,7 +200,7 @@ export default function QuestionCard({
                 label={opt}
                 index={idx}
                 state={resolveOptionState(opt)}
-                disabled={hasSubmitted}
+                disabled={hasSubmitted || saving}
                 onClick={() => handleSelectOption(opt)}
               />
             ))}
@@ -183,7 +216,7 @@ export default function QuestionCard({
               label={label}
               index={idx}
               state={resolveOptionState(label)}
-              disabled={hasSubmitted}
+              disabled={hasSubmitted || saving}
               onClick={() => handleSelectOption(label)}
             />
           ))}
@@ -206,36 +239,39 @@ export default function QuestionCard({
                 <button
                   key={digit}
                   type="button"
+                  disabled={saving}
                   onClick={() => handleNumberKey(digit)}
-                  className="min-h-btn py-3 bg-cream border-3 border-ink rounded-md shadow-sm hover:bg-sun-tint active:translate-y-[3px] active:shadow-none font-body text-math font-bold text-ink focus-ring cursor-pointer"
+                  className="min-h-btn py-3 bg-cream border-3 border-ink rounded-md shadow-sm hover:bg-sun-tint active:translate-y-[3px] active:shadow-none font-body text-math font-bold text-ink focus-ring cursor-pointer disabled:opacity-50"
                 >
                   {digit}
                 </button>
               ))}
               <button
                 type="button"
+                disabled={saving}
                 onClick={handleBackspace}
                 aria-label="Clear last digit"
-                className="min-h-btn py-3 bg-sun-tint border-3 border-ink rounded-md shadow-sm hover:bg-sun active:translate-y-[3px] active:shadow-none text-ink flex items-center justify-center focus-ring cursor-pointer"
+                className="min-h-btn py-3 bg-sun-tint border-3 border-ink rounded-md shadow-sm hover:bg-sun active:translate-y-[3px] active:shadow-none text-ink flex items-center justify-center focus-ring cursor-pointer disabled:opacity-50"
               >
                 <CurvedArrowIcon size={24} />
               </button>
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => handleNumberKey("0")}
-                className="min-h-btn py-3 bg-cream border-3 border-ink rounded-md shadow-sm hover:bg-sun-tint active:translate-y-[3px] active:shadow-none font-body text-math font-bold text-ink focus-ring cursor-pointer"
+                className="min-h-btn py-3 bg-cream border-3 border-ink rounded-md shadow-sm hover:bg-sun-tint active:translate-y-[3px] active:shadow-none font-body text-math font-bold text-ink focus-ring cursor-pointer disabled:opacity-50"
               >
                 0
               </button>
               <button
                 type="button"
-                disabled={!numberInput}
-                onClick={() => handleSubmit()}
+                disabled={!numberInput || saving}
+                onClick={() => void handleSubmit()}
                 aria-label="Check answer"
                 className="min-h-btn py-3 bg-sun border-3 border-ink rounded-md shadow-sm hover:bg-sun active:translate-y-[3px] active:shadow-none disabled:opacity-50 disabled:cursor-not-allowed text-ink font-heading text-button flex items-center justify-center gap-1 focus-ring cursor-pointer"
               >
                 <CheckIcon size={22} />
-                <span>OK</span>
+                <span>{saving ? "..." : "OK"}</span>
               </button>
             </div>
           )}
@@ -254,14 +290,10 @@ export default function QuestionCard({
               {tapPairs.map((pair, idx) => {
                 const matchedRight = matchedPairs[pair.left];
                 const isSelectedLeft = selectedLeft === pair.left;
-                const pairExpectedRight = pair.right;
-                const pairCorrect =
-                  hasSubmitted &&
-                  matchedRight?.trim().toLowerCase() === pairExpectedRight.trim().toLowerCase();
 
                 let fillClass = "bg-paper";
                 if (hasSubmitted) {
-                  fillClass = pairCorrect ? "bg-leaf" : "bg-tangerine";
+                  fillClass = isCorrect ? "bg-leaf" : "bg-tangerine";
                 } else if (isSelectedLeft) {
                   fillClass = "bg-sun";
                 } else if (matchedRight) {
@@ -272,7 +304,7 @@ export default function QuestionCard({
                   <button
                     key={`${question.id}-left-${idx}`}
                     type="button"
-                    disabled={hasSubmitted}
+                    disabled={hasSubmitted || saving}
                     onClick={() =>
                       matchedRight && !isSelectedLeft
                         ? handleClearMatch(pair.left)
@@ -290,7 +322,7 @@ export default function QuestionCard({
             </div>
 
             <div className="space-y-3" aria-label="Right match items">
-              {shuffledRightItems.map((rightItem, idx) => {
+              {rightItems.map((rightItem, idx) => {
                 const matchedLeftIndex = tapPairs.findIndex(
                   (p) => matchedPairs[p.left] === rightItem
                 );
@@ -300,7 +332,7 @@ export default function QuestionCard({
                   <button
                     key={`${question.id}-right-${idx}`}
                     type="button"
-                    disabled={hasSubmitted || !selectedLeft}
+                    disabled={hasSubmitted || saving || !selectedLeft}
                     onClick={() => handleSelectRight(rightItem)}
                     className={`w-full min-h-[72px] p-4 border-3 border-ink rounded-md shadow-sm flex items-center justify-between gap-3 text-left font-body text-lesson text-ink focus-ring cursor-pointer disabled:opacity-75 disabled:cursor-default ${
                       isUsed ? "bg-sun-tint" : "bg-cream hover:bg-sun-tint"
@@ -324,7 +356,14 @@ export default function QuestionCard({
       {hasSubmitted && isCorrect !== null && (
         <FeedbackBanner
           variant={isCorrect ? "correct" : "try_again"}
-          message={question.explanation}
+          message={feedback}
+        />
+      )}
+
+      {saveError && (
+        <FeedbackBanner
+          variant="try_again"
+          message="Could not save your answer. Please try again."
         />
       )}
 
@@ -335,13 +374,13 @@ export default function QuestionCard({
           variant="primary"
           size="main"
           disabled={
-            question.type === "tap_to_match" ? !allTapPairsMatched : !selectedAnswer
+            saving || (question.type === "tap_to_match" ? !allTapPairsMatched : !selectedAnswer)
           }
-          onClick={() => handleSubmit()}
+          onClick={() => void handleSubmit()}
           icon={<ArrowRightIcon size={22} />}
           className={styles.action}
         >
-          Check My Answer
+          {saving ? "Checking..." : "Check My Answer"}
         </Button>
       )}
     </Card>

@@ -1,14 +1,230 @@
-.shell{width:100%;min-height:100vh;padding:clamp(16px,4vw,40px);background:#fffaf0;color:#30234d;display:flex;flex-direction:column;gap:24px;--room:#e5f2d5;--room-border:#b2d39b}
-.shell[data-subject="mathematics"]{--room:#fff0c2;--room-border:#dfbd67}
-.content{width:100%;max-width:1100px;margin:0 auto;display:grid;gap:24px;min-width:0}
-.header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
-.banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:24px;background:var(--room)!important;border:1px solid var(--room-border)!important;border-radius:28px!important;box-shadow:none!important}
-.trail,.lesson{background:#fffdf7!important;border:1px solid #dfcfee!important;border-radius:24px!important;box-shadow:0 6px 18px #43246c12!important;padding:24px;display:grid;gap:16px;min-width:0}
-.progress{width:100%;height:16px;accent-color:#68429a}
-.topics{display:grid;gap:28px}
-.topic{display:grid;gap:16px}
-.lessons{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
-.action{width:100%;background:#68429a!important;color:#fffaf0!important;border:2px solid #68429a!important;border-radius:18px!important;box-shadow:none!important}
-.action:disabled{opacity:.55}
+.shell {
+  --room: var(--kz-teal-tint);
+  --room-border: var(--kz-teal);
+  width: 100%;
+  min-height: 100vh;
+  padding: clamp(16px, 3vw, 36px);
+  background: var(--kz-cream);
+  color: var(--kz-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
 
-.roomMascot{width:clamp(72px,12vw,110px);height:auto;flex-shrink:0}
+.shell[data-subject="mathematics"] {
+  --room: var(--kz-coral-tint);
+  --room-border: var(--kz-coral);
+}
+
+.shell[data-theme="lavender"] {
+  --room: var(--kz-lavender);
+  --room-border: var(--kz-purple);
+}
+
+.content {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+
+.topBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: clamp(18px, 3vw, 28px);
+  background: var(--room);
+  border: 2px solid var(--room-border);
+  border-radius: var(--kz-radius-lg);
+  box-shadow: var(--kz-shadow-soft);
+  min-width: 0;
+}
+
+.bannerInfo {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.bannerIcon {
+  width: 60px;
+  height: 60px;
+  border-radius: var(--kz-radius-md);
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-deep-purple);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bannerMedia {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.roomMascot {
+  width: clamp(72px, 11vw, 108px);
+  height: auto;
+  flex-shrink: 0;
+}
+
+.trailCard {
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-lg);
+  box-shadow: var(--kz-shadow-soft);
+  padding: clamp(18px, 3vw, 28px);
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.progressTrack {
+  width: 100%;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--kz-lavender);
+  border: 2px solid var(--kz-lavender-border);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--kz-purple);
+  transition: width var(--kz-duration-transition) ease-out;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  border: 2px solid var(--kz-lavender-border);
+  background: var(--kz-cream);
+  font-family: var(--font-fredoka), system-ui, sans-serif;
+  font-size: 16px;
+  color: var(--kz-ink);
+}
+
+.legendDotDone {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--kz-gold);
+  border: 2px solid var(--kz-deep-purple);
+  flex-shrink: 0;
+}
+
+.legendDotAvailable {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--kz-purple);
+  border: 2px solid var(--kz-deep-purple);
+  flex-shrink: 0;
+}
+
+.legendDotLocked {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  flex-shrink: 0;
+}
+
+.topics {
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+}
+
+.topic {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.lessons {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  min-width: 0;
+}
+
+.lessonCard {
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-md);
+  box-shadow: var(--kz-shadow-soft);
+  padding: clamp(18px, 2.5vw, 24px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.lessonCompleted {
+  border-color: var(--kz-forest);
+  background: var(--kz-paper);
+}
+
+.lessonAvailable {
+  border-color: var(--kz-purple);
+  background: var(--kz-paper);
+}
+
+.lessonLocked {
+  border-color: var(--kz-lavender-border);
+  background: var(--kz-cream);
+}
+
+.lockedHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--kz-radius-sm);
+  border: 2px solid var(--kz-lavender-border);
+  background: var(--kz-paper);
+  font-family: var(--font-andika), system-ui, sans-serif;
+  font-size: 16px;
+  color: var(--kz-ink-soft);
+}
+
+.lessonAction {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressFill {
+    transition: none;
+  }
+}

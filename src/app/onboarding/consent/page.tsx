@@ -5,7 +5,7 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, FeedbackBanner } from "@/components/design";
 import { ArrowRightIcon, CheckIcon, LockIcon } from "@/components/icons";
-import { CURRENT_CONSENT_VERSION } from "@/modules/identity";
+import { checkParentCurrentConsent, CURRENT_CONSENT_VERSION } from "@/modules/identity";
 import { createClient } from "@/lib/supabase/client";
 
 export default function ConsentPage() {
@@ -32,14 +32,9 @@ export default function ConsentPage() {
 
       setParentId(user.id);
 
-      const { data: existingConsent } = await supabase
-        .from("consents")
-        .select("id")
-        .eq("parent_id", user.id)
-        .limit(1)
-        .maybeSingle();
+      const consentEval = await checkParentCurrentConsent(supabase, user.id);
 
-      if (existingConsent) {
+      if (consentEval.hasCurrentConsent) {
         setAlreadyConsented(true);
       }
 

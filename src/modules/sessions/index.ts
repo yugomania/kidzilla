@@ -163,6 +163,7 @@ export interface LearningEventSnapshot {
 export interface AttemptSnapshot {
   question_id: string;
   is_correct: boolean;
+  attempted_at?: string;
   created_at?: string;
 }
 
@@ -172,6 +173,53 @@ export interface ResumableLessonState {
   assignmentScore: number;
   currentQuestionIndex: number;
   eventsRecordedCount: number;
+  runStartAt: string | null;
+  currentRunAttempts: AttemptSnapshot[];
+}
+
+export interface AssignmentRunEvaluation {
+  complete: boolean;
+  missingQuestionIds: string[];
+  score: number;
+  total: number;
+}
+
+/**
+ * Pure helper evaluating an assignment strictly from verified attempts recorded
+ * during the current lesson run. For each assignment question, only the FIRST
+ * chronological attempt counts toward the score so resubmissions cannot inflate it.
+ */
+export function evaluateCurrentRunAssignment(params: {
+  currentRunAttempts: ReadonlyArray<AttemptSnapshot>;
+  assignmentQuestionIds: ReadonlyArray<string>;
+}): AssignmentRunEvaluation {
+  const uniqueIds = Array.from(new Set(params.assignmentQuestionIds));
+  const firstAttemptByQuestion = new Map<string, AttemptSnapshot>();
+
+  for (const attempt of params.currentRunAttempts) {
+    if (!firstAttemptByQuestion.has(attempt.question_id)) {
+      firstAttemptByQuestion.set(attempt.question_id, attempt);
+    }
+  }
+
+  const missingQuestionIds: string[] = [];
+  let score = 0;
+
+  for (const qId of uniqueIds) {
+    const attempt = firstAttemptByQuestion.get(qId);
+    if (!attempt) {
+      missingQuestionIds.push(qId);
+    } else if (attempt.is_correct) {
+      score += 1;
+    }
+  }
+
+  return {
+    complete: missingQuestionIds.length === 0,
+    missingQuestionIds,
+    score,
+    total: uniqueIds.length,
+  };
 }
 
 /**
@@ -191,6 +239,8 @@ export function deriveResumableLessonState(params: {
     assignmentScore: 0,
     currentQuestionIndex: 0,
     eventsRecordedCount: 0,
+    runStartAt: null,
+    currentRunAttempts: [],
   };
 
   if (params.events.length === 0) return emptyState;
@@ -230,19 +280,18 @@ export function deriveResumableLessonState(params: {
     return emptyState;
   }
 
-  const runStartAt = runEvents[0]?.created_at;
+  const runStartAt = runEvents[0]?.created_at ?? null;
   const runAttempts = params.attempts.filter((a) => {
-    if (!runStartAt || !a.created_at) return true;
-    return a.created_at >= runStartAt;
+    const attemptTs = a.attempted_at ?? a.created_at;
+    if (!runStartAt || !attemptTs) return true;
+    return attemptTs >= runStartAt;
   });
 
   const answeredQuestionIds = new Set(runAttempts.map((a) => a.question_id));
-  const assignmentSet = new Set(params.assignmentQuestionIds);
-  const correctAssignmentIds = new Set(
-    runAttempts
-      .filter((a) => a.is_correct && assignmentSet.has(a.question_id))
-      .map((a) => a.question_id)
-  );
+  const assignmentEval = evaluateCurrentRunAssignment({
+    currentRunAttempts: runAttempts,
+    assignmentQuestionIds: params.assignmentQuestionIds,
+  });
 
   let currentQuestionIndex = 0;
   if (latestStep === "practising" && params.practiceQuestionIds.length > 0) {
@@ -262,9 +311,11 @@ export function deriveResumableLessonState(params: {
   return {
     currentStep: latestStep,
     answeredQuestionIds,
-    assignmentScore: correctAssignmentIds.size,
+    assignmentScore: assignmentEval.score,
     currentQuestionIndex,
     eventsRecordedCount: runEvents.length + runAttempts.length,
+    runStartAt,
+    currentRunAttempts: runAttempts,
   };
 }
 
@@ -287,10 +338,10 @@ export async function fetchLessonSessionProgress(
       .order("created_at", { ascending: true }),
     supabase
       .from("attempts")
-      .select("question_id, is_correct, created_at")
+      .select("question_id, is_correct, attempted_at")
       .eq("child_id", childId)
       .eq("lesson_id", lessonId)
-      .order("created_at", { ascending: true }),
+      .order("attempted_at", { ascending: true }),
   ]);
 
   return deriveResumableLessonState({

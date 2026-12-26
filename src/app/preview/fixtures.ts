@@ -1,5 +1,6 @@
 import type { DashboardChildData } from "@/modules/analytics";
 import type { Question } from "@/modules/assessment";
+import type { TopicGroup } from "@/modules/curriculum";
 import type { ChildProfile } from "@/modules/identity";
 import type { GradeLevel, SubjectCode } from "@/types/database.types";
 
@@ -112,6 +113,48 @@ export const PREVIEW_LESSONS: PreviewLessonSummary[] = [
     gradeLevel: "grade_1",
   },
 ];
+
+export const PREVIEW_COMPLETED_LESSON_IDS: Record<string, ReadonlySet<string>> = {
+  "preview-child-zainab": new Set(["preview-math-1", "preview-eng-1"]),
+  "preview-child-tobi": new Set(["preview-math-1", "preview-math-2", "preview-eng-1"]),
+};
+
+export function buildPreviewTopicGroups(subjectCode: SubjectCode): TopicGroup[] {
+  const lessons = PREVIEW_LESSONS.filter((item) => item.subjectCode === subjectCode);
+  const groupMap = new Map<string, TopicGroup>();
+
+  lessons.forEach((item, index) => {
+    const minutes = Math.max(1, Number.parseInt(item.durationLabel, 10) || 4);
+    const existing = groupMap.get(item.topicTitle);
+    const lessonSummary = {
+      id: item.id,
+      topicId: `preview-topic-${item.subjectCode}-${item.topicTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      title: item.title,
+      shortExplanation: item.shortExplanation,
+      orderIndex: index + 1,
+      durationMinutes: minutes,
+      isSample: false,
+    };
+
+    if (existing) {
+      existing.lessons.push(lessonSummary);
+    } else {
+      groupMap.set(item.topicTitle, {
+        id: lessonSummary.topicId,
+        title: item.topicTitle,
+        description:
+          subjectCode === "mathematics"
+            ? "Explore numbers step by step with visual examples and practice."
+            : "Build reading confidence with short stories, sounds, and everyday words.",
+        strandTitle:
+          subjectCode === "mathematics" ? "Number Sense" : "Reading & Phonics",
+        lessons: [lessonSummary],
+      });
+    }
+  });
+
+  return Array.from(groupMap.values());
+}
 
 export const PREVIEW_QUESTIONS: Question[] = [
   {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import QuestionCard from "@/components/QuestionCard";
 import { Button } from "@/components/design";
 import { ArrowLeftIcon } from "@/components/icons";
+import { evaluateAnswer } from "@/modules/assessment";
 import { PREVIEW_QUESTIONS } from "../fixtures";
 
 export default function PreviewAssessmentPage() {
@@ -38,7 +39,10 @@ export default function PreviewAssessmentPage() {
             question={q}
             questionNumber={idx + 1}
             totalQuestions={PREVIEW_QUESTIONS.length}
-            onAnswerSubmitted={() => undefined}
+            onAnswerSubmitted={async (givenAnswer) => ({
+              isCorrect: evaluateAnswer(q.type, givenAnswer, q.correctAnswer),
+              explanation: q.explanation,
+            })}
           />
         ))}
       </div>

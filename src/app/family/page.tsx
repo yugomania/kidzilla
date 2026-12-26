@@ -14,6 +14,7 @@ import { LockIcon, PlayIcon, PlusIcon } from "@/components/icons";
 import ChildFormModal from "@/components/ChildFormModal";
 import {
   assertConsentGranted,
+  checkParentCurrentConsent,
   CURRENT_CONSENT_VERSION,
   defaultWorkingLevels,
   type ChildProfile,
@@ -73,14 +74,9 @@ export default function FamilyDashboardPage() {
 
     setIsAdmin(parentProfile?.role === "admin");
 
-    // Check consent status in Postgres
-    const { data: consentRows } = await supabase
-      .from("consents")
-      .select("id")
-      .eq("parent_id", user.id)
-      .limit(1);
-
-    setHasConsent(Boolean(consentRows && consentRows.length > 0));
+    // Check current-version consent status in Postgres
+    const consentEval = await checkParentCurrentConsent(supabase, user.id);
+    setHasConsent(consentEval.hasCurrentConsent);
 
     // Fetch children belonging to this parent (RLS-enforced)
     const { data: childRows, error: childErr } = await supabase

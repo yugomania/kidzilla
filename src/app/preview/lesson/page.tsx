@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import Mascot from "@/components/Mascot";
 import QuestionCard from "@/components/QuestionCard";
+import { evaluateAnswer } from "@/modules/assessment";
 import {
   Button,
   Card,
@@ -181,7 +182,17 @@ export default function PreviewLessonPage() {
                 question={practiceQ}
                 questionNumber={1}
                 totalQuestions={1}
-                onAnswerSubmitted={() => setAnswered(true)}
+                onAnswerSubmitted={async (givenAnswer) => {
+                  setAnswered(true);
+                  return {
+                    isCorrect: evaluateAnswer(
+                      practiceQ.type,
+                      givenAnswer,
+                      practiceQ.correctAnswer
+                    ),
+                    explanation: practiceQ.explanation,
+                  };
+                }}
               />
               {answered && (
                 <Button variant="primary" size="main" icon={<ArrowRightIcon size={22} />} onClick={goNext} className={lessonStyles.action}>
@@ -198,7 +209,17 @@ export default function PreviewLessonPage() {
                 question={assignmentQ}
                 questionNumber={1}
                 totalQuestions={1}
-                onAnswerSubmitted={() => setAnswered(true)}
+                onAnswerSubmitted={async (givenAnswer) => {
+                  setAnswered(true);
+                  return {
+                    isCorrect: evaluateAnswer(
+                      assignmentQ.type,
+                      givenAnswer,
+                      assignmentQ.correctAnswer
+                    ),
+                    explanation: assignmentQ.explanation,
+                  };
+                }}
               />
               {answered && (
                 <Button variant="primary" size="main" icon={<CheckIcon size={22} />} onClick={goNext} className={lessonStyles.action}>

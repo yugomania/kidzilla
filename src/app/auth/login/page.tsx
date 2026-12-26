@@ -8,6 +8,7 @@ import { Button, FeedbackBanner } from "@/components/design";
 import { ArrowRightIcon, LockIcon, StarIcon } from "@/components/icons";
 import styles from "../auth.module.css";
 import Mascot from "@/components/Mascot";
+import { checkParentCurrentConsent } from "@/modules/identity";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -67,14 +68,9 @@ export default function LoginPage() {
           { onConflict: "id", ignoreDuplicates: true }
         );
 
-        const { data: consent } = await supabase
-          .from("consents")
-          .select("id")
-          .eq("parent_id", data.user.id)
-          .limit(1)
-          .maybeSingle();
+        const consentEval = await checkParentCurrentConsent(supabase, data.user.id);
 
-        router.push(consent ? "/family" : "/onboarding/consent");
+        router.push(consentEval.hasCurrentConsent ? "/family" : "/onboarding/consent");
         router.refresh();
       }
     } catch {
