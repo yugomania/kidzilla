@@ -923,19 +923,22 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(attemptRow?.is_correct).toBe(true);
 
     // learning_events and attempts are immutable: Parent A cannot update or delete them
-    const { data: updateEvData } = await parentA.client
+    // (UPDATE/DELETE privileges are revoked from authenticated on learning_events)
+    const { data: updateEvData, error: updateEvErr } = await parentA.client
       .from("learning_events")
       .update({ event_type: "tampered" })
       .eq("id", eventRow!.id)
       .select();
-    expect(updateEvData).toHaveLength(0);
+    expect(updateEvErr).not.toBeNull();
+    expect(updateEvData ?? []).toHaveLength(0);
 
-    const { data: deleteEvData } = await parentA.client
+    const { data: deleteEvData, error: deleteEvErr } = await parentA.client
       .from("learning_events")
       .delete()
       .eq("id", eventRow!.id)
       .select();
-    expect(deleteEvData).toHaveLength(0);
+    expect(deleteEvErr).not.toBeNull();
+    expect(deleteEvData ?? []).toHaveLength(0);
 
     const { data: updateAttData } = await parentA.client
       .from("attempts")
@@ -1905,13 +1908,14 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       });
       expect(crossParentBadgeErr).not.toBeNull();
 
-      // Append-only RLS blocks updates/deletes on own child's points_ledger
-      const { data: updatedLedger } = await parentA.client
+      // Revoked UPDATE/DELETE privileges block mutations on own child's points_ledger
+      const { data: updatedLedger, error: updateLedgerErr } = await parentA.client
         .from("points_ledger")
         .update({ points: 9999 })
         .eq("child_id", childA!.id)
         .select();
-      expect(updatedLedger).toHaveLength(0);
+      expect(updateLedgerErr).not.toBeNull();
+      expect(updatedLedger ?? []).toHaveLength(0);
 
       // 5. Daily time limit blocks starting another lesson once daily_time_limit_minutes reached
       const nowMs = Date.now();
@@ -2274,8 +2278,10 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
   it("blocks /dashboard, /family, and all /api/family/* routes on the server in Child Mode until Parent Gate clears it, and runs projections automatically on lesson completion", async () => {
     const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const prevAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const prevService = process.env.SUPABASE_SERVICE_ROLE_KEY;
     process.env.NEXT_PUBLIC_SUPABASE_URL = config.url;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = config.anonKey;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = config.serviceRoleKey;
 
     const runId = `${Date.now()}_m4b_fixes`;
     const email = `m4b_fix_parent_${runId}@test.local`;
@@ -2550,6 +2556,8 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
       if (prevAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
       else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
+      if (prevService === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevService;
     }
   });
 
