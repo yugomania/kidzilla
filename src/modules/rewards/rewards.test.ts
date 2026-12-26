@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   computeRewardsFromEvents,
   computeStarsForAssignment,
+  fetchChildRewards,
   formatStreakDisplay,
   getDateStringInTimeZone,
   syncChildRewards,
@@ -352,5 +353,93 @@ describe("Rewards Module - Event-Driven Points, Stars, Non-UTC Streaks & Idempot
     const display = formatStreakDisplay(res.summary.currentStreakDays);
     expect(display).toBe("Ready Today!");
     expect(display).not.toMatch(/lost|broken|missed|failed|reset|zero|0/i);
+  });
+
+  it("fetchChildRewards reads canonical rewards strictly without performing any inserts or upserts", async () => {
+    const mockSupabase = {
+      from(table: string) {
+        const failWrite = () => {
+          throw new Error(`fetchChildRewards must never write to ${table}`);
+        };
+        if (table === "points_ledger") {
+          return {
+            insert: failWrite,
+            upsert: failWrite,
+            select: () => ({
+              eq: async () => ({
+                data: [
+                  { points: 10, stars: 0 },
+                  { points: 30, stars: 3 },
+                ],
+                error: null,
+              }),
+            }),
+          };
+        }
+        if (table === "badges") {
+          return {
+            insert: failWrite,
+            upsert: failWrite,
+            select: () => ({
+              eq: () => ({
+                order: async () => ({
+                  data: [
+                    {
+                      badge_code: "first_lesson",
+                      title: "First Explorer",
+                      description: "Completed your very first lesson!",
+                      earned_at: "2026-11-26T10:15:00Z",
+                    },
+                  ],
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "learning_events") {
+          return {
+            insert: failWrite,
+            upsert: failWrite,
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  order: async () => ({
+                    data: [
+                      { created_at: "2026-11-25T10:00:00Z" },
+                      { created_at: "2026-11-26T10:15:00Z" },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    } as unknown as SupabaseClient;
+
+    const summary = await fetchChildRewards({
+      supabase: mockSupabase,
+      childId: "child-1",
+      timeZone: "Africa/Lagos",
+      now: new Date("2026-11-26T12:00:00Z"),
+    });
+
+    expect(summary).toEqual({
+      childId: "child-1",
+      points: 40,
+      stars: 3,
+      currentStreakDays: 2,
+      badges: [
+        {
+          code: "first_lesson",
+          title: "First Explorer",
+          description: "Completed your very first lesson!",
+          earnedAt: "2026-11-26T10:15:00Z",
+        },
+      ],
+    });
   });
 });

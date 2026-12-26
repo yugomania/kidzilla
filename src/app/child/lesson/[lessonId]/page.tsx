@@ -2,6 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import Mascot from "@/components/Mascot";
+import OwlTutor from "@/components/OwlTutor";
+import styles from "./lesson.module.css";
 import { useParams, useRouter } from "next/navigation";
 import {
   Button,
@@ -20,25 +23,17 @@ import {
 import YouTubePlayer from "@/components/YouTubePlayer";
 import QuestionCard from "@/components/QuestionCard";
 import DailyLimitScreen from "@/components/DailyLimitScreen";
+import ConsentRenewalRequiredScreen from "@/components/ConsentRenewalRequiredScreen";
 import {
-  checkChildDailyTimeLimit,
-  DailyTimeLimitReachedError,
-  fetchLessonSessionProgress,
   LESSON_STEP_SEQUENCE,
-  performLessonTransition,
   type LessonStep,
 } from "@/modules/sessions";
-import { fetchLessonBundle, type LessonBundle } from "@/modules/curriculum";
-import { recordQuestionAttempt } from "@/modules/assessment";
-import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
-import {
-  completeLessonAndUpdateProjections,
-} from "@/modules/analytics";
+import { type LessonBundle } from "@/modules/curriculum";
+import { type ChildProfile } from "@/modules/identity";
 import {
   computeStarsForAssignment,
   type RewardSummary,
 } from "@/modules/rewards";
-import { createClient } from "@/lib/supabase/client";
 import type { GradeLevel } from "@/types/database.types";
 
 const STEP_LABELS: Record<LessonStep, { title: string; stepNumber: number }> = {
@@ -58,6 +53,7 @@ export default function LessonPlayerPage() {
   const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
   const [lesson, setLesson] = useState<LessonBundle | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [runId, setRunId] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState<LessonStep>("not_started");
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answeredQuestionIds, setAnsweredQuestionIds] = useState<Set<string>>(new Set());
@@ -67,29 +63,35 @@ export default function LessonPlayerPage() {
   const [rewardSummary, setRewardSummary] = useState<RewardSummary | null>(null);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [denialMessage, setDenialMessage] = useState<string | null>(null);
+  const [consentRequiredVersion, setConsentRequiredVersion] = useState<string | null>(null);
+  const [limitChildInfo, setLimitChildInfo] = useState<{
+    firstName: string;
+    dailyLimitMinutes: number;
+  } | null>(null);
 
   useEffect(() => {
     async function loadPlayerData() {
       setIsLoading(true);
       setErrorMsg(null);
-      const supabase = createClient();
+      setDenialMessage(null);
+      setConsentRequiredVersion(null);
 
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const res = await fetch(`/api/child/lessons/${encodeURIComponent(lessonId)}`, {
+        cache: "no-store",
+      });
 
-      if (!user) {
+      if (res.status === 401) {
         router.replace("/auth/login");
         return;
       }
 
-      const activeRes = await fetch("/api/child/active-child", { cache: "no-store" });
-      if (!activeRes.ok) {
-        router.replace("/family");
-        return;
-      }
-
-      const { child: childRow } = (await activeRes.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+        requiredVersion?: string;
+        childName?: string;
+        dailyLimitMinutes?: number;
         child?: {
           id: string;
           parent_id: string;
@@ -100,37 +102,62 @@ export default function LessonPlayerPage() {
           created_at: string;
           updated_at: string;
         };
+        lesson?: LessonBundle;
+        workingLevel?: GradeLevel;
+        dailyLimitReached?: boolean;
+        sessionProgress?: {
+          runId: string | null;
+          currentStep: LessonStep;
+          currentQuestionIndex: number;
+          answeredQuestionIds: string[];
+          assignmentScore: number;
+        };
       };
 
-      if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
-        router.replace("/family");
+      if (!res.ok) {
+        if (data.code === "NO_ACTIVE_CHILD" || data.code === "CHILD_OWNERSHIP_DENIED") {
+          router.replace("/family");
+          return;
+        }
+        if (data.code === "CONSENT_REQUIRED") {
+          setConsentRequiredVersion(data.requiredVersion ?? "current");
+          setIsLoading(false);
+          return;
+        }
+        if (data.code === "daily_limit_reached") {
+          setLimitChildInfo({
+            firstName: data.childName ?? "Learner",
+            dailyLimitMinutes: data.dailyLimitMinutes ?? 20,
+          });
+          setDailyLimitBlocked(true);
+          setIsLoading(false);
+          return;
+        }
+        setLesson(null);
+        setDenialMessage(data.error ?? "Pick another lesson from your subject room.");
+        setIsLoading(false);
         return;
       }
 
-      const [bundle, limitStatus] = await Promise.all([
-        fetchLessonBundle(supabase, lessonId),
-        checkChildDailyTimeLimit({
-          supabase,
-          childId: childRow.id as string,
-        }),
-      ]);
-      setLesson(bundle);
+      if (!data.child || !data.lesson) {
+        setLesson(null);
+        setDenialMessage("Lesson unavailable.");
+        setIsLoading(false);
+        return;
+      }
 
-      if (bundle) {
-        const resumed = await fetchLessonSessionProgress(
-          supabase,
-          childRow.id as string,
-          lessonId,
-          bundle.practiceQuestions.map((q) => q.id),
-          bundle.assignmentQuestions.map((q) => q.id)
-        );
+      const childRow = data.child;
+      const resumed = data.sessionProgress;
+      setLesson(data.lesson);
+
+      if (resumed) {
+        setRunId(resumed.runId ?? null);
         setCurrentStep(resumed.currentStep);
         setCurrentQuestionIndex(resumed.currentQuestionIndex);
-        setAnsweredQuestionIds(resumed.answeredQuestionIds);
+        setAnsweredQuestionIds(new Set(resumed.answeredQuestionIds));
         setAssignmentScore(resumed.assignmentScore);
 
-        if (limitStatus.limitReached) {
-          // Block starting a new lesson or advancing outside an active question
+        if (data.dailyLimitReached) {
           if (
             resumed.currentStep === "not_started" ||
             resumed.currentStep === "watching" ||
@@ -138,32 +165,30 @@ export default function LessonPlayerPage() {
           ) {
             setDailyLimitBlocked(true);
           } else {
-            // Let child finish the current question in practising/assignment first
             setLimitReachedAfterQuestion(true);
           }
         }
-      } else if (limitStatus.limitReached) {
-        setDailyLimitBlocked(true);
       }
 
       const schoolGrade = childRow.grade_level as GradeLevel;
+      const workingLevel = data.workingLevel ?? schoolGrade;
       setActiveChild({
-        id: childRow.id as string,
-        parentId: childRow.parent_id as string,
-        firstName: childRow.first_name as string,
-        avatar: childRow.avatar as string,
+        id: childRow.id,
+        parentId: childRow.parent_id,
+        firstName: childRow.first_name,
+        avatar: childRow.avatar,
         gradeLevel: schoolGrade,
-        englishLevel: schoolGrade,
-        mathLevel: schoolGrade,
-        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes as number,
-        createdAt: childRow.created_at as string,
-        updatedAt: childRow.updated_at as string,
+        englishLevel: workingLevel,
+        mathLevel: workingLevel,
+        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes,
+        createdAt: childRow.created_at,
+        updatedAt: childRow.updated_at,
       });
       setIsLoading(false);
     }
 
     if (lessonId) {
-      loadPlayerData();
+      void loadPlayerData();
     }
   }, [lessonId, router]);
 
@@ -178,40 +203,54 @@ export default function LessonPlayerPage() {
     setErrorMsg(null);
 
     try {
-      const supabase = createClient();
-      if (nextStep === "completed" && currentStep === "assignment") {
-        const { rewards } = await completeLessonAndUpdateProjections({
-          supabase,
-          activeChildId: activeChild.id,
-          targetChildId: activeChild.id,
-          lessonId: lesson.id,
-          assignmentScore,
-          assignmentTotal: lesson.assignmentQuestions.length,
-        });
-        setCurrentStep(nextStep);
-        setCurrentQuestionIndex(0);
-        setRewardSummary(rewards);
-      } else {
-        await performLessonTransition({
-          supabase,
-          activeChildId: activeChild.id,
-          targetChildId: activeChild.id,
-          lessonId: lesson.id,
-          fromStep: currentStep,
-          toStep: nextStep,
-          assignmentScore,
-          assignmentTotal: lesson.assignmentQuestions.length,
-          enforceDailyTimeLimit: currentStep === "not_started" && nextStep === "watching",
-        });
+      const res = await fetch(
+        `/api/child/lessons/${encodeURIComponent(lesson.id)}/transition`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            runId,
+            fromStep: currentStep,
+            toStep: nextStep,
+          }),
+        }
+      );
 
-        setCurrentStep(nextStep);
-        setCurrentQuestionIndex(0);
-      }
-    } catch (err: unknown) {
-      if (err instanceof DailyTimeLimitReachedError) {
-        setDailyLimitBlocked(true);
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+        requiredVersion?: string;
+        runId?: string;
+        nextStep?: LessonStep;
+        assignmentScore?: number;
+        rewards?: RewardSummary | null;
+      };
+
+      if (!res.ok) {
+        if (data.code === "CONSENT_REQUIRED") {
+          setConsentRequiredVersion(data.requiredVersion ?? "current");
+          return;
+        }
+        if (data.code === "daily_limit_reached") {
+          setDailyLimitBlocked(true);
+          return;
+        }
+        setErrorMsg(data.error ?? "Could not advance lesson step.");
         return;
       }
+
+      if (typeof data.runId === "string" && data.runId) {
+        setRunId(data.runId);
+      }
+      setCurrentStep(data.nextStep ?? nextStep);
+      setCurrentQuestionIndex(0);
+      if (typeof data.assignmentScore === "number") {
+        setAssignmentScore(data.assignmentScore);
+      }
+      if (data.rewards) {
+        setRewardSummary(data.rewards);
+      }
+    } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Could not advance lesson step.");
     } finally {
       setIsTransitioning(false);
@@ -229,11 +268,49 @@ export default function LessonPlayerPage() {
   const handleAnswer = async (
     questionId: string,
     givenAnswer: string,
-    isCorrect: boolean,
-    isAssignment: boolean
-  ) => {
-    if (!activeChild || !lesson) return;
+    submissionId: string
+  ): Promise<{ isCorrect: boolean; explanation: string }> => {
+    if (!activeChild || !lesson || !runId) {
+      throw new Error("Lesson unavailable.");
+    }
     setErrorMsg(null);
+
+    const res = await fetch(
+      `/api/child/lessons/${encodeURIComponent(lesson.id)}/attempt`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          runId,
+          questionId,
+          givenAnswer,
+          submissionId,
+        }),
+      }
+    );
+
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      code?: string;
+      requiredVersion?: string;
+      isCorrect?: boolean;
+      isAssignment?: boolean;
+      explanation?: string;
+      dailyLimitReached?: boolean;
+    };
+
+    if (!res.ok) {
+      if (data.code === "CONSENT_REQUIRED") {
+        setConsentRequiredVersion(data.requiredVersion ?? "current");
+      }
+      const message = data.error ?? "Could not save your answer.";
+      setErrorMsg(message);
+      throw new Error(message);
+    }
+
+    if (typeof data.isCorrect !== "boolean") {
+      throw new Error("Invalid grading response.");
+    }
 
     setAnsweredQuestionIds((prev) => {
       const next = new Set(prev);
@@ -241,36 +318,37 @@ export default function LessonPlayerPage() {
       return next;
     });
 
-    if (isAssignment && isCorrect) {
+    if (data.isAssignment && data.isCorrect) {
       setAssignmentScore((prev) => prev + 1);
     }
 
-    try {
-      const supabase = createClient();
-      await recordQuestionAttempt({
-        supabase,
-        activeChildId: activeChild.id,
-        targetChildId: activeChild.id,
-        lessonId: lesson.id,
-        questionId,
-        givenAnswer,
-        isCorrect,
-        isAssignment,
-      });
-
-      const limitStatus = await checkChildDailyTimeLimit({
-        supabase,
-        childId: activeChild.id,
-      });
-      if (limitStatus.limitReached) {
-        setLimitReachedAfterQuestion(true);
-      }
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not save your answer.");
+    if (data.dailyLimitReached) {
+      setLimitReachedAfterQuestion(true);
     }
+
+    return {
+      isCorrect: data.isCorrect,
+      explanation: data.explanation ?? "",
+    };
   };
 
-  if (isLoading || !activeChild) {
+  if (consentRequiredVersion) {
+    return <ConsentRenewalRequiredScreen requiredVersion={consentRequiredVersion} />;
+  }
+
+  if (dailyLimitBlocked && (activeChild || limitChildInfo)) {
+    return (
+      <DailyLimitScreen
+        childName={activeChild?.firstName ?? limitChildInfo?.firstName ?? "Learner"}
+        dailyLimitMinutes={
+          activeChild?.dailyTimeLimitMinutes ?? limitChildInfo?.dailyLimitMinutes ?? 20
+        }
+        starsCount={rewardSummary?.stars ?? 0}
+      />
+    );
+  }
+
+  if (isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 bg-cream font-heading text-h2 text-ink">
         Loading lesson...
@@ -278,19 +356,8 @@ export default function LessonPlayerPage() {
     );
   }
 
-  if (dailyLimitBlocked) {
-    return (
-      <DailyLimitScreen
-        childName={activeChild.firstName}
-        dailyLimitMinutes={activeChild.dailyTimeLimitMinutes}
-        starsCount={rewardSummary?.stars ?? 0}
-      />
-    );
-  }
-
-  const density = activeChild.gradeLevel === "grade_1" ? "early" : "standard";
-
-  if (!lesson) {
+  if (!lesson || !activeChild) {
+    const density = activeChild?.gradeLevel === "grade_1" ? "early" : "standard";
     return (
       <div data-density={density} className="flex flex-col flex-1 p-5 bg-cream gap-4">
         <Link href="/child/home">
@@ -299,14 +366,16 @@ export default function LessonPlayerPage() {
           </Button>
         </Link>
         <Card variant="sun-tint" className="space-y-2">
-          <h1 className="font-heading text-h2 text-ink">Lesson not found</h1>
+          <h1 className="font-heading text-h2 text-ink">Lesson unavailable</h1>
           <p className="font-body text-body text-ink">
-            Pick another lesson from your subject room.
+            {denialMessage ?? "Pick another lesson from your subject room."}
           </p>
         </Card>
       </div>
     );
   }
+
+  const density = activeChild.gradeLevel === "grade_1" ? "early" : "standard";
 
   const isMath = lesson.subjectCode === "mathematics";
   const currentPracticeQ = lesson.practiceQuestions[currentQuestionIndex];
@@ -321,11 +390,11 @@ export default function LessonPlayerPage() {
   return (
     <div
       data-density={density}
-      className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-cream"
+      className={styles.shell}
     >
-      <div className="space-y-5">
+      <main className={styles.content}>
         {/* Top Bar & Step Indicator */}
-        <header className="flex items-center justify-between gap-3">
+        <header className={styles.header}>
           <Link href={`/child/subject/${lesson.subjectCode}`}>
             <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
               Lessons
@@ -344,7 +413,7 @@ export default function LessonPlayerPage() {
 
         {/* 6-Step Strip (flat color + ink border, no countdowns) */}
         <div
-          className="grid grid-cols-6 gap-2"
+          className={styles.steps} role="progressbar" aria-valuemin={1} aria-valuemax={6} aria-valuenow={STEP_LABELS[currentStep].stepNumber}
           aria-label={`Lesson progress: step ${STEP_LABELS[currentStep].stepNumber} of 6`}
         >
           {LESSON_STEP_SEQUENCE.map((step, idx) => {
@@ -355,8 +424,7 @@ export default function LessonPlayerPage() {
             return (
               <div
                 key={step}
-                className={`h-3 rounded-full border-2 border-ink ${isDone ? "bg-leaf" : isCurrent ? "bg-sun" : "bg-paper"
-                  }`}
+                className={isDone ? styles.done : isCurrent ? styles.current : styles.future}
               />
             );
           })}
@@ -366,7 +434,7 @@ export default function LessonPlayerPage() {
 
         {/* STEP 1: NOT STARTED */}
         {currentStep === "not_started" && (
-          <Card variant={isMath ? "coral-tint" : "teal-tint"} className="space-y-5">
+          <Card variant={isMath ? "coral-tint" : "teal-tint"} className={styles.panel}>
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-2">
                 <span className="inline-block px-3 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption text-ink">
@@ -384,6 +452,7 @@ export default function LessonPlayerPage() {
               />
             </div>
 
+            <div className={styles.welcome}><Mascot variant="dinosaur" className={styles.character} sizes="120px" /><p>Ready for a new adventure?</p></div>
             <div className="p-4 bg-cream border-2 border-ink rounded-md space-y-2">
               <h2 className="font-heading text-body text-ink">What you will learn today:</h2>
               <ul className="list-disc pl-5 space-y-1 font-body text-body text-ink max-w-[60ch]">
@@ -400,7 +469,7 @@ export default function LessonPlayerPage() {
               disabled={isTransitioning}
               onClick={() => handleTransition("watching")}
               icon={<PlayIcon size={22} />}
-              className="w-full"
+              className={styles.action}
             >
               Start &amp; Watch Video
             </Button>
@@ -409,8 +478,8 @@ export default function LessonPlayerPage() {
 
         {/* STEP 2: WATCHING */}
         {currentStep === "watching" && (
-          <div className="space-y-5">
-            <Card variant="cream" className="space-y-4">
+          <div className={styles.stack}>
+            <Card variant="cream" className={styles.stack}>
               <div className="flex items-center justify-between gap-3">
                 <h1 className="font-heading text-h2 text-ink">Watch the Lesson Video</h1>
                 <SpeakerButton
@@ -433,7 +502,7 @@ export default function LessonPlayerPage() {
               disabled={isTransitioning}
               onClick={() => handleTransition("explained")}
               icon={<ArrowRightIcon size={22} />}
-              className="w-full"
+              className={styles.action}
             >
               I Finished Watching
             </Button>
@@ -442,7 +511,7 @@ export default function LessonPlayerPage() {
 
         {/* STEP 3: EXPLAINED (Static Lesson Text Only, No AI) */}
         {currentStep === "explained" && (
-          <Card variant="sun-tint" className="space-y-5">
+          <Card variant="sun-tint" className={styles.panel}>
             <div className="flex items-center justify-between gap-3">
               <h1 className="font-heading text-h2 text-ink">Lesson Key Idea</h1>
               <SpeakerButton
@@ -451,12 +520,14 @@ export default function LessonPlayerPage() {
               />
             </div>
 
+
             <div className="p-5 bg-cream border-3 border-ink rounded-md">
               <p className="font-body text-lesson text-ink leading-relaxed max-w-[60ch]">
                 {lesson.shortExplanation}
               </p>
             </div>
 
+            <OwlTutor key={lesson.id} lessonId={lesson.id} />
             <Button
               type="button"
               variant="primary"
@@ -464,7 +535,7 @@ export default function LessonPlayerPage() {
               disabled={isTransitioning}
               onClick={() => handleTransition("practising")}
               icon={<ArrowRightIcon size={22} />}
-              className="w-full"
+              className={styles.action}
             >
               Start Practice Questions
             </Button>
@@ -473,7 +544,7 @@ export default function LessonPlayerPage() {
 
         {/* STEP 4: PRACTISING (Approved Questions Only, One Per Screen) */}
         {currentStep === "practising" && (
-          <div className="space-y-4">
+          <div className={styles.stack}>
             {currentPracticeQ ? (
               <>
                 <QuestionCard
@@ -481,9 +552,9 @@ export default function LessonPlayerPage() {
                   question={currentPracticeQ}
                   questionNumber={currentQuestionIndex + 1}
                   totalQuestions={lesson.practiceQuestions.length}
-                  onAnswerSubmitted={(givenAnswer, isCorrect) => {
-                    void handleAnswer(currentPracticeQ.id, givenAnswer, isCorrect, false);
-                  }}
+                  onAnswerSubmitted={(givenAnswer, submissionId) =>
+                    handleAnswer(currentPracticeQ.id, givenAnswer, submissionId)
+                  }
                 />
 
                 {currentQuestionIndex < lesson.practiceQuestions.length - 1 ? (
@@ -494,7 +565,7 @@ export default function LessonPlayerPage() {
                     disabled={!isCurrentPracticeAnswered}
                     onClick={handleAdvanceQuestion}
                     icon={<ArrowRightIcon size={22} />}
-                    className="w-full"
+                    className={styles.action}
                   >
                     {limitReachedAfterQuestion ? "Finish Question" : "Next Practice Question"}
                   </Button>
@@ -506,14 +577,14 @@ export default function LessonPlayerPage() {
                     disabled={!isCurrentPracticeAnswered || isTransitioning}
                     onClick={() => handleTransition("assignment")}
                     icon={<ArrowRightIcon size={22} />}
-                    className="w-full"
+                    className={styles.action}
                   >
                     {limitReachedAfterQuestion ? "Finish Question" : "Start Assignment"}
                   </Button>
                 )}
               </>
             ) : (
-              <Card variant="cream" className="space-y-4">
+              <Card variant="cream" className={styles.stack}>
                 <p className="font-body text-lesson text-ink">
                   No practice questions yet for this lesson. Continue to the assignment!
                 </p>
@@ -524,7 +595,7 @@ export default function LessonPlayerPage() {
                   disabled={isTransitioning}
                   onClick={() => handleTransition("assignment")}
                   icon={<ArrowRightIcon size={22} />}
-                  className="w-full"
+                  className={styles.action}
                 >
                   Continue to Assignment
                 </Button>
@@ -535,7 +606,7 @@ export default function LessonPlayerPage() {
 
         {/* STEP 5: ASSIGNMENT (Approved Questions Only, One Per Screen) */}
         {currentStep === "assignment" && (
-          <div className="space-y-4">
+          <div className={styles.stack}>
             {currentAssignmentQ ? (
               <>
                 <QuestionCard
@@ -543,9 +614,9 @@ export default function LessonPlayerPage() {
                   question={currentAssignmentQ}
                   questionNumber={currentQuestionIndex + 1}
                   totalQuestions={lesson.assignmentQuestions.length}
-                  onAnswerSubmitted={(givenAnswer, isCorrect) => {
-                    void handleAnswer(currentAssignmentQ.id, givenAnswer, isCorrect, true);
-                  }}
+                  onAnswerSubmitted={(givenAnswer, submissionId) =>
+                    handleAnswer(currentAssignmentQ.id, givenAnswer, submissionId)
+                  }
                 />
 
                 {currentQuestionIndex < lesson.assignmentQuestions.length - 1 ? (
@@ -556,7 +627,7 @@ export default function LessonPlayerPage() {
                     disabled={!isCurrentAssignmentAnswered}
                     onClick={handleAdvanceQuestion}
                     icon={<ArrowRightIcon size={22} />}
-                    className="w-full"
+                    className={styles.action}
                   >
                     {limitReachedAfterQuestion ? "Finish Question" : "Next Assignment Question"}
                   </Button>
@@ -568,14 +639,14 @@ export default function LessonPlayerPage() {
                     disabled={!isCurrentAssignmentAnswered || isTransitioning}
                     onClick={() => handleTransition("completed")}
                     icon={<CheckIcon size={22} />}
-                    className="w-full"
+                    className={styles.action}
                   >
                     Finish Lesson
                   </Button>
                 )}
               </>
             ) : (
-              <Card variant="cream" className="space-y-4">
+              <Card variant="cream" className={styles.stack}>
                 <p className="font-body text-lesson text-ink">
                   Great work! Tap below to complete this lesson.
                 </p>
@@ -586,7 +657,7 @@ export default function LessonPlayerPage() {
                   disabled={isTransitioning}
                   onClick={() => handleTransition("completed")}
                   icon={<CheckIcon size={22} />}
-                  className="w-full"
+                  className={styles.action}
                 >
                   Finish Lesson
                 </Button>
@@ -597,10 +668,10 @@ export default function LessonPlayerPage() {
 
         {/* STEP 6: COMPLETED */}
         {currentStep === "completed" && (
-          <Card variant="sun-tint" className="space-y-5">
+          <Card variant="sun-tint" className={styles.stack}>
             <div className="flex items-center justify-between gap-3">
               {/* One celebration moment respecting prefers-reduced-motion */}
-              <div className="w-16 h-16 rounded-md bg-sun border-3 border-ink shadow-sm flex items-center justify-center motion-safe:animate-bounce">
+              <div className="w-16 h-16 rounded-md bg-sun border-3 border-ink shadow-sm flex items-center justify-center ">
                 <StarIcon size={36} className="text-ink fill-sun" />
               </div>
 
@@ -613,6 +684,7 @@ export default function LessonPlayerPage() {
               />
             </div>
 
+            <div className={styles.welcome}><Mascot variant="dinosaur" className={styles.character} sizes="120px" /><p>Great effort!</p></div>
             <div className="space-y-2">
               <h1 className="font-heading text-h1 text-ink leading-tight">
                 Well done, {activeChild.firstName}!
@@ -651,7 +723,7 @@ export default function LessonPlayerPage() {
                   variant="primary"
                   size="main"
                   icon={<StarIcon size={22} />}
-                  className="w-full"
+                  className={styles.action}
                 >
                   Open Sticker Book
                 </Button>
@@ -662,7 +734,7 @@ export default function LessonPlayerPage() {
                   variant="secondary"
                   size="main"
                   icon={<ArrowRightIcon size={22} />}
-                  className="w-full"
+                  className={styles.action}
                 >
                   Back to Lessons
                 </Button>
@@ -670,11 +742,11 @@ export default function LessonPlayerPage() {
             </div>
           </Card>
         )}
-      </div>
+      </main>
 
       <footer className="pt-6 pb-2 text-center">
         <p className="font-body text-caption text-ink-soft">
-          KidHubby Guided Lesson • Step {STEP_LABELS[currentStep].stepNumber} of 6
+          Kidzilla Guided Lesson • Step {STEP_LABELS[currentStep].stepNumber} of 6
         </p>
       </footer>
     </div>

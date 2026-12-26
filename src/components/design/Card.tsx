@@ -1,6 +1,15 @@
 import React from "react";
 
-export type CardVariant = "cream" | "sun-tint" | "coral-tint" | "teal-tint" | "sky-tint" | "paper";
+export type CardVariant =
+  | "cream"
+  | "lavender"
+  | "forest-tint"
+  | "gold-tint"
+  | "coral-tint"
+  | "teal-tint"
+  | "sun-tint"
+  | "sky-tint"
+  | "paper";
 
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   variant?: CardVariant;
@@ -10,32 +19,31 @@ export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 export function Card({
-  variant = "cream",
+  variant = "paper",
   isParentMode = false,
   children,
   className = "",
   ...props
 }: CardProps) {
   const bgStyles: Record<CardVariant, string> = {
-    cream: "bg-cream",
-    "sun-tint": "bg-sun-tint",
-    "coral-tint": "bg-coral-tint",
-    "teal-tint": "bg-teal-tint",
-    "sky-tint": "bg-sky-tint",
-    paper: "bg-paper",
+    cream: "bg-cream border-lavender-border",
+    lavender: "bg-lavender border-lavender-border",
+    "forest-tint": "bg-forest-tint border-forest",
+    "gold-tint": "bg-gold-tint border-gold",
+    "sun-tint": "bg-gold-tint border-gold",
+    "coral-tint": "bg-coral-tint border-coral",
+    "teal-tint": "bg-teal-tint border-teal",
+    "sky-tint": "bg-teal-tint border-teal",
+    paper: "bg-paper border-lavender-border",
   };
 
-  // Child mode: 3px ink border, radius-md (20px), shadow-md (0 5px 0 ink)
-  // Parent mode: paper card, 2px ink border, radius-sm (12px), shadow-sm (0 3px 0 ink), calmer density
-  const borderAndShadow = isParentMode
-    ? "border-2 border-ink rounded-sm shadow-sm p-4 text-body"
-    : "border-3 border-ink rounded-md shadow-md p-6 text-lesson";
-
-  const effectiveBg = isParentMode ? "bg-paper" : bgStyles[variant];
+  const modeClasses = isParentMode
+    ? "border-2 rounded-md shadow-soft p-5 text-body bg-paper border-lavender-border"
+    : `border-2 rounded-lg shadow-soft p-6 text-lesson ${bgStyles[variant]}`;
 
   return (
     <div
-      className={`text-ink text-left transition-all ${effectiveBg} ${borderAndShadow} ${className}`}
+      className={`text-ink text-left transition-all ${modeClasses} ${className}`}
       {...props}
     >
       {children}

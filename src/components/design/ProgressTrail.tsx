@@ -20,15 +20,15 @@ export interface ProgressTrailProps {
 export function ProgressTrail({ nodes, onNodeClick, className = "" }: ProgressTrailProps) {
   return (
     <div className={`flex flex-col items-center py-4 w-full ${className}`}>
-      <div className="relative flex flex-col items-center gap-6 w-full max-w-xs">
+      <div className="relative flex flex-col items-center gap-6 w-full max-w-sm">
         {/* Winding connector line behind nodes */}
         <div
-          className="absolute top-6 bottom-6 w-[4px] bg-ink left-1/2 -translate-x-1/2 -z-0"
+          className="absolute top-6 bottom-6 w-[4px] bg-lavender-border left-1/2 -translate-x-1/2 -z-0"
           aria-hidden="true"
         />
 
         {nodes.map((node, index) => {
-          // Slight alternating offset to create the playful "winding path"
+          // Slight alternating offset to create a playful winding path
           const offsetClass =
             index % 2 === 0
               ? "self-center translate-x-[-16px]"
@@ -37,28 +37,38 @@ export function ProgressTrail({ nodes, onNodeClick, className = "" }: ProgressTr
           const isDone = node.state === "done";
           const isCurrent = node.state === "current";
           const isLocked = node.state === "locked";
+          const statusLabel = isDone
+            ? "Completed"
+            : isCurrent
+              ? "Next up"
+              : "Locked";
 
           return (
             <div key={node.id} className={`relative z-10 flex flex-col items-center ${offsetClass}`}>
               <button
                 type="button"
                 disabled={isLocked}
-                onClick={() => onNodeClick?.(node)}
-                aria-label={`${node.label} - ${node.state}`}
-                className={`rounded-full border-3 border-ink flex items-center justify-center font-heading font-semibold transition-all focus-ring ${
+                aria-disabled={isLocked}
+                onClick={() => {
+                  if (!isLocked) {
+                    onNodeClick?.(node);
+                  }
+                }}
+                aria-label={`${node.label} — ${statusLabel}`}
+                className={`rounded-full border-2 flex items-center justify-center font-heading font-semibold focus-ring motion-safe:transition-transform motion-safe:duration-press ${
                   isDone
-                    ? "w-12 h-12 bg-sun text-ink shadow-sm hover:scale-105 active:translate-y-[3px] active:shadow-none cursor-pointer"
+                    ? "w-12 h-12 bg-gold border-deep-purple text-ink shadow-soft hover:scale-105 cursor-pointer"
                     : isCurrent
-                      ? "w-16 h-16 bg-sun text-ink shadow-md motion-safe:animate-pulse hover:scale-105 active:translate-y-[5px] active:shadow-none cursor-pointer ring-4 ring-sun-tint"
-                      : "w-12 h-12 bg-cream text-ink-soft opacity-80 cursor-not-allowed"
+                      ? "w-16 h-16 bg-purple border-deep-purple text-paper shadow-soft hover:scale-105 cursor-pointer ring-4 ring-gold"
+                      : "w-12 h-12 bg-paper border-lavender-border text-ink-soft cursor-not-allowed"
                 }`}
               >
                 {isDone && <CheckIcon size={24} className="text-ink" />}
-                {isCurrent && <StarIcon size={32} className="text-ink fill-sun" />}
+                {isCurrent && <StarIcon size={30} className="text-gold fill-gold" />}
                 {isLocked && <LockIcon size={20} className="text-ink-soft" />}
               </button>
 
-              <span className="mt-1 text-caption font-heading font-bold text-ink bg-cream/90 px-2 py-0.5 rounded-full border border-ink text-center max-w-[120px] truncate">
+              <span className="mt-1.5 text-caption font-heading font-semibold text-ink bg-paper px-3 py-1 rounded-full border-2 border-lavender-border text-center max-w-[160px] truncate">
                 {node.label}
               </span>
             </div>

@@ -400,7 +400,64 @@ export async function resolveChildTimeZone(
 }
 
 /**
+ * Strictly read-only retrieval of a child's canonical rewards summary.
+ * Performs ZERO inserts/upserts so client-side pages (child home, subject room,
+ * sticker book) work cleanly when direct writes to points_ledger and badges are revoked.
+ */
+export async function fetchChildRewards(params: {
+  supabase: SupabaseClient;
+  childId: string;
+  timeZone?: string;
+  now?: Date;
+}): Promise<RewardSummary> {
+  const timeZone =
+    params.timeZone ?? (await resolveChildTimeZone(params.supabase, params.childId));
+  const todayStr = getDateStringInTimeZone(params.now ?? new Date(), timeZone);
+
+  const [{ data: savedLedger }, { data: savedBadges }, { data: completionEvents }] =
+    await Promise.all([
+      params.supabase
+        .from("points_ledger")
+        .select("points, stars")
+        .eq("child_id", params.childId),
+      params.supabase
+        .from("badges")
+        .select("badge_code, title, description, earned_at")
+        .eq("child_id", params.childId)
+        .order("earned_at", { ascending: true }),
+      params.supabase
+        .from("learning_events")
+        .select("created_at")
+        .eq("child_id", params.childId)
+        .eq("event_type", "lesson_completed")
+        .order("created_at", { ascending: true }),
+    ]);
+
+  const totalPoints = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.points ?? 0), 0);
+  const totalStars = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.stars ?? 0), 0);
+
+  const activeDates = (completionEvents ?? []).map((ev) =>
+    getDateStringInTimeZone(new Date(ev.created_at as string), timeZone)
+  );
+  const currentStreakDays = computeStreakDays(activeDates, todayStr);
+
+  return {
+    childId: params.childId,
+    points: totalPoints,
+    stars: totalStars,
+    currentStreakDays,
+    badges: (savedBadges ?? []).map((b) => ({
+      code: b.badge_code as BadgeCode,
+      title: b.title as string,
+      description: b.description as string,
+      earnedAt: b.earned_at as string,
+    })),
+  };
+}
+
+/**
  * Idempotently syncs points_ledger and badges from learning_events for a child.
+ * Server-only (requires service_role once direct authenticated writes are revoked).
  * Safe to call repeatedly: UNIQUE(child_id, event_key) and UNIQUE(child_id, badge_code)
  * prevent any double-awarding.
  */

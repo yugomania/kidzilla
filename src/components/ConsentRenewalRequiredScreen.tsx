@@ -1,0 +1,67 @@
+"use client";
+
+import React, { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button, Card } from "@/components/design";
+import { LockIcon } from "@/components/icons";
+import ParentGateModal from "@/components/ParentGateModal";
+import { CURRENT_CONSENT_VERSION } from "@/modules/identity";
+
+export interface ConsentRenewalRequiredScreenProps {
+  requiredVersion?: string;
+}
+
+/**
+ * Safe recovery screen shown when Child Mode is active but the parent's consent
+ * is missing, outdated, or revoked. Keeps Child Mode locked behind Parent Gate
+ * until a grown-up unlocks Parent Mode to renew consent.
+ */
+export default function ConsentRenewalRequiredScreen({
+  requiredVersion = CURRENT_CONSENT_VERSION,
+}: ConsentRenewalRequiredScreenProps) {
+  const router = useRouter();
+  const [isGateOpen, setIsGateOpen] = useState(false);
+
+  const handleUnlockSuccess = () => {
+    setIsGateOpen(false);
+    router.push("/onboarding/consent");
+    router.refresh();
+  };
+
+  return (
+    <div className="min-h-screen w-full bg-cream flex items-center justify-center p-6">
+      <Card variant="gold-tint" className="w-full max-w-xl space-y-5">
+        <div className="w-14 h-14 rounded-md bg-paper border-2 border-deep-purple flex items-center justify-center">
+          <LockIcon size={28} className="text-deep-purple" />
+        </div>
+
+        <div className="space-y-2">
+          <h1 className="font-heading text-h1 text-deep-purple leading-tight">
+            Ask a grown-up to renew permission
+          </h1>
+          <p className="font-body text-lesson text-ink max-w-[54ch]">
+            Before learning can continue, a parent or guardian needs to review and accept the
+            latest Kidzilla parental consent ({requiredVersion}).
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          variant="primary"
+          size="main"
+          icon={<LockIcon size={20} />}
+          onClick={() => setIsGateOpen(true)}
+        >
+          Parent Unlock to Renew Consent
+        </Button>
+      </Card>
+
+      <ParentGateModal
+        isOpen={isGateOpen}
+        onSuccess={handleUnlockSuccess}
+        onCancel={() => setIsGateOpen(false)}
+        title="Parent Unlock to Renew Consent"
+      />
+    </div>
+  );
+}

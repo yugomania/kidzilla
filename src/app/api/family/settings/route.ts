@@ -1,5 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { requireUnlockedParentClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
+import {
+  createServiceRoleClient,
+  requireUnlockedParentClient,
+  sanitizeServerError,
+} from "@/lib/supabase/admin-auth";
 import { isValidIanaTimeZone } from "@/modules/identity";
 import { syncChildRewards } from "@/modules/rewards";
 import { rebuildAllChildProjections } from "@/modules/analytics";
@@ -66,6 +70,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // When parent timezone changes, recompute daily summaries & streak days for all owned children
+    // via service_role (direct authenticated writes to rewards/mastery are revoked).
     if (updatedTimezone) {
       const { data: ownedChildren } = await supabase
         .from("children")
@@ -73,11 +78,16 @@ export async function PATCH(request: NextRequest) {
         .eq("parent_id", user.id);
 
       const childIds = (ownedChildren ?? []).map((c) => c.id as string);
-      for (const childId of childIds) {
-        await syncChildRewards({ supabase, childId, timeZone: updatedTimezone });
-      }
-      if (childIds.length > 0) {
-        await rebuildAllChildProjections({ supabase, childIds });
+      const serviceSupabase = createServiceRoleClient();
+      if (serviceSupabase && childIds.length > 0) {
+        for (const childId of childIds) {
+          await syncChildRewards({
+            supabase: serviceSupabase,
+            childId,
+            timeZone: updatedTimezone,
+          });
+        }
+        await rebuildAllChildProjections({ supabase: serviceSupabase, childIds });
       }
     }
 

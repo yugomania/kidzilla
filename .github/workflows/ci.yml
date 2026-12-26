@@ -8,16 +8,18 @@ on:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: "npm"
 
       - name: Install dependencies
@@ -37,8 +39,38 @@ jobs:
       - name: Check TypeScript types
         run: npm run typecheck
 
+      - name: Start local Supabase
+        run: npx --no-install supabase start
+
       - name: Run automated tests
         run: npm run test
 
       - name: Build Next.js application
         run: npm run build
+
+      - name: Install browser test runner
+        run: |
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx --no-install playwright install --with-deps chromium
+
+      - name: Run responsive browser smoke tests
+        run: |
+          npm run start -- --hostname 127.0.0.1 > /tmp/kidzilla-browser-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/ >/dev/null
+          node scripts/browser-smoke.mjs
+
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-screenshots
+          path: |
+            browser-results/
+            /tmp/kidzilla-browser-server.log
+          if-no-files-found: ignore

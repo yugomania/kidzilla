@@ -3,6 +3,11 @@
 
 export {
   CURRENT_CONSENT_VERSION,
+  evaluateParentalConsent,
+  checkParentCurrentConsent,
+  type ConsentDenialReason,
+  type ConsentRowInput,
+  type ConsentEvaluation,
   type ConsentRecord,
   type ConsentCheckResult,
 } from "./consent";
@@ -26,6 +31,15 @@ export {
   verifyParentGateResponse,
   verifyParentGateQuestionAnswer,
 } from "./parent-gate";
+
+export {
+  MIN_PASSWORD_LENGTH,
+  MAX_PASSWORD_LENGTH,
+  PASSWORD_POLICY_HINT,
+  type PasswordValidationErrors,
+  validateNewPassword,
+  validatePasswordWithConfirmation,
+} from "./password-policy";
 
 export const SUPPORTED_IANA_TIMEZONES: ReadonlyArray<{ zone: string; label: string }> = [
   { zone: "Africa/Lagos", label: "West Africa Time — Lagos (Africa/Lagos)" },

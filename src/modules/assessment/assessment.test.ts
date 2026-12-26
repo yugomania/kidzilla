@@ -41,6 +41,28 @@ describe("Assessment Module - Answer Evaluation, Approved Filtering & Scoring", 
     expect(evaluateAnswer("number_entry", "5", "4")).toBe(false);
   });
 
+  it.each([
+    ["5", "5", true],
+    ["5abc", "5", false],
+    [" 5 ", "5", true],
+    ["5.0", "5", true],
+    ["", "0", false],
+    ["Infinity", "Infinity", false],
+    ["NaN", "NaN", false],
+    ["0x10", "16", false],
+    ["-2", "-2", true],
+    [".5", "0.5", true],
+    ["1e2", "100", false],
+    ["5 6", "5", false],
+    ["5.", "5", true],
+    ["+5", "5", true],
+    ["6", "5", false],
+    ["5", "5abc", false],
+    ["", "", false],
+  ] as const)("validates decimal answer %s against %s", (given, correct, expected) => {
+    expect(evaluateAnswer("number_entry", given, correct)).toBe(expected);
+  });
+
   it("shows only questions with status 'approved'", () => {
     const sampleQuestions: Question[] = [
       {

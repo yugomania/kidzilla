@@ -13,6 +13,13 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   let response = NextResponse.next({ request });
 
+  if (pathname.startsWith("/preview")) {
+    if (process.env.NODE_ENV === "production") {
+      return new NextResponse(null, { status: 404 });
+    }
+    return response;
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
@@ -142,5 +149,6 @@ export const config = {
     "/api/admin/:path*",
     "/api/family/:path*",
     "/api/child/:path*",
+    "/preview/:path*",
   ],
 };

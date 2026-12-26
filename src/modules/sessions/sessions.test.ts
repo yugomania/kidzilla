@@ -6,7 +6,9 @@ import {
   assertValidTransition,
   getNextStep,
   performLessonTransition,
+  deriveLessonStateFromActiveRun,
   deriveResumableLessonState,
+  evaluateCurrentRunAssignment,
   calculateActiveTimeSecondsForDay,
   evaluateDailyTimeLimit,
   ACTIVE_TIME_GAP_CAP_SECONDS,
@@ -295,5 +297,103 @@ describe("Sessions Module - Lesson Player State Machine", () => {
     });
 
     expect(secondsIdleDuringWatch).toBe(480);
+  });
+
+  it("isolates historical attempts during lesson replay and rejects incomplete assignments", () => {
+    const replayState = deriveResumableLessonState({
+      events: [
+        // Completed Run 1
+        {
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+          created_at: "2026-12-20T09:00:00Z",
+        },
+        {
+          event_type: "lesson_completed",
+          payload: { assignmentScore: 2, assignmentTotal: 2 },
+          created_at: "2026-12-20T09:10:00Z",
+        },
+        // Replay Run 2 (currently in assignment)
+        {
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+          created_at: "2026-12-26T09:00:00Z",
+        },
+        {
+          event_type: "step_transition",
+          payload: { fromStep: "practising", toStep: "assignment" },
+          created_at: "2026-12-26T09:05:00Z",
+        },
+      ],
+      attempts: [
+        // Historical Run 1 attempts — MUST be ignored in Run 2
+        { question_id: "a1", is_correct: true, attempted_at: "2026-12-20T09:08:00Z" },
+        { question_id: "a2", is_correct: true, attempted_at: "2026-12-20T09:09:00Z" },
+        // Current Run 2: only a1 answered (incorrectly first, then resubmitted correctly)
+        { question_id: "a1", is_correct: false, attempted_at: "2026-12-26T09:06:00Z" },
+        { question_id: "a1", is_correct: true, attempted_at: "2026-12-26T09:07:00Z" },
+      ],
+      practiceQuestionIds: ["p1"],
+      assignmentQuestionIds: ["a1", "a2"],
+    });
+
+    expect(replayState.currentStep).toBe("assignment");
+    expect(replayState.runStartAt).toBe("2026-12-26T09:00:00Z");
+    expect(replayState.currentRunAttempts).toHaveLength(2);
+
+    const evalResult = evaluateCurrentRunAssignment({
+      currentRunAttempts: replayState.currentRunAttempts,
+      assignmentQuestionIds: ["a1", "a2"],
+    });
+    expect(evalResult).toEqual({
+      complete: false,
+      missingQuestionIds: ["a2"],
+      score: 0, // First attempt for a1 in Run 2 was false; resubmission does not inflate score
+      total: 2,
+    });
+  });
+
+  it("derives resumable state strictly from an active lesson_runs row and resets cleanly when null or completed", () => {
+    const emptyFromNull = deriveLessonStateFromActiveRun({
+      activeRun: null,
+      runAttempts: [{ question_id: "a1", is_correct: true }],
+      practiceQuestionIds: ["p1"],
+      assignmentQuestionIds: ["a1"],
+    });
+    expect(emptyFromNull.runId).toBeNull();
+    expect(emptyFromNull.currentStep).toBe("not_started");
+    expect(emptyFromNull.answeredQuestionIds.size).toBe(0);
+
+    const emptyFromCompleted = deriveLessonStateFromActiveRun({
+      activeRun: {
+        id: "run-done",
+        current_step: "completed",
+        started_at: "2026-12-26T08:00:00Z",
+      },
+      runAttempts: [{ question_id: "a1", is_correct: true }],
+      practiceQuestionIds: ["p1"],
+      assignmentQuestionIds: ["a1"],
+    });
+    expect(emptyFromCompleted.runId).toBeNull();
+    expect(emptyFromCompleted.currentStep).toBe("not_started");
+
+    const resumed = deriveLessonStateFromActiveRun({
+      activeRun: {
+        id: "run-active-1",
+        current_step: "assignment",
+        started_at: "2026-12-26T10:00:00Z",
+      },
+      runAttempts: [
+        { question_id: "a1", is_correct: false, attempted_at: "2026-12-26T10:05:00Z" },
+        { question_id: "a1", is_correct: true, attempted_at: "2026-12-26T10:06:00Z" },
+      ],
+      practiceQuestionIds: ["p1"],
+      assignmentQuestionIds: ["a1", "a2"],
+    });
+    expect(resumed.runId).toBe("run-active-1");
+    expect(resumed.currentStep).toBe("assignment");
+    expect(resumed.answeredQuestionIds.has("a1")).toBe(true);
+    expect(resumed.currentQuestionIndex).toBe(1);
+    expect(resumed.assignmentScore).toBe(0);
   });
 });

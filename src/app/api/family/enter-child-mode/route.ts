@@ -5,17 +5,31 @@ import {
   requireUnlockedParentClient,
   sanitizeServerError,
 } from "@/lib/supabase/admin-auth";
-import { canAccessChildProfile } from "@/modules/identity";
+import { canAccessChildProfile, checkParentCurrentConsent } from "@/modules/identity";
 
 /**
  * Sets the active Child Mode cookie (`kidhubby_active_child_id`) strictly server-side
- * with httpOnly, SameSite=Lax, and Secure (in production).
+ * with httpOnly, SameSite=Lax, and Secure (in production), ONLY when the parent holds
+ * active, current-version parental consent.
  */
 export async function POST(request: NextRequest) {
   const auth = await requireUnlockedParentClient(request);
   if (!auth.ok) return auth.response;
 
   try {
+    const consent = await checkParentCurrentConsent(auth.supabase, auth.userId);
+    if (!consent.hasCurrentConsent) {
+      return NextResponse.json(
+        {
+          error: "Current parental consent is required before entering Child Mode.",
+          code: "CONSENT_REQUIRED",
+          consentStatus: consent.status,
+          requiredVersion: consent.requiredVersion,
+        },
+        { status: 403 }
+      );
+    }
+
     const body = (await request.json()) as { childId?: string };
     const childId = typeof body?.childId === "string" ? body.childId.trim() : "";
 

@@ -3,48 +3,77 @@
 @tailwind utilities;
 
 :root {
-  --background: #FFF8EC;
-  --foreground: #2B2A4C;
+  /* Unified Kidzilla Colour Tokens */
+  --kz-purple: #68429A;
+  --kz-deep-purple: #43246C;
+  --kz-lavender: #F1E7FF;
+  --kz-lavender-border: #DFCFEE;
+  --kz-cream: #FFF8E7;
+  --kz-paper: #FFFFFF;
+  --kz-forest: #438B53;
+  --kz-forest-tint: #E5F2E8;
+  --kz-gold: #FFC857;
+  --kz-gold-tint: #FFF1CC;
+  --kz-coral: #F08080;
+  --kz-coral-tint: #FCE5E5;
+  --kz-teal: #369C9C;
+  --kz-teal-tint: #E0F2F2;
+  --kz-ink: #30234D;
+  --kz-ink-soft: #5B4F78;
+
+  /* Radii & Shadows */
+  --kz-radius-sm: 12px;
+  --kz-radius-md: 20px;
+  --kz-radius-lg: 28px;
+  --kz-shadow-soft: 0 6px 18px rgba(67, 36, 108, 0.08);
+  --kz-shadow-focus: 0 0 0 3px #FFC857;
+
+  /* Motion */
+  --kz-duration-press: 150ms;
+  --kz-duration-transition: 250ms;
+
+  /* Legacy CSS variable aliases */
+  --background: var(--kz-cream);
+  --foreground: var(--kz-ink);
+}
+
+html,
+body {
+  max-width: 100vw;
+  overflow-x: hidden;
 }
 
 body {
-  color: var(--foreground);
-  background-color: var(--background);
+  color: var(--kz-ink);
+  background-color: var(--kz-cream);
   font-family: var(--font-andika), system-ui, -apple-system, sans-serif;
   -webkit-tap-highlight-color: transparent;
   min-height: 100vh;
+  font-size: 16px;
 }
 
-/* Headings and button text default to Fredoka */
+/* Headings default to Fredoka */
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-fredoka), system-ui, -apple-system, sans-serif;
   font-weight: 600;
   text-align: left;
 }
 
-/* Focus Ring: 3px ink outline + 3px sun ring offset by 2px (Design Spec #10) */
+/* Accessible Focus Ring: 3px ink outline + 3px gold ring offset by 2px */
 .focus-ring:focus-visible,
 button:focus-visible,
 a:focus-visible,
-input:focus-visible {
-  outline: 3px solid #2B2A4C !important;
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--kz-ink) !important;
   outline-offset: 2px !important;
-  box-shadow: 0 0 0 3px #FFC233 !important;
+  box-shadow: var(--kz-shadow-focus) !important;
 }
 
-/* Sticker Press Effect: Moves down by shadow offset, shadow goes to 0 */
+/* Tactile Press Feedback */
 .btn-press:active:not(:disabled) {
-  transform: translateY(5px);
-  box-shadow: 0 0 0 transparent;
-}
-
-.btn-press-sm:active:not(:disabled) {
   transform: translateY(3px);
-  box-shadow: 0 0 0 transparent;
-}
-
-.btn-press-lg:active:not(:disabled) {
-  transform: translateY(8px);
   box-shadow: 0 0 0 transparent;
 }
 
@@ -74,12 +103,18 @@ input:focus-visible {
   --spacing-multiplier: 1;
 }
 
-/* Subtle West African textile inspired background pattern for large containers (low contrast) */
+/* Subtle decorative background pattern */
 .bg-treehouse-pattern {
-  background-color: #FFF8EC;
-  background-image: radial-gradient(#2B2A4C 0.65px, transparent 0.65px), radial-gradient(#FFC233 0.65px, #FFF8EC 0.65px);
-  background-size: 26px 26px;
-  background-position: 0 0, 13px 13px;
-  background-blend-mode: multiply;
-  opacity: 0.98;
+  background-color: var(--kz-cream);
+  background-image:
+    radial-gradient(rgba(104, 66, 154, 0.08) 1px, transparent 1px),
+    radial-gradient(rgba(255, 200, 87, 0.16) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+/* Full-width responsive app shell (layouts control their own max-width) */
+.app-shell {
+  width: 100%;
+  min-height: 100vh;
 }

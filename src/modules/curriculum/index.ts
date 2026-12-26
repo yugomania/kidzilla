@@ -341,4 +341,24 @@ export async function fetchLessonBundle(
   };
 }
 
+export {
+  computeLessonProgression,
+  formatGradeLevelLabel,
+  getSubjectDisplayMeta,
+  selectContinueLearningTarget,
+  type ContinueLearningTarget,
+  type LessonProgressState,
+  type LessonWithProgress,
+  type SubjectDisplayMeta,
+} from "./progression";
+
+export {
+  LESSON_UUID_REGEX,
+  evaluateLessonEligibility,
+  extractCompletedLessonIds,
+  sanitizeLessonBundleForChild,
+  type LessonEligibilityDecision,
+  type LessonEligibilityDenialReason,
+} from "./eligibility";
+
 export const CURRICULUM_MODULE = "curriculum";
