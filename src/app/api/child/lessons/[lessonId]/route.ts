@@ -23,6 +23,7 @@ export async function GET(
     progressState: result.progressState,
     dailyLimitReached: result.dailyLimitStatus.limitReached,
     sessionProgress: {
+      runId: result.sessionProgress.runId,
       currentStep: result.sessionProgress.currentStep,
       currentQuestionIndex: result.sessionProgress.currentQuestionIndex,
       answeredQuestionIds: Array.from(result.sessionProgress.answeredQuestionIds),

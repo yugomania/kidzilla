@@ -12,7 +12,7 @@ import {
   type TopicGroup,
 } from "@/modules/curriculum";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
-import { syncChildRewards } from "@/modules/rewards";
+import { fetchChildRewards } from "@/modules/rewards";
 import { checkChildDailyTimeLimit } from "@/modules/sessions";
 
 export default function ChildHomePage() {
@@ -101,7 +101,7 @@ export default function ChildHomePage() {
             .select("lesson_id, event_type, payload")
             .eq("child_id", childRow.id)
             .in("event_type", ["lesson_completed", "step_transition"]),
-          syncChildRewards({
+          fetchChildRewards({
             supabase,
             childId: childRow.id,
           }),

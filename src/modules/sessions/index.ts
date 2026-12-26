@@ -168,6 +168,7 @@ export interface AttemptSnapshot {
 }
 
 export interface ResumableLessonState {
+  runId: string | null;
   currentStep: LessonStep;
   answeredQuestionIds: Set<string>;
   assignmentScore: number;
@@ -234,6 +235,7 @@ export function deriveResumableLessonState(params: {
   assignmentQuestionIds: string[];
 }): ResumableLessonState {
   const emptyState: ResumableLessonState = {
+    runId: null,
     currentStep: "not_started",
     answeredQuestionIds: new Set<string>(),
     assignmentScore: 0,
@@ -309,6 +311,7 @@ export function deriveResumableLessonState(params: {
   }
 
   return {
+    runId: null,
     currentStep: latestStep,
     answeredQuestionIds,
     assignmentScore: assignmentEval.score,
@@ -320,7 +323,74 @@ export function deriveResumableLessonState(params: {
 }
 
 /**
- * Loads existing learning_events and attempts for (childId, lessonId) to resume mid-lesson.
+ * Pure helper deriving resumable lesson state strictly from an active lesson_runs row
+ * and attempts scoped to that run_id. When activeRun is null or completed, returns a clean
+ * 'not_started' state (runId: null) so legacy incomplete sessions restart cleanly without
+ * fabricating run history or reusing historical attempts.
+ */
+export function deriveLessonStateFromActiveRun(params: {
+  activeRun: { id: string; current_step: LessonStep; started_at: string } | null;
+  runAttempts: AttemptSnapshot[];
+  practiceQuestionIds: string[];
+  assignmentQuestionIds: string[];
+  eventsRecordedCount?: number;
+}): ResumableLessonState {
+  if (
+    !params.activeRun ||
+    params.activeRun.current_step === "completed" ||
+    params.activeRun.current_step === "not_started"
+  ) {
+    return {
+      runId: null,
+      currentStep: "not_started",
+      answeredQuestionIds: new Set<string>(),
+      assignmentScore: 0,
+      currentQuestionIndex: 0,
+      eventsRecordedCount: 0,
+      runStartAt: null,
+      currentRunAttempts: [],
+    };
+  }
+
+  const latestStep = params.activeRun.current_step;
+  const answeredQuestionIds = new Set(params.runAttempts.map((a) => a.question_id));
+  const assignmentEval = evaluateCurrentRunAssignment({
+    currentRunAttempts: params.runAttempts,
+    assignmentQuestionIds: params.assignmentQuestionIds,
+  });
+
+  let currentQuestionIndex = 0;
+  if (latestStep === "practising" && params.practiceQuestionIds.length > 0) {
+    const firstUnanswered = params.practiceQuestionIds.findIndex(
+      (id) => !answeredQuestionIds.has(id)
+    );
+    currentQuestionIndex =
+      firstUnanswered === -1 ? params.practiceQuestionIds.length - 1 : firstUnanswered;
+  } else if (latestStep === "assignment" && params.assignmentQuestionIds.length > 0) {
+    const firstUnanswered = params.assignmentQuestionIds.findIndex(
+      (id) => !answeredQuestionIds.has(id)
+    );
+    currentQuestionIndex =
+      firstUnanswered === -1 ? params.assignmentQuestionIds.length - 1 : firstUnanswered;
+  }
+
+  return {
+    runId: params.activeRun.id,
+    currentStep: latestStep,
+    answeredQuestionIds,
+    assignmentScore: assignmentEval.score,
+    currentQuestionIndex,
+    eventsRecordedCount: params.eventsRecordedCount ?? params.runAttempts.length,
+    runStartAt: params.activeRun.started_at,
+    currentRunAttempts: params.runAttempts,
+  };
+}
+
+/**
+ * Strictly read-only loader for the active lesson_runs record and run-scoped attempts.
+ * Never creates a lesson run during page loads or refreshes.
+ * Legacy incomplete learning_events (run_id IS NULL) are preserved in Postgres untouched;
+ * without an active lesson_runs row, learners cleanly begin a fresh verified run.
  */
 export async function fetchLessonSessionProgress(
   supabase: SupabaseClient,
@@ -329,24 +399,38 @@ export async function fetchLessonSessionProgress(
   practiceQuestionIds: string[],
   assignmentQuestionIds: string[]
 ): Promise<ResumableLessonState> {
-  const [{ data: events }, { data: attempts }] = await Promise.all([
-    supabase
-      .from("learning_events")
-      .select("event_type, payload, created_at")
-      .eq("child_id", childId)
-      .eq("lesson_id", lessonId)
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("attempts")
-      .select("question_id, is_correct, attempted_at")
-      .eq("child_id", childId)
-      .eq("lesson_id", lessonId)
-      .order("attempted_at", { ascending: true }),
-  ]);
+  const { data: activeRun } = await supabase
+    .from("lesson_runs")
+    .select("id, current_step, started_at")
+    .eq("child_id", childId)
+    .eq("lesson_id", lessonId)
+    .eq("status", "active")
+    .maybeSingle();
 
-  return deriveResumableLessonState({
-    events: (events ?? []) as LearningEventSnapshot[],
-    attempts: (attempts ?? []) as AttemptSnapshot[],
+  if (!activeRun?.id) {
+    return deriveLessonStateFromActiveRun({
+      activeRun: null,
+      runAttempts: [],
+      practiceQuestionIds,
+      assignmentQuestionIds,
+    });
+  }
+
+  const { data: runAttempts } = await supabase
+    .from("attempts")
+    .select("question_id, is_correct, attempted_at")
+    .eq("child_id", childId)
+    .eq("lesson_id", lessonId)
+    .eq("run_id", activeRun.id)
+    .order("attempted_at", { ascending: true });
+
+  return deriveLessonStateFromActiveRun({
+    activeRun: {
+      id: activeRun.id as string,
+      current_step: activeRun.current_step as LessonStep,
+      started_at: activeRun.started_at as string,
+    },
+    runAttempts: (runAttempts ?? []) as AttemptSnapshot[],
     practiceQuestionIds,
     assignmentQuestionIds,
   });

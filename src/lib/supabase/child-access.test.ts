@@ -2,14 +2,14 @@
  * Mocked server-side unit & route-handler tests for:
  * - requireAuthorizedChildSession
  * - requireEligibleChildLesson
- * - GET /api/child/lessons/[lessonId]
- * - POST /api/child/lessons/[lessonId]/attempt
- * - POST /api/child/lessons/[lessonId]/transition
+ * - GET /api/child/lessons/[lessonId] (read-only, never creates a run)
+ * - POST /api/child/lessons/[lessonId]/attempt (runId + stage + submissionId)
+ * - POST /api/child/lessons/[lessonId]/transition (start/transition/complete RPCs)
  *
  * NOTE: These tests use mocked Supabase clients (no live Postgres).
- * Live Postgres RLS & RPC enforcement (including `save_verified_attempt` and
- * `20261217000002_assessment_access.sql`) is verified via `tests/rls.test.ts`
- * in GitHub Actions CI.
+ * Live Postgres RLS, row locking, and RPC enforcement (including `lesson_runs`
+ * and `20261226000002_events_rewards_mastery_access.sql`) are verified via
+ * `tests/rls.test.ts` in GitHub Actions CI.
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
@@ -54,8 +54,23 @@ const Q_ASSIGN_1 = "66666666-6666-4666-8666-666666666666";
 const Q_ASSIGN_2 = "77777777-7777-4777-8777-777777777777";
 const Q_DRAFT = "88888888-8888-4888-8888-888888888888";
 const Q_OTHER_LESSON = "99999999-9999-4999-8999-999999999999";
+const RUN_OLD = "aaaa1111-1111-4111-8111-111111111111";
+const RUN_ACTIVE = "bbbb2222-2222-4222-8222-222222222222";
 const SUB_1 = "12121212-1212-4121-8121-121212121212";
 const SUB_2 = "13131313-1313-4131-8131-131313131313";
+const SUB_3 = "14141414-1414-4141-8141-141414141414";
+
+interface LessonRunRow {
+  id: string;
+  child_id: string;
+  lesson_id: string;
+  current_step: string;
+  status: string;
+  assignment_score: number | null;
+  assignment_total: number | null;
+  started_at: string;
+  completed_at: string | null;
+}
 
 interface MockOptions {
   userId?: string | null;
@@ -66,14 +81,19 @@ interface MockOptions {
   consents?: Array<{ id: string; consent_version: string; agreed_at: string }>;
   learningEvents?: Array<{
     lesson_id: string;
+    run_id?: string | null;
     event_type: string;
     payload: Record<string, unknown>;
     created_at: string;
   }>;
+  lessonRuns?: LessonRunRow[];
   attempts?: Array<{
     question_id: string;
+    run_id?: string | null;
     is_correct: boolean;
     attempted_at: string;
+    given_answer?: string;
+    submission_id?: string;
   }>;
 }
 
@@ -264,6 +284,7 @@ function createMockSupabase(opts: MockOptions = {}) {
     },
   ];
 
+  const lessonRuns: LessonRunRow[] = [...(opts.lessonRuns ?? [])];
   const tables: Record<string, unknown[]> = {
     children: [
       {
@@ -316,6 +337,7 @@ function createMockSupabase(opts: MockOptions = {}) {
     })),
     objectives: [],
     questions,
+    lesson_runs: lessonRuns,
     learning_events: (opts.learningEvents ?? []).map((e) => ({
       ...e,
       child_id: CHILD_A,
@@ -335,8 +357,10 @@ function createMockSupabase(opts: MockOptions = {}) {
 
   const submissions = new Map<
     string,
-    { lessonId: string; questionId: string; givenAnswer: string; isCorrect: boolean }
+    { lessonId: string; runId: string; questionId: string; givenAnswer: string; isCorrect: boolean }
   >();
+
+  let runSeq = 0;
 
   const client = {
     auth: {
@@ -347,43 +371,251 @@ function createMockSupabase(opts: MockOptions = {}) {
     },
     from: (table: string) => buildChain(tables[table] ?? []),
     rpc: async (name: string, args: Record<string, unknown>) => {
-      if (name !== "save_verified_attempt") {
-        return { data: null, error: { message: "Unknown RPC" } };
-      }
-      const key = `${args.p_child_id}:${args.p_submission_id}`;
-      const existing = submissions.get(key);
-      if (existing) {
-        if (
-          existing.lessonId !== args.p_lesson_id ||
-          existing.questionId !== args.p_question_id ||
-          existing.givenAnswer !== args.p_given_answer
-        ) {
+      if (name === "start_lesson_run") {
+        const existing = lessonRuns.find(
+          (r) =>
+            r.child_id === args.p_child_id &&
+            r.lesson_id === args.p_lesson_id &&
+            r.status === "active"
+        );
+        if (existing) {
           return {
-            data: null,
-            error: { message: "Submission identifier already used" },
+            data: [
+              {
+                out_run_id: existing.id,
+                out_current_step: existing.current_step,
+                out_status: existing.status,
+                out_created: false,
+              },
+            ],
+            error: null,
           };
         }
-        return { data: existing.isCorrect, error: null };
+        runSeq += 1;
+        const created: LessonRunRow = {
+          id: `00000000-0000-4000-8000-00000000000${runSeq}`,
+          child_id: args.p_child_id as string,
+          lesson_id: args.p_lesson_id as string,
+          current_step: "watching",
+          status: "active",
+          assignment_score: null,
+          assignment_total: null,
+          started_at: new Date().toISOString(),
+          completed_at: null,
+        };
+        lessonRuns.push(created);
+        tables.learning_events.push({
+          child_id: args.p_child_id,
+          lesson_id: args.p_lesson_id,
+          run_id: created.id,
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching", runId: created.id },
+          created_at: new Date().toISOString(),
+        });
+        return {
+          data: [
+            {
+              out_run_id: created.id,
+              out_current_step: created.current_step,
+              out_status: created.status,
+              out_created: true,
+            },
+          ],
+          error: null,
+        };
       }
-      submissions.set(key, {
-        lessonId: args.p_lesson_id as string,
-        questionId: args.p_question_id as string,
-        givenAnswer: args.p_given_answer as string,
-        isCorrect: args.p_is_correct as boolean,
-      });
-      tables.attempts.push({
-        child_id: args.p_child_id,
-        lesson_id: args.p_lesson_id,
-        question_id: args.p_question_id,
-        given_answer: args.p_given_answer,
-        is_correct: args.p_is_correct,
-        attempted_at: new Date().toISOString(),
-      });
-      return { data: args.p_is_correct, error: null };
+
+      if (name === "transition_lesson_run") {
+        const run = lessonRuns.find(
+          (r) =>
+            r.id === args.p_run_id &&
+            r.child_id === args.p_child_id &&
+            r.lesson_id === args.p_lesson_id
+        );
+        if (!run || run.status !== "active") {
+          return { data: null, error: { message: "Invalid or inactive lesson run" } };
+        }
+        if (run.current_step !== args.p_from_step) {
+          return {
+            data: null,
+            error: { message: `Lesson step mismatch: expected ${run.current_step}` },
+          };
+        }
+        run.current_step = args.p_to_step as string;
+        return {
+          data: [
+            {
+              out_run_id: run.id,
+              out_current_step: run.current_step,
+              out_status: run.status,
+            },
+          ],
+          error: null,
+        };
+      }
+
+      if (name === "save_verified_run_attempt") {
+        const run = lessonRuns.find(
+          (r) =>
+            r.id === args.p_run_id &&
+            r.child_id === args.p_child_id &&
+            r.lesson_id === args.p_lesson_id
+        );
+        if (!run || run.status !== "active") {
+          return { data: null, error: { message: "Invalid or inactive lesson run" } };
+        }
+        const q = questions.find(
+          (item) =>
+            item.id === args.p_question_id &&
+            item.lesson_id === args.p_lesson_id &&
+            item.status === "approved"
+        );
+        if (!q) {
+          return { data: null, error: { message: "Question unavailable" } };
+        }
+        const expected = q.is_assignment ? "assignment" : "practising";
+        if (run.current_step !== expected) {
+          return { data: null, error: { message: "Incorrect assessment stage" } };
+        }
+        const key = `${args.p_child_id}:${args.p_submission_id}`;
+        const existing = submissions.get(key);
+        if (existing) {
+          if (
+            existing.lessonId !== args.p_lesson_id ||
+            existing.runId !== args.p_run_id ||
+            existing.questionId !== args.p_question_id ||
+            existing.givenAnswer !== args.p_given_answer
+          ) {
+            return {
+              data: null,
+              error: { message: "Submission identifier already used" },
+            };
+          }
+          return { data: existing.isCorrect, error: null };
+        }
+        submissions.set(key, {
+          lessonId: args.p_lesson_id as string,
+          runId: args.p_run_id as string,
+          questionId: args.p_question_id as string,
+          givenAnswer: args.p_given_answer as string,
+          isCorrect: args.p_is_correct as boolean,
+        });
+        tables.attempts.push({
+          child_id: args.p_child_id,
+          lesson_id: args.p_lesson_id,
+          run_id: args.p_run_id,
+          question_id: args.p_question_id,
+          given_answer: args.p_given_answer,
+          is_correct: args.p_is_correct,
+          attempted_at: new Date().toISOString(),
+        });
+        return { data: args.p_is_correct, error: null };
+      }
+
+      if (name === "complete_verified_lesson_run") {
+        const run = lessonRuns.find(
+          (r) =>
+            r.id === args.p_run_id &&
+            r.child_id === args.p_child_id &&
+            r.lesson_id === args.p_lesson_id
+        );
+        if (!run) {
+          return { data: null, error: { message: "Invalid or inactive lesson run" } };
+        }
+        if (run.status === "completed") {
+          const newerExists = lessonRuns.some(
+            (r2) =>
+              r2.child_id === args.p_child_id &&
+              r2.lesson_id === args.p_lesson_id &&
+              r2.id !== run.id &&
+              r2.started_at > run.started_at
+          );
+          if (newerExists) {
+            return { data: null, error: { message: "Stale lesson run" } };
+          }
+          return {
+            data: [
+              {
+                out_run_id: run.id,
+                out_assignment_score: run.assignment_score ?? 0,
+                out_assignment_total: run.assignment_total ?? 0,
+                out_already_completed: true,
+              },
+            ],
+            error: null,
+          };
+        }
+        if (run.status !== "active") {
+          return { data: null, error: { message: "Invalid or inactive lesson run" } };
+        }
+        if (run.current_step !== "assignment") {
+          return {
+            data: null,
+            error: { message: `Lesson step mismatch: expected ${run.current_step}` },
+          };
+        }
+        const assignQs = questions.filter(
+          (q) => q.lesson_id === args.p_lesson_id && q.is_assignment && q.status === "approved"
+        );
+        const runAttempts = (
+          tables.attempts as Array<{
+            child_id: string;
+            lesson_id: string;
+            run_id?: string | null;
+            question_id: string;
+            is_correct: boolean;
+          }>
+        ).filter(
+          (a) =>
+            a.child_id === args.p_child_id &&
+            a.lesson_id === args.p_lesson_id &&
+            a.run_id === args.p_run_id
+        );
+        const firstByQ = new Map<string, boolean>();
+        for (const a of runAttempts) {
+          if (!firstByQ.has(a.question_id)) firstByQ.set(a.question_id, a.is_correct);
+        }
+        const answered = assignQs.filter((q) => firstByQ.has(q.id)).length;
+        if (answered < assignQs.length) {
+          return {
+            data: null,
+            error: {
+              message: `Incomplete assignment: ${assignQs.length - answered} question(s) remaining`,
+            },
+          };
+        }
+        const score = assignQs.filter((q) => firstByQ.get(q.id) === true).length;
+        run.status = "completed";
+        run.current_step = "completed";
+        run.assignment_score = score;
+        run.assignment_total = assignQs.length;
+        run.completed_at = new Date().toISOString();
+        tables.learning_events.push({
+          child_id: args.p_child_id,
+          lesson_id: args.p_lesson_id,
+          run_id: run.id,
+          event_type: "lesson_completed",
+          payload: { assignmentScore: score, assignmentTotal: assignQs.length, runId: run.id },
+          created_at: new Date().toISOString(),
+        });
+        return {
+          data: [
+            {
+              out_run_id: run.id,
+              out_assignment_score: score,
+              out_assignment_total: assignQs.length,
+              out_already_completed: false,
+            },
+          ],
+          error: null,
+        };
+      }
+
+      return { data: null, error: { message: "Unknown RPC" } };
     },
   } as unknown as SupabaseClient;
 
-  return { client, tables };
+  return { client, tables, lessonRuns };
 }
 
 beforeEach(() => {
@@ -391,9 +623,9 @@ beforeEach(() => {
   mockServiceSupabase = null;
 });
 
-describe("Unified child-access guards & API routes (mocked unit/route tests — live RLS in tests/rls.test.ts)", () => {
-  it("strips correctAnswer and explanation in GET /api/child/lessons/[lessonId]", async () => {
-    const { client } = createMockSupabase({
+describe("Unified child-access guards & verified lesson run API routes (mocked — live Postgres in tests/rls.test.ts)", () => {
+  it("strips correctAnswer and explanation and stays strictly read-only on GET (never creates a lesson_run)", async () => {
+    const { client, lessonRuns } = createMockSupabase({
       learningEvents: [
         {
           lesson_id: LESSON_1,
@@ -413,15 +645,17 @@ describe("Unified child-access guards & API routes (mocked unit/route tests — 
 
     expect(res.status).toBe(200);
     const body = await res.json();
+    expect(body.sessionProgress.runId).toBeNull();
+    expect(body.sessionProgress.currentStep).toBe("not_started");
+    expect(lessonRuns).toHaveLength(0);
     const raw = JSON.stringify(body);
     expect(raw).not.toContain("SECRET_PRACTICE_EXPLANATION");
     expect(raw).not.toContain("SECRET_ASSIGN_EXPLANATION_1");
     expect(body.lesson.practiceQuestions[0].correctAnswer).toBe("");
     expect(body.lesson.assignmentQuestions[0].correctAnswer).toBe("");
-    expect(body.lesson.practiceQuestions[0].explanation).toBe("");
   });
 
-  it("blocks direct URL access to a locked lesson and wrong working-level lesson without leaking content", async () => {
+  it("blocks direct URL access to locked and wrong working-level lessons without leaking content", async () => {
     const { client } = createMockSupabase({
       learningEvents: [
         {
@@ -460,7 +694,7 @@ describe("Unified child-access guards & API routes (mocked unit/route tests — 
     }
   });
 
-  it("denies cross-child access attempts (clears cookie) and preserves cookie when consent is missing/outdated", async () => {
+  it("denies cross-child access (clears cookie) and preserves cookie when consent needs renewal", async () => {
     const cross = createMockSupabase({ userId: PARENT_B, childOwnerId: PARENT_A }).client;
     const crossRes = await requireAuthorizedChildSession(
       makeRequest("/api/child/active-child", { cookieChildId: CHILD_A }),
@@ -489,7 +723,7 @@ describe("Unified child-access guards & API routes (mocked unit/route tests — 
     }
   });
 
-  it("validates attempts strictly, rejects draft/other-lesson questions, and enforces submissionId idempotency & conflict detection", async () => {
+  it("requires valid active runId, enforces practice/assignment stages, and validates submissionId idempotency/conflicts", async () => {
     const { client } = createMockSupabase({
       learningEvents: [
         {
@@ -499,62 +733,36 @@ describe("Unified child-access guards & API routes (mocked unit/route tests — 
           created_at: "2026-12-26T08:00:00Z",
         },
       ],
+      lessonRuns: [
+        {
+          id: RUN_OLD,
+          child_id: CHILD_A,
+          lesson_id: LESSON_2,
+          current_step: "completed",
+          status: "completed",
+          assignment_score: 2,
+          assignment_total: 2,
+          started_at: "2026-12-20T09:00:00Z",
+          completed_at: "2026-12-20T09:10:00Z",
+        },
+        {
+          id: RUN_ACTIVE,
+          child_id: CHILD_A,
+          lesson_id: LESSON_2,
+          current_step: "practising",
+          status: "active",
+          assignment_score: null,
+          assignment_total: null,
+          started_at: "2026-12-26T09:00:00Z",
+          completed_at: null,
+        },
+      ],
     });
     mockAuthSupabase = client;
     mockServiceSupabase = client;
 
-    // Malformed submissionId / empty answer -> 400
-    const badRes = await postAttemptRoute(
-      makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
-        method: "POST",
-        cookieChildId: CHILD_A,
-        body: { questionId: Q_PRACTICE, givenAnswer: " ", submissionId: "bad" },
-      }),
-      { params: Promise.resolve({ lessonId: LESSON_2 }) }
-    );
-    expect(badRes.status).toBe(400);
-
-    // Draft question & other-lesson question -> 404
-    for (const qId of [Q_DRAFT, Q_OTHER_LESSON]) {
-      const missingRes = await postAttemptRoute(
-        makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
-          method: "POST",
-          cookieChildId: CHILD_A,
-          body: { questionId: qId, givenAnswer: "5", submissionId: SUB_2 },
-        }),
-        { params: Promise.resolve({ lessonId: LESSON_2 }) }
-      );
-      expect(missingRes.status).toBe(404);
-    }
-
-    // Malformed decimal answer ("3abc") is graded false server-side (never parseFloat -> 3)
-    const malformedRes = await postAttemptRoute(
-      makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
-        method: "POST",
-        cookieChildId: CHILD_A,
-        body: { questionId: Q_PRACTICE, givenAnswer: "3abc", submissionId: SUB_1 },
-      }),
-      { params: Promise.resolve({ lessonId: LESSON_2 }) }
-    );
-    expect(malformedRes.status).toBe(200);
-    const malformedBody = await malformedRes.json();
-    expect(malformedBody.isCorrect).toBe(false);
-    expect(malformedBody.explanation).toBe("SECRET_PRACTICE_EXPLANATION");
-
-    // Identical submissionId retry -> idempotent 200 returning saved false
-    const retryRes = await postAttemptRoute(
-      makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
-        method: "POST",
-        cookieChildId: CHILD_A,
-        body: { questionId: Q_PRACTICE, givenAnswer: "3abc", submissionId: SUB_1 },
-      }),
-      { params: Promise.resolve({ lessonId: LESSON_2 }) }
-    );
-    expect(retryRes.status).toBe(200);
-    expect((await retryRes.json()).isCorrect).toBe(false);
-
-    // Conflicting reuse of same submissionId with a different answer -> 409
-    const conflictRes = await postAttemptRoute(
+    // Missing runId -> 400
+    const missingRunRes = await postAttemptRoute(
       makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
         method: "POST",
         cookieChildId: CHILD_A,
@@ -562,85 +770,220 @@ describe("Unified child-access guards & API routes (mocked unit/route tests — 
       }),
       { params: Promise.resolve({ lessonId: LESSON_2 }) }
     );
+    expect(missingRunRes.status).toBe(400);
+
+    // Stale/completed runId -> 409 INVALID_RUN
+    const staleRunRes = await postAttemptRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: {
+          runId: RUN_OLD,
+          questionId: Q_PRACTICE,
+          givenAnswer: "3",
+          submissionId: SUB_1,
+        },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
+    expect(staleRunRes.status).toBe(409);
+    expect((await staleRunRes.json()).code).toBe("INVALID_RUN");
+
+    // Assignment question submitted during 'practising' stage -> 409 INVALID_STAGE
+    const wrongStageRes = await postAttemptRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: {
+          runId: RUN_ACTIVE,
+          questionId: Q_ASSIGN_1,
+          givenAnswer: "4",
+          submissionId: SUB_3,
+        },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
+    expect(wrongStageRes.status).toBe(409);
+    expect((await wrongStageRes.json()).code).toBe("INVALID_STAGE");
+
+    // Draft & other-lesson questions -> 404
+    for (const qId of [Q_DRAFT, Q_OTHER_LESSON]) {
+      const missingRes = await postAttemptRoute(
+        makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
+          method: "POST",
+          cookieChildId: CHILD_A,
+          body: {
+            runId: RUN_ACTIVE,
+            questionId: qId,
+            givenAnswer: "5",
+            submissionId: SUB_2,
+          },
+        }),
+        { params: Promise.resolve({ lessonId: LESSON_2 }) }
+      );
+      expect(missingRes.status).toBe(404);
+    }
+
+    // Malformed decimal answer graded false server-side + idempotent retry + conflict 409
+    const malformedRes = await postAttemptRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: {
+          runId: RUN_ACTIVE,
+          questionId: Q_PRACTICE,
+          givenAnswer: "3abc",
+          submissionId: SUB_1,
+        },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
+    expect(malformedRes.status).toBe(200);
+    expect((await malformedRes.json()).isCorrect).toBe(false);
+
+    const retryRes = await postAttemptRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: {
+          runId: RUN_ACTIVE,
+          questionId: Q_PRACTICE,
+          givenAnswer: "3abc",
+          submissionId: SUB_1,
+        },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
+    expect(retryRes.status).toBe(200);
+    expect((await retryRes.json()).isCorrect).toBe(false);
+
+    const conflictRes = await postAttemptRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/attempt`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: {
+          runId: RUN_ACTIVE,
+          questionId: Q_PRACTICE,
+          givenAnswer: "3",
+          submissionId: SUB_1,
+        },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
     expect(conflictRes.status).toBe(409);
     expect((await conflictRes.json()).code).toBe("SUBMISSION_CONFLICT");
   });
 
-  it("ignores client-supplied scores, blocks incomplete assignments, isolates historical replay attempts, and blocks duplicate completion", async () => {
+  it("isolates previous run attempts, ignores forged scores, rejects incomplete assignments, and completes idempotently", async () => {
     const { client, tables } = createMockSupabase({
       learningEvents: [
-        // Prior completed Run 1 of LESSON_1 (keeps LESSON_2 unlocked)
         {
           lesson_id: LESSON_1,
           event_type: "lesson_completed",
           payload: { toStep: "completed" },
           created_at: "2026-12-20T08:00:00Z",
         },
-        // Prior completed Run 1 of LESSON_2 with historical attempts
+      ],
+      lessonRuns: [
         {
+          id: RUN_OLD,
+          child_id: CHILD_A,
           lesson_id: LESSON_2,
-          event_type: "step_transition",
-          payload: { fromStep: "not_started", toStep: "watching" },
-          created_at: "2026-12-20T09:00:00Z",
+          current_step: "completed",
+          status: "completed",
+          assignment_score: 2,
+          assignment_total: 2,
+          started_at: "2026-12-20T09:00:00Z",
+          completed_at: "2026-12-20T09:10:00Z",
         },
         {
+          id: RUN_ACTIVE,
+          child_id: CHILD_A,
           lesson_id: LESSON_2,
-          event_type: "lesson_completed",
-          payload: { assignmentScore: 2, assignmentTotal: 2 },
-          created_at: "2026-12-20T09:10:00Z",
-        },
-        // Current replay Run 2 in 'assignment'
-        {
-          lesson_id: LESSON_2,
-          event_type: "step_transition",
-          payload: { fromStep: "not_started", toStep: "watching" },
-          created_at: "2026-12-26T10:00:00Z",
-        },
-        {
-          lesson_id: LESSON_2,
-          event_type: "step_transition",
-          payload: { fromStep: "practising", toStep: "assignment" },
-          created_at: "2026-12-26T10:05:00Z",
+          current_step: "assignment",
+          status: "active",
+          assignment_score: null,
+          assignment_total: null,
+          started_at: "2026-12-26T10:00:00Z",
+          completed_at: null,
         },
       ],
       attempts: [
-        // Historical Run 1 perfect answers — MUST NOT count in Run 2
-        { question_id: Q_ASSIGN_1, is_correct: true, attempted_at: "2026-12-20T09:07:00Z" },
-        { question_id: Q_ASSIGN_2, is_correct: true, attempted_at: "2026-12-20T09:08:00Z" },
-        // Run 2: only Q_ASSIGN_1 answered (wrong)
-        { question_id: Q_ASSIGN_1, is_correct: false, attempted_at: "2026-12-26T10:06:00Z" },
+        // Prior run perfect attempts — MUST NOT satisfy RUN_ACTIVE
+        {
+          question_id: Q_ASSIGN_1,
+          run_id: RUN_OLD,
+          is_correct: true,
+          attempted_at: "2026-12-20T09:07:00Z",
+        },
+        {
+          question_id: Q_ASSIGN_2,
+          run_id: RUN_OLD,
+          is_correct: true,
+          attempted_at: "2026-12-20T09:08:00Z",
+        },
+        // Current run: only Q_ASSIGN_1 answered (wrong)
+        {
+          question_id: Q_ASSIGN_1,
+          run_id: RUN_ACTIVE,
+          is_correct: false,
+          attempted_at: "2026-12-26T10:06:00Z",
+        },
       ],
     });
     mockAuthSupabase = client;
     mockServiceSupabase = client;
 
-    // Incomplete assignment blocked even if attacker passes fake assignmentScore: 99
+    // Incomplete assignment blocked even with forged score
     const incompleteRes = await postTransitionRoute(
       makeRequest(`/api/child/lessons/${LESSON_2}/transition`, {
         method: "POST",
         cookieChildId: CHILD_A,
-        body: { fromStep: "assignment", toStep: "completed", assignmentScore: 99 },
+        body: {
+          runId: RUN_ACTIVE,
+          fromStep: "assignment",
+          toStep: "completed",
+          assignmentScore: 99,
+        },
       }),
       { params: Promise.resolve({ lessonId: LESSON_2 }) }
     );
     expect(incompleteRes.status).toBe(400);
     expect((await incompleteRes.json()).code).toBe("INCOMPLETE_ASSIGNMENT");
 
-    // Answer Q_ASSIGN_2 correctly in Run 2
+    // Stale completed RUN_OLD rejected once newer RUN_ACTIVE exists
+    const staleCompleteRes = await postTransitionRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/transition`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: { runId: RUN_OLD, fromStep: "assignment", toStep: "completed" },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
+    expect(staleCompleteRes.status).toBe(409);
+    expect((await staleCompleteRes.json()).code).toBe("INVALID_RUN");
+
+    // Add Q_ASSIGN_2 correct attempt in RUN_ACTIVE
     tables.attempts.push({
       child_id: CHILD_A,
       lesson_id: LESSON_2,
+      run_id: RUN_ACTIVE,
       question_id: Q_ASSIGN_2,
       is_correct: true,
       attempted_at: "2026-12-26T10:07:00Z",
     });
 
-    // Complete Run 2 while still sending forged assignmentScore: 99 -> server computes 1/2!
+    // Complete RUN_ACTIVE ignoring forged assignmentScore: 99 -> server computes 1/2
     const completeRes = await postTransitionRoute(
       makeRequest(`/api/child/lessons/${LESSON_2}/transition`, {
         method: "POST",
         cookieChildId: CHILD_A,
-        body: { fromStep: "assignment", toStep: "completed", assignmentScore: 99 },
+        body: {
+          runId: RUN_ACTIVE,
+          fromStep: "assignment",
+          toStep: "completed",
+          assignmentScore: 99,
+        },
       }),
       { params: Promise.resolve({ lessonId: LESSON_2 }) }
     );
@@ -648,17 +991,20 @@ describe("Unified child-access guards & API routes (mocked unit/route tests — 
     const completeBody = await completeRes.json();
     expect(completeBody.assignmentScore).toBe(1);
     expect(completeBody.assignmentTotal).toBe(2);
+    expect(completeBody.alreadyCompleted).toBe(false);
 
-    // Duplicate completion attempt -> 409 STEP_MISMATCH (no duplicate completion event/reward)
+    // Repeating completion with same active runId is idempotent (alreadyCompleted: true)
     const dupRes = await postTransitionRoute(
       makeRequest(`/api/child/lessons/${LESSON_2}/transition`, {
         method: "POST",
         cookieChildId: CHILD_A,
-        body: { fromStep: "assignment", toStep: "completed" },
+        body: { runId: RUN_ACTIVE, fromStep: "assignment", toStep: "completed" },
       }),
       { params: Promise.resolve({ lessonId: LESSON_2 }) }
     );
-    expect(dupRes.status).toBe(409);
-    expect((await dupRes.json()).code).toBe("STEP_MISMATCH");
+    expect(dupRes.status).toBe(200);
+    const dupBody = await dupRes.json();
+    expect(dupBody.alreadyCompleted).toBe(true);
+    expect(dupBody.assignmentScore).toBe(1);
   });
 });

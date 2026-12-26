@@ -11,7 +11,7 @@ import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
 import {
   BADGE_CATALOG,
   formatStreakDisplay,
-  syncChildRewards,
+  fetchChildRewards,
   type RewardSummary,
 } from "@/modules/rewards";
 import type { GradeLevel } from "@/types/database.types";
@@ -69,7 +69,7 @@ export default function ChildStickerBookPage() {
         return;
       }
 
-      const summary = await syncChildRewards({
+      const summary = await fetchChildRewards({
         supabase,
         childId: childRow.id as string,
       });

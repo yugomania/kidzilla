@@ -53,6 +53,7 @@ export default function LessonPlayerPage() {
   const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
   const [lesson, setLesson] = useState<LessonBundle | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [runId, setRunId] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState<LessonStep>("not_started");
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answeredQuestionIds, setAnsweredQuestionIds] = useState<Set<string>>(new Set());
@@ -105,6 +106,7 @@ export default function LessonPlayerPage() {
         workingLevel?: GradeLevel;
         dailyLimitReached?: boolean;
         sessionProgress?: {
+          runId: string | null;
           currentStep: LessonStep;
           currentQuestionIndex: number;
           answeredQuestionIds: string[];
@@ -149,6 +151,7 @@ export default function LessonPlayerPage() {
       setLesson(data.lesson);
 
       if (resumed) {
+        setRunId(resumed.runId ?? null);
         setCurrentStep(resumed.currentStep);
         setCurrentQuestionIndex(resumed.currentQuestionIndex);
         setAnsweredQuestionIds(new Set(resumed.answeredQuestionIds));
@@ -206,6 +209,7 @@ export default function LessonPlayerPage() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            runId,
             fromStep: currentStep,
             toStep: nextStep,
           }),
@@ -216,6 +220,7 @@ export default function LessonPlayerPage() {
         error?: string;
         code?: string;
         requiredVersion?: string;
+        runId?: string;
         nextStep?: LessonStep;
         assignmentScore?: number;
         rewards?: RewardSummary | null;
@@ -234,6 +239,9 @@ export default function LessonPlayerPage() {
         return;
       }
 
+      if (typeof data.runId === "string" && data.runId) {
+        setRunId(data.runId);
+      }
       setCurrentStep(data.nextStep ?? nextStep);
       setCurrentQuestionIndex(0);
       if (typeof data.assignmentScore === "number") {
@@ -262,7 +270,7 @@ export default function LessonPlayerPage() {
     givenAnswer: string,
     submissionId: string
   ): Promise<{ isCorrect: boolean; explanation: string }> => {
-    if (!activeChild || !lesson) {
+    if (!activeChild || !lesson || !runId) {
       throw new Error("Lesson unavailable.");
     }
     setErrorMsg(null);
@@ -273,6 +281,7 @@ export default function LessonPlayerPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          runId,
           questionId,
           givenAnswer,
           submissionId,

@@ -254,3 +254,20 @@ Defined in `docs/DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, and `s
   - Timestamp-based lesson run boundaries lack `FOR UPDATE` row locking and a dedicated `lesson_runs` identifier, so concurrent requests could race on transitions or completion.
   - `learning_events` still permits `authenticated` `INSERT` for `step_transition` and `lesson_completed` events; `points_ledger`, `badges`, and `objective_mastery` still permit `authenticated` `INSERT` (reward issuance is not yet database-locked).
   - Proposed Milestone 11E.4 migration: add `lesson_runs` table (`FOR UPDATE` locking + partial unique active run index), nullable `attempts.run_id` / `learning_events.run_id` FKs, `complete_verified_lesson_run` transactional RPC, and revoke direct `authenticated` `INSERT` on unverified `learning_events`, `points_ledger`, `badges`, and `objective_mastery`.
+
+## 13. Milestone 11E.4 — Verified Lesson Runs & Rewards Integrity (`feat/11e-assessment-integration`, Dev & Remote CI)
+
+- **Baseline:** Draft PR #3 opened for commit `642e7da`; GitHub Actions Run #49 passed all **142** automated tests (including **17** live Postgres integration tests).
+- **Approved migrations (dev & remote CI only — no production DB changes):**
+  - `supabase/migrations/20261226000001_verified_lesson_runs.sql`:
+    - `public.lesson_runs` with `current_step` / `status` checks, `assignment_score`/`assignment_total`, partial unique active-run index `lesson_runs_one_active_per_child_lesson` on `(child_id, lesson_id) WHERE status = 'active'`, owner-scoped `SELECT` RLS, and `REVOKE INSERT, UPDATE, DELETE` from `PUBLIC, anon, authenticated`.
+    - Backward-compatible nullable `run_id` FKs + indexes on `public.attempts` and `public.learning_events` (existing rows retain `run_id IS NULL`).
+    - Four `service_role`-only `SECURITY INVOKER` PL/pgSQL RPCs (`REVOKE ALL` from `PUBLIC, anon, authenticated`, `GRANT EXECUTE` to `service_role`), keeping existing 6-arg `save_verified_attempt` intact: `start_lesson_run`, `save_verified_run_attempt` (stage check + `FOR UPDATE` + `submission_id` idempotency/conflict + `run_id` matching), `transition_lesson_run` (`FOR UPDATE` + strict linear step edges), and `complete_verified_lesson_run` (`FOR UPDATE`, stale-run check, first-chronological-attempt server scoring strictly scoped to `run_id`, atomic `step_transition` + `lesson_completed` writes, idempotent replay).
+  - `supabase/migrations/20261226000002_events_rewards_mastery_access.sql`:
+    - Drops client write policies and executes `REVOKE INSERT, UPDATE, DELETE FROM PUBLIC, anon, authenticated` on `public.learning_events`, `public.points_ledger`, `public.badges`, and `public.objective_mastery` while keeping owner-scoped `SELECT` RLS intact.
+- **Read-only client rewards & legacy incomplete session handling:**
+  - Added read-only `fetchChildRewards` in `src/modules/rewards/index.ts` and switched `/child/home`, `/child/subject/[subjectCode]`, and `/child/stickers` off `syncChildRewards`.
+  - `/api/family/settings` uses `createServiceRoleClient()` (strictly after parent auth and `.eq("parent_id", user.id)` ownership check) for timezone-triggered reward sync and projection rebuilds.
+  - `GET /api/child/lessons/[lessonId]` is strictly read-only (`fetchLessonSessionProgress` queries active `lesson_runs` + scoped `attempts` and never creates a run on page load/refresh).
+  - **Legacy incomplete sessions (`run_id IS NULL`):** Historical rows in `learning_events` and `attempts` are preserved untouched (never fabricated or deleted). Completed legacy lessons continue counting in `extractCompletedLessonIds`. Incomplete legacy sessions without an active `lesson_runs` row return `currentStep: "not_started"` / `runId: null` on read so the learner starts a clean, verified run on explicit Start.
+- **Remaining launch-security tasks (out of scope for 11E.4):** Parent Gate PIN / password reauthentication, persisted consent revocation (`revoked_at`), broader DB-level `consents.consent_version` RLS enforcement, and production DB migration rollout.

@@ -13,7 +13,7 @@ import {
   type TopicGroup,
 } from "@/modules/curriculum";
 import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
-import { syncChildRewards } from "@/modules/rewards";
+import { fetchChildRewards } from "@/modules/rewards";
 import { checkChildDailyTimeLimit } from "@/modules/sessions";
 
 export default function SubjectLessonsPage() {
@@ -100,7 +100,7 @@ export default function SubjectLessonsPage() {
             supabase,
             childId: childRow.id,
           }),
-          syncChildRewards({
+          fetchChildRewards({
             supabase,
             childId: childRow.id,
           }),

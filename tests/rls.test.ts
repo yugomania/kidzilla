@@ -4,9 +4,14 @@ import { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { middleware, ACTIVE_CHILD_COOKIE } from "../src/middleware";
-import { fetchLessonBundle, fetchLessonsForChildSubject } from "../src/modules/curriculum";
+import {
+  extractCompletedLessonIds,
+  fetchLessonBundle,
+  fetchLessonsForChildSubject,
+} from "../src/modules/curriculum";
 import {
   performLessonTransition,
+  fetchLessonSessionProgress,
   getNextStep,
   DailyTimeLimitReachedError,
   type LessonStep,
@@ -16,7 +21,7 @@ import {
   evaluateWorkingLevelProposal,
   updateObjectiveMasteryAndProposeLevel,
 } from "../src/modules/assessment";
-import { syncChildRewards } from "../src/modules/rewards";
+import { fetchChildRewards, syncChildRewards } from "../src/modules/rewards";
 import {
   buildChildProjections,
   completeLessonAndUpdateProjections,
@@ -874,8 +879,18 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const sampleLessonId = "00000001-0000-0000-0000-000000000001";
     const sampleQuestionId = "f0000001-0000-0000-0000-000000000001";
 
-    // Parent A may record transitions, but only the server may record assessment results.
-    const { data: eventRow, error: evErr } = await parentA.client
+    // Direct client writes to learning_events and attempts are blocked; only the server writes them.
+    const { error: directTransitionErr } = await parentA.client
+      .from("learning_events")
+      .insert({
+        child_id: childA!.id,
+        lesson_id: sampleLessonId,
+        event_type: "step_transition",
+        payload: { fromStep: "not_started", toStep: "watching" },
+      });
+    expect(directTransitionErr).not.toBeNull();
+
+    const { data: eventRow, error: evErr } = await serviceClient
       .from("learning_events")
       .insert({
         child_id: childA!.id,
@@ -1287,7 +1302,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         const next = getNextStep(step);
         if (!next) break;
         const { nextStep } = await performLessonTransition({
-          supabase: parentUser.client,
+          supabase: serviceClient,
           activeChildId: child!.id,
           targetChildId: child!.id,
           lessonId: bundle!.id,
@@ -1845,7 +1860,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
       // 4. Rewards idempotency & cross-parent / append-only RLS
       await performLessonTransition({
-        supabase: parentA.client,
+        supabase: serviceClient,
         activeChildId: childA!.id,
         targetChildId: childA!.id,
         lessonId: tempLesson!.id,
@@ -1856,10 +1871,14 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       });
 
       const firstRewards = await syncChildRewards({
-        supabase: parentA.client,
+        supabase: serviceClient,
         childId: childA!.id,
       });
       const secondRewards = await syncChildRewards({
+        supabase: serviceClient,
+        childId: childA!.id,
+      });
+      const readOnlyParentRewards = await fetchChildRewards({
         supabase: parentA.client,
         childId: childA!.id,
       });
@@ -1867,6 +1886,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(firstRewards.badges.map((b) => b.code)).toContain("first_lesson");
       expect(firstRewards.badges.map((b) => b.code)).toContain("first_perfect_assignment");
       expect(secondRewards).toEqual(firstRewards);
+      expect(readOnlyParentRewards).toEqual(firstRewards);
 
       // Cross-parent reward write rejected by RLS
       const { error: crossParentRewardErr } = await parentA.client.from("points_ledger").insert({
@@ -1914,7 +1934,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
       await expect(
         performLessonTransition({
-          supabase: parentA.client,
+          supabase: serviceClient,
           activeChildId: childA!.id,
           targetChildId: childA!.id,
           lessonId: tempLesson!.id,
@@ -2077,7 +2097,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       ]);
 
       const rewardsAfterReplay = await syncChildRewards({
-        supabase: parentA.client,
+        supabase: serviceClient,
         childId: childA1!.id,
       });
       expect(rewardsAfterReplay.stars).toBe(3);
@@ -2153,7 +2173,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
       // Trigger proposal evaluation -> dismissed proposal must not re-propose
       await updateObjectiveMasteryAndProposeLevel({
-        supabase: parentA.client,
+        supabase: serviceClient,
         childId: childA1!.id,
         lessonId: adminLesson!.id,
         questionId: adminQ!.id,
@@ -2399,7 +2419,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(directDel.status).toBe(403);
 
       // 3. Completing a lesson in Child Mode automatically populates projections (without admin rebuild button)
-      await parent.client.from("learning_events").insert({
+      await serviceClient.from("learning_events").insert({
         child_id: child!.id,
         lesson_id: lessonRow!.id,
         event_type: "step_transition",
@@ -2407,7 +2427,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       });
 
       const autoCompleted = await completeLessonAndUpdateProjections({
-        supabase: parent.client,
+        supabase: serviceClient,
         activeChildId: child!.id,
         targetChildId: child!.id,
         lessonId: lessonRow!.id,
@@ -3132,6 +3152,632 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(assignmentEvents).toHaveLength(1);
     } finally {
       await serviceClient.from("lessons").delete().eq("id", lessonRow!.id);
+    }
+  });
+
+  it("enforces verified lesson runs, row-locking concurrency, run isolation, reward security, and legacy compatibility (Milestone 11E.4)", async () => {
+    const suffix = Date.now();
+    const p1Email = `rls-run-p1-${suffix}@example.com`;
+    const p2Email = `rls-run-p2-${suffix}@example.com`;
+    const [p1, p2] = await Promise.all([
+      createTestUserClient(config, serviceClient, p1Email, "parent", cleanupUserIds),
+      createTestUserClient(config, serviceClient, p2Email, "parent", cleanupUserIds),
+    ]);
+
+    const [{ data: mainLesson }, { data: legacyDoneLesson }, { data: legacyIncompleteLesson }] =
+      await Promise.all([
+        serviceClient
+          .from("lessons")
+          .insert({
+            topic_id: "d0000000-0000-0000-0000-000000000001",
+            title: "Verified Lesson Run Test",
+            short_explanation: "Transactional lesson runs.",
+            is_sample: false,
+          })
+          .select()
+          .single(),
+        serviceClient
+          .from("lessons")
+          .insert({
+            topic_id: "d0000000-0000-0000-0000-000000000001",
+            title: "Legacy Completed Lesson",
+            short_explanation: "Historical completed event.",
+            is_sample: false,
+          })
+          .select()
+          .single(),
+        serviceClient
+          .from("lessons")
+          .insert({
+            topic_id: "d0000000-0000-0000-0000-000000000001",
+            title: "Legacy Incomplete Lesson",
+            short_explanation: "Historical incomplete event.",
+            is_sample: false,
+          })
+          .select()
+          .single(),
+      ]);
+
+    try {
+      await Promise.all([
+        p1.client.from("consents").insert({ parent_id: p1.userId, consent_version: "placeholder-0.1" }),
+        p2.client.from("consents").insert({ parent_id: p2.userId, consent_version: "placeholder-0.1" }),
+      ]);
+
+      const [{ data: child1 }, { data: child2 }] = await Promise.all([
+        p1.client
+          .from("children")
+          .insert({
+            parent_id: p1.userId,
+            first_name: "Nadia",
+            avatar: "avatar_owl",
+            grade_level: "grade_1",
+            daily_time_limit_minutes: 30,
+          })
+          .select()
+          .single(),
+        p2.client
+          .from("children")
+          .insert({
+            parent_id: p2.userId,
+            first_name: "Musa",
+            avatar: "avatar_lion",
+            grade_level: "grade_1",
+            daily_time_limit_minutes: 30,
+          })
+          .select()
+          .single(),
+      ]);
+
+      const [{ data: practiceQ }, { data: assignQ1 }, { data: assignQ2 }] = await Promise.all([
+        serviceClient
+          .from("questions")
+          .insert({
+            lesson_id: mainLesson!.id,
+            type: "number_entry",
+            prompt: "1 + 1 = ?",
+            options: [],
+            correct_answer: "2",
+            explanation: "Two.",
+            is_assignment: false,
+            status: "approved",
+          })
+          .select()
+          .single(),
+        serviceClient
+          .from("questions")
+          .insert({
+            lesson_id: mainLesson!.id,
+            type: "number_entry",
+            prompt: "2 + 2 = ?",
+            options: [],
+            correct_answer: "4",
+            explanation: "Four.",
+            is_assignment: true,
+            status: "approved",
+          })
+          .select()
+          .single(),
+        serviceClient
+          .from("questions")
+          .insert({
+            lesson_id: mainLesson!.id,
+            type: "number_entry",
+            prompt: "3 + 3 = ?",
+            options: [],
+            correct_answer: "6",
+            explanation: "Six.",
+            is_assignment: true,
+            status: "approved",
+          })
+          .select()
+          .single(),
+      ]);
+
+      // 1. Direct unauthorized client writes rejected on lesson_runs, learning_events, points_ledger, badges, objective_mastery & all 4 RPCs
+      const [
+        wRun,
+        wEvStep,
+        wEvDone,
+        wPts,
+        wBadge,
+        wMastery,
+        rpcStartAuth,
+        rpcAttemptAuth,
+        rpcTransAuth,
+        rpcDoneAuth,
+      ] = await Promise.all([
+        p1.client.from("lesson_runs").insert({
+          child_id: child1!.id,
+          lesson_id: mainLesson!.id,
+          current_step: "watching",
+          status: "active",
+        }),
+        p1.client.from("learning_events").insert({
+          child_id: child1!.id,
+          lesson_id: mainLesson!.id,
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "watching" },
+        }),
+        p1.client.from("learning_events").insert({
+          child_id: child1!.id,
+          lesson_id: mainLesson!.id,
+          event_type: "lesson_completed",
+          payload: { assignmentScore: 2, assignmentTotal: 2 },
+        }),
+        p1.client.from("points_ledger").insert({
+          child_id: child1!.id,
+          event_key: "forged:pts",
+          event_type: "step_completed",
+          points: 9999,
+        }),
+        p1.client.from("badges").insert({
+          child_id: child1!.id,
+          badge_code: "first_lesson",
+          title: "Forged",
+          description: "Forged",
+        }),
+        p1.client.from("objective_mastery").insert({
+          child_id: child1!.id,
+          objective_id: crypto.randomUUID(),
+          status: "secure",
+        }),
+        p1.client.rpc("start_lesson_run", {
+          p_child_id: child1!.id,
+          p_lesson_id: mainLesson!.id,
+        }),
+        p1.client.rpc("save_verified_run_attempt", {
+          p_child_id: child1!.id,
+          p_lesson_id: mainLesson!.id,
+          p_run_id: crypto.randomUUID(),
+          p_question_id: practiceQ!.id,
+          p_submission_id: crypto.randomUUID(),
+          p_given_answer: "2",
+          p_is_correct: true,
+        }),
+        p1.client.rpc("transition_lesson_run", {
+          p_child_id: child1!.id,
+          p_lesson_id: mainLesson!.id,
+          p_run_id: crypto.randomUUID(),
+          p_from_step: "watching",
+          p_to_step: "explained",
+        }),
+        p1.client.rpc("complete_verified_lesson_run", {
+          p_child_id: child1!.id,
+          p_lesson_id: mainLesson!.id,
+          p_run_id: crypto.randomUUID(),
+        }),
+      ]);
+      expect(wRun.error).not.toBeNull();
+      expect(wEvStep.error).not.toBeNull();
+      expect(wEvDone.error).not.toBeNull();
+      expect(wPts.error).not.toBeNull();
+      expect(wBadge.error).not.toBeNull();
+      expect(wMastery.error).not.toBeNull();
+      expect(rpcStartAuth.error).not.toBeNull();
+      expect(rpcAttemptAuth.error).not.toBeNull();
+      expect(rpcTransAuth.error).not.toBeNull();
+      expect(rpcDoneAuth.error).not.toBeNull();
+
+      // 2. Parallel start_lesson_run -> exactly 1 run created, 1 step_transition event
+      const startResults = await Promise.all([
+        serviceClient.rpc("start_lesson_run", { p_child_id: child1!.id, p_lesson_id: mainLesson!.id }),
+        serviceClient.rpc("start_lesson_run", { p_child_id: child1!.id, p_lesson_id: mainLesson!.id }),
+        serviceClient.rpc("start_lesson_run", { p_child_id: child1!.id, p_lesson_id: mainLesson!.id }),
+      ]);
+      expect(startResults.every((r) => !r.error)).toBe(true);
+      const startRows = startResults.map((r) => (r.data as Array<{ out_run_id: string; out_created: boolean }>)[0]);
+      const run1Id = startRows[0].out_run_id;
+      expect(startRows.every((r) => r.out_run_id === run1Id)).toBe(true);
+      expect(startRows.filter((r) => r.out_created)).toHaveLength(1);
+      expect(startRows.filter((r) => !r.out_created)).toHaveLength(2);
+
+      // Owning parent can read own lesson_runs; other parent cannot
+      const [{ data: p1Runs }, { data: p2Runs }] = await Promise.all([
+        p1.client.from("lesson_runs").select("id").eq("child_id", child1!.id),
+        p2.client.from("lesson_runs").select("id").eq("child_id", child1!.id),
+      ]);
+      expect(p1Runs).toHaveLength(1);
+      expect(p2Runs).toHaveLength(0);
+
+      // 3. Incorrect stage rejected: practice during watching
+      const { error: stageWatchErr } = await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: practiceQ!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "2",
+        p_is_correct: true,
+      });
+      expect(stageWatchErr?.message).toMatch(/Incorrect assessment stage/i);
+
+      // Advance watching -> explained -> practising
+      expect((await serviceClient.rpc("transition_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_from_step: "watching",
+        p_to_step: "explained",
+      })).error).toBeNull();
+      expect((await serviceClient.rpc("transition_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_from_step: "explained",
+        p_to_step: "practising",
+      })).error).toBeNull();
+
+      // Assignment question during practising rejected
+      const { error: stagePracErr } = await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: assignQ1!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "4",
+        p_is_correct: true,
+      });
+      expect(stagePracErr?.message).toMatch(/Incorrect assessment stage/i);
+
+      // 4. Duplicate answer submission idempotency & conflict rejection
+      const subP = crypto.randomUUID();
+      const firstP = await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: practiceQ!.id,
+        p_submission_id: subP,
+        p_given_answer: "2",
+        p_is_correct: true,
+      });
+      const dupP = await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: practiceQ!.id,
+        p_submission_id: subP,
+        p_given_answer: "2",
+        p_is_correct: true,
+      });
+      const conflictP = await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: practiceQ!.id,
+        p_submission_id: subP,
+        p_given_answer: "99",
+        p_is_correct: false,
+      });
+      expect(firstP.data).toBe(true);
+      expect(dupP.data).toBe(true);
+      expect(conflictP.error?.message).toMatch(/Submission identifier already used/i);
+
+      // Advance practising -> assignment
+      expect((await serviceClient.rpc("transition_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_from_step: "practising",
+        p_to_step: "assignment",
+      })).error).toBeNull();
+
+      // Practice question during assignment rejected
+      const { error: stageAssignErr } = await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: practiceQ!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "2",
+        p_is_correct: true,
+      });
+      expect(stageAssignErr?.message).toMatch(/Incorrect assessment stage/i);
+
+      // Unauthorized child2 / nonexistent runId rejected
+      const { error: unauthRunErr } = await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child2!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: assignQ1!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "4",
+        p_is_correct: true,
+      });
+      expect(unauthRunErr?.message).toMatch(/Invalid or inactive lesson run/i);
+
+      // 5. Incomplete assignment rejected
+      const { error: incompleteErr } = await serviceClient.rpc("complete_verified_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+      });
+      expect(incompleteErr?.message).toMatch(/Incomplete assignment/i);
+
+      // 6. Authoritative server-calculated score: first chronological attempt counts (0/2 -> 1 star)
+      await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: assignQ1!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "9",
+        p_is_correct: false,
+      });
+      // Resubmission of assignQ1 as correct MUST NOT inflate Run 1 score
+      await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: assignQ1!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "4",
+        p_is_correct: true,
+      });
+      await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: assignQ2!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "9",
+        p_is_correct: false,
+      });
+
+      // 7. Parallel complete_verified_lesson_run -> 1 completion event, 0/2 score, idempotent rewards
+      const completeResults = await Promise.all([
+        serviceClient.rpc("complete_verified_lesson_run", {
+          p_child_id: child1!.id,
+          p_lesson_id: mainLesson!.id,
+          p_run_id: run1Id,
+        }),
+        serviceClient.rpc("complete_verified_lesson_run", {
+          p_child_id: child1!.id,
+          p_lesson_id: mainLesson!.id,
+          p_run_id: run1Id,
+        }),
+        serviceClient.rpc("complete_verified_lesson_run", {
+          p_child_id: child1!.id,
+          p_lesson_id: mainLesson!.id,
+          p_run_id: run1Id,
+        }),
+      ]);
+      expect(completeResults.every((r) => !r.error)).toBe(true);
+      const compRows = completeResults.map(
+        (r) =>
+          (
+            r.data as Array<{
+              out_assignment_score: number;
+              out_assignment_total: number;
+              out_already_completed: boolean;
+            }>
+          )[0]
+      );
+      expect(compRows.every((r) => r.out_assignment_score === 0 && r.out_assignment_total === 2)).toBe(true);
+      expect(compRows.filter((r) => !r.out_already_completed)).toHaveLength(1);
+      expect(compRows.filter((r) => r.out_already_completed)).toHaveLength(2);
+
+      const { data: compEventsRun1 } = await serviceClient
+        .from("learning_events")
+        .select("id")
+        .eq("child_id", child1!.id)
+        .eq("lesson_id", mainLesson!.id)
+        .eq("run_id", run1Id)
+        .eq("event_type", "lesson_completed");
+      expect(compEventsRun1).toHaveLength(1);
+
+      const [rSync1, rSync2] = await Promise.all([
+        syncChildRewards({ supabase: serviceClient, childId: child1!.id }),
+        syncChildRewards({ supabase: serviceClient, childId: child1!.id }),
+      ]);
+      expect(rSync1.stars).toBe(1);
+      expect(rSync2).toEqual(rSync1);
+
+      // Read-only client fetchChildRewards succeeds for parent without any writes
+      const clientRewards = await fetchChildRewards({
+        supabase: p1.client,
+        childId: child1!.id,
+      });
+      expect(clientRewards).toEqual(rSync1);
+
+      // Completed run1Id rejected for further attempts & transitions
+      const { error: afterDoneAttempt } = await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+        p_question_id: assignQ1!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "4",
+        p_is_correct: true,
+      });
+      expect(afterDoneAttempt?.message).toMatch(/Invalid or inactive lesson run/i);
+
+      // 8 & 9. Start Replay Run 2: stale Run 1 rejected, Run 1 attempts isolated, reused submission_id rejected
+      const { data: run2Start } = await serviceClient.rpc("start_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+      });
+      const run2Id = (run2Start as Array<{ out_run_id: string; out_created: boolean }>)[0].out_run_id;
+      expect(run2Id).not.toBe(run1Id);
+
+      const { error: staleCompleteErr } = await serviceClient.rpc("complete_verified_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run1Id,
+      });
+      expect(staleCompleteErr?.message).toMatch(/Stale lesson run/i);
+
+      await serviceClient.rpc("transition_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run2Id,
+        p_from_step: "watching",
+        p_to_step: "explained",
+      });
+      await serviceClient.rpc("transition_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run2Id,
+        p_from_step: "explained",
+        p_to_step: "practising",
+      });
+      // Reusing subP from Run 1 in Run 2 rejected
+      const { error: crossRunSubErr } = await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run2Id,
+        p_question_id: practiceQ!.id,
+        p_submission_id: subP,
+        p_given_answer: "2",
+        p_is_correct: true,
+      });
+      expect(crossRunSubErr?.message).toMatch(/Submission identifier already used/i);
+
+      await serviceClient.rpc("transition_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run2Id,
+        p_from_step: "practising",
+        p_to_step: "assignment",
+      });
+
+      // Run 1 attempts MUST NOT satisfy Run 2 assignment
+      const { error: run2IncompleteErr } = await serviceClient.rpc("complete_verified_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run2Id,
+      });
+      expect(run2IncompleteErr?.message).toMatch(/Incomplete assignment/i);
+
+      // 10. Replay with SAME/WORSE score (0/2) -> +0 stars, +0 points
+      await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run2Id,
+        p_question_id: assignQ1!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "9",
+        p_is_correct: false,
+      });
+      await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run2Id,
+        p_question_id: assignQ2!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "9",
+        p_is_correct: false,
+      });
+      await serviceClient.rpc("complete_verified_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run2Id,
+      });
+      const rSyncReplaySame = await syncChildRewards({ supabase: serviceClient, childId: child1!.id });
+      expect(rSyncReplaySame.stars).toBe(1);
+      expect(rSyncReplaySame.points).toBe(rSync1.points);
+
+      // 11. Replay Run 3 improving score (2/2 -> 3 stars): earns ONLY +2 stars (+20 star pts + 30 perfect badge)
+      const { data: run3Start } = await serviceClient.rpc("start_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+      });
+      const run3Id = (run3Start as Array<{ out_run_id: string }>)[0].out_run_id;
+      await serviceClient.rpc("transition_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run3Id,
+        p_from_step: "watching",
+        p_to_step: "explained",
+      });
+      await serviceClient.rpc("transition_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run3Id,
+        p_from_step: "explained",
+        p_to_step: "practising",
+      });
+      await serviceClient.rpc("transition_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run3Id,
+        p_from_step: "practising",
+        p_to_step: "assignment",
+      });
+      await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run3Id,
+        p_question_id: assignQ1!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "4",
+        p_is_correct: true,
+      });
+      await serviceClient.rpc("save_verified_run_attempt", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run3Id,
+        p_question_id: assignQ2!.id,
+        p_submission_id: crypto.randomUUID(),
+        p_given_answer: "6",
+        p_is_correct: true,
+      });
+      await serviceClient.rpc("complete_verified_lesson_run", {
+        p_child_id: child1!.id,
+        p_lesson_id: mainLesson!.id,
+        p_run_id: run3Id,
+      });
+      const rSyncImproved = await syncChildRewards({ supabase: serviceClient, childId: child1!.id });
+      expect(rSyncImproved.stars).toBe(3);
+      expect(rSyncImproved.points).toBe(rSync1.points + 20 + 30);
+      expect(rSyncImproved.badges.map((b) => b.code)).toContain("first_perfect_assignment");
+
+      // 12. Backward compatibility with historical run_id IS NULL records
+      await serviceClient.from("learning_events").insert([
+        {
+          child_id: child1!.id,
+          lesson_id: legacyDoneLesson!.id,
+          event_type: "lesson_completed",
+          payload: { assignmentScore: 1, assignmentTotal: 1 },
+        },
+        {
+          child_id: child1!.id,
+          lesson_id: legacyIncompleteLesson!.id,
+          event_type: "step_transition",
+          payload: { fromStep: "not_started", toStep: "practising" },
+        },
+      ]);
+
+      const { data: legacyEvents } = await p1.client
+        .from("learning_events")
+        .select("lesson_id, event_type, payload")
+        .eq("child_id", child1!.id)
+        .in("event_type", ["lesson_completed", "step_transition"]);
+      const completedIds = extractCompletedLessonIds(legacyEvents ?? []);
+      expect(completedIds.has(legacyDoneLesson!.id)).toBe(true);
+
+      // Reading legacy incomplete session returns clean not_started (runId: null) without creating a run
+      const legacyProgress = await fetchLessonSessionProgress(
+        serviceClient,
+        child1!.id,
+        legacyIncompleteLesson!.id,
+        [],
+        []
+      );
+      expect(legacyProgress.runId).toBeNull();
+      expect(legacyProgress.currentStep).toBe("not_started");
+      const { data: legacyCreatedRuns } = await serviceClient
+        .from("lesson_runs")
+        .select("id")
+        .eq("child_id", child1!.id)
+        .eq("lesson_id", legacyIncompleteLesson!.id);
+      expect(legacyCreatedRuns).toHaveLength(0);
+    } finally {
+      await Promise.all([
+        serviceClient.from("lessons").delete().eq("id", mainLesson!.id),
+        serviceClient.from("lessons").delete().eq("id", legacyDoneLesson!.id),
+        serviceClient.from("lessons").delete().eq("id", legacyIncompleteLesson!.id),
+      ]);
     }
   });
 });

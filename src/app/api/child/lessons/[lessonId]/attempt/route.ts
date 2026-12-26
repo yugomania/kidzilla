@@ -27,12 +27,14 @@ export async function POST(
   }
 
   const input = body as Record<string, unknown>;
+  const runId = typeof input.runId === "string" ? input.runId.trim() : "";
   const questionId = typeof input.questionId === "string" ? input.questionId.trim() : "";
   const givenAnswer = typeof input.givenAnswer === "string" ? input.givenAnswer : "";
   const submissionId =
     typeof input.submissionId === "string" ? input.submissionId.trim() : "";
 
   if (
+    !LESSON_UUID_REGEX.test(runId) ||
     !LESSON_UUID_REGEX.test(questionId) ||
     !LESSON_UUID_REGEX.test(submissionId) ||
     !givenAnswer.trim() ||
@@ -53,6 +55,17 @@ export async function POST(
 
   if (!auth.ok) return auth.response;
 
+  // Defense-in-depth: ensure the submitted runId matches the current active lesson run
+  if (auth.sessionProgress.runId !== runId) {
+    return noStoreJson(
+      {
+        error: "Your lesson session is out of date. Please reload the lesson.",
+        code: "INVALID_RUN",
+      },
+      409
+    );
+  }
+
   // Authoritative lookup strictly among approved questions belonging to this eligible lesson
   const question = [
     ...auth.lesson.practiceQuestions,
@@ -66,13 +79,27 @@ export async function POST(
     );
   }
 
+  // Defense-in-depth stage validation (also enforced under FOR UPDATE inside RPC)
+  const expectedStep = question.isAssignment ? "assignment" : "practising";
+  if (auth.sessionProgress.currentStep !== expectedStep) {
+    return noStoreJson(
+      {
+        error: "This question does not match your current lesson step.",
+        code: "INVALID_STAGE",
+        expectedStep: auth.sessionProgress.currentStep,
+      },
+      409
+    );
+  }
+
   const isCorrect = evaluateAnswer(question.type, givenAnswer, question.correctAnswer);
 
   const { data: savedCorrect, error: rpcError } = await auth.serviceSupabase.rpc(
-    "save_verified_attempt",
+    "save_verified_run_attempt",
     {
       p_child_id: auth.child.id,
       p_lesson_id: auth.lesson.id,
+      p_run_id: runId,
       p_question_id: question.id,
       p_submission_id: submissionId,
       p_given_answer: givenAnswer,
@@ -81,10 +108,35 @@ export async function POST(
   );
 
   if (rpcError) {
-    if (rpcError.message?.includes("Submission identifier already used")) {
+    const msg = rpcError.message ?? "";
+    if (msg.includes("Submission identifier already used")) {
       return noStoreJson(
         { error: "Submission identifier already used.", code: "SUBMISSION_CONFLICT" },
         409
+      );
+    }
+    if (msg.includes("Invalid or inactive lesson run")) {
+      return noStoreJson(
+        {
+          error: "Your lesson session is out of date. Please reload the lesson.",
+          code: "INVALID_RUN",
+        },
+        409
+      );
+    }
+    if (msg.includes("Incorrect assessment stage")) {
+      return noStoreJson(
+        {
+          error: "This question does not match your current lesson step.",
+          code: "INVALID_STAGE",
+        },
+        409
+      );
+    }
+    if (msg.includes("Question unavailable")) {
+      return noStoreJson(
+        { error: "Question unavailable.", code: "QUESTION_NOT_FOUND" },
+        404
       );
     }
     return noStoreJson(
