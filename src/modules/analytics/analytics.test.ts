@@ -214,6 +214,9 @@ describe("Analytics Module - Projections, Revision Suggestions, Dashboard Isolat
     expect(dash.children).toHaveLength(1);
     const child = dash.children[0];
     expect(child.lessonsCompletedTotal).toBe(0);
+    expect(child.starsTotal).toBe(0);
+    expect(child.pointsTotal).toBe(0);
+    expect(child.badges).toEqual([]);
     expect(child.strengths).toHaveLength(0);
     expect(child.areasToPractise).toHaveLength(0);
     expect(child.revisionSuggestions).toHaveLength(0);

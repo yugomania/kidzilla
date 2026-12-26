@@ -1,154 +1,217 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
-import styles from "@/app/dashboard/dashboard.module.css";
-import { AVATAR_PALETTE_OPTIONS, Button, Card, FeedbackBanner } from "@/components/design";
-import { ArrowLeftIcon, CheckIcon, CloseIcon } from "@/components/icons";
-import { PREVIEW_CHILDREN, PREVIEW_DASHBOARD_METRICS, PREVIEW_PARENT } from "../fixtures";
+import { useRouter } from "next/navigation";
+import ParentDashboardView from "@/components/ParentDashboardView";
+import { Button } from "@/components/design";
+import type { DashboardChildData } from "@/modules/analytics";
+import { PREVIEW_PARENT, PREVIEW_PARENT_DASHBOARD_CHILDREN } from "../fixtures";
+
+type PreviewViewState = "populated" | "empty" | "loading" | "error";
 
 export default function PreviewParentDashboardPage() {
-  const [selectedId, setSelectedId] = useState(PREVIEW_CHILDREN[0].id);
-  const [proposalAction, setProposalAction] = useState<string | null>(null);
+  const router = useRouter();
+  const [viewState, setViewState] = useState<PreviewViewState>("populated");
+  const [childrenData, setChildrenData] = useState<DashboardChildData[]>(
+    PREVIEW_PARENT_DASHBOARD_CHILDREN
+  );
+  const [selectedChildId, setSelectedChildId] = useState<string>(
+    PREVIEW_PARENT_DASHBOARD_CHILDREN[0].childId
+  );
+  const [parentTimezone, setParentTimezone] = useState<string>(PREVIEW_PARENT.timezone);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const selectedChild =
-    PREVIEW_CHILDREN.find((c) => c.id === selectedId) ?? PREVIEW_CHILDREN[0];
-  const metrics =
-    PREVIEW_DASHBOARD_METRICS[selectedChild.id as keyof typeof PREVIEW_DASHBOARD_METRICS];
+  const previewControls = (
+    <div
+      role="region"
+      aria-label="Preview state controls"
+      className="flex flex-wrap items-center gap-2 p-3 rounded-md bg-lavender border-2 border-lavender-border"
+    >
+      <span className="font-heading text-caption text-deep-purple px-2">
+        Preview state:
+      </span>
+      {(
+        [
+          ["populated", "Populated Family"],
+          ["empty", "New Account (Empty)"],
+          ["loading", "Loading"],
+          ["error", "Error"],
+        ] as Array<[PreviewViewState, string]>
+      ).map(([mode, label]) => (
+        <Button
+          key={mode}
+          type="button"
+          variant={viewState === mode ? "primary" : "secondary"}
+          onClick={() => {
+            setViewState(mode);
+            setNoticeMsg(null);
+            setErrorMsg(
+              mode === "error"
+                ? "Simulated dashboard loading error (preview only)."
+                : null
+            );
+          }}
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  );
 
   return (
-    <div className={styles.shell}>
-      <aside className={styles.sidebar}>
-        <div className={styles.brand}>Kidzilla</div>
-        <nav className={styles.nav} aria-label="Parent dashboard navigation">
-          <Link href="/preview/parent-dashboard" aria-current="page">
-            Overview
-          </Link>
-          <Link href="/preview/family">Family & Consent</Link>
-          <Link href="/preview/child-home">Child View</Link>
-          <Link href="/preview/admin">Admin Preview</Link>
-          <Link href="/preview">All Previews</Link>
-        </nav>
-      </aside>
-
-      <main className={styles.main}>
-        <header className={styles.header}>
-          <div>
-            <h1 className="font-heading text-h1 text-ink">Parent Progress Dashboard</h1>
-            <p className="font-body text-body text-ink-soft">
-              {PREVIEW_PARENT.email} · Timezone: {PREVIEW_PARENT.timezone}
-            </p>
-          </div>
-          <Link href="/preview">
-            <Button variant="secondary" icon={<ArrowLeftIcon size={18} />}>
-              Preview Index
-            </Button>
-          </Link>
-        </header>
-
-        <div className="flex flex-wrap gap-3" role="tablist" aria-label="Select learner">
-          {PREVIEW_CHILDREN.map((child) => {
-            const avatarOpt =
-              AVATAR_PALETTE_OPTIONS.find((a) => a.id === child.avatar) ?? AVATAR_PALETTE_OPTIONS[0];
-            const active = child.id === selectedId;
-            return (
-              <button
-                key={child.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setSelectedId(child.id);
-                  setProposalAction(null);
-                }}
-                className={`min-h-[56px] px-4 py-2 rounded-md border-2 flex items-center gap-3 font-heading text-button focus-ring cursor-pointer ${
-                  active ? styles.selected : styles.unselected
-                }`}
-              >
-                {avatarOpt.svg(active)}
-                <span>{child.firstName}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <section className={styles.metrics} aria-label="Learning metrics">
-          <div className={styles.metric}>
-            <span className="font-heading text-caption text-ink-soft">Lessons Completed</span>
-            <span className="font-heading text-display text-ink">{metrics.lessonsCompleted}</span>
-          </div>
-          <div className={styles.metric}>
-            <span className="font-heading text-caption text-ink-soft">Active Time Today</span>
-            <span className="font-heading text-display text-ink">
-              {metrics.activeMinutesToday}m / {selectedChild.dailyTimeLimitMinutes}m
-            </span>
-          </div>
-          <div className={styles.metric}>
-            <span className="font-heading text-caption text-ink-soft">Recent Accuracy</span>
-            <span className="font-heading text-display text-ink">{metrics.recentAccuracy}%</span>
-          </div>
-        </section>
-
-        {metrics.proposal && !proposalAction && (
-          <Card variant="sun-tint" isParentMode className="space-y-3">
-            <h2 className="font-heading text-h2 text-ink">Suggested Working-Level Update</h2>
-            <p className="font-body text-body text-ink">
-              <strong>{selectedChild.firstName}</strong> — {metrics.proposal.subject}:{" "}
-              {metrics.proposal.fromLevel} → {metrics.proposal.toLevel}
-            </p>
-            <p className="font-body text-caption text-ink-soft">{metrics.proposal.reason}</p>
-            <div className="flex flex-wrap gap-3">
-              <Button
-                variant="primary"
-                icon={<CheckIcon size={18} />}
-                onClick={() => setProposalAction("Accepted in preview state only.")}
-              >
-                Accept Level Update
-              </Button>
-              <Button
-                variant="secondary"
-                icon={<CloseIcon size={18} />}
-                onClick={() => setProposalAction("Dismissed in preview state only.")}
-              >
-                Not Now
-              </Button>
-            </div>
-          </Card>
-        )}
-
-        {proposalAction && <FeedbackBanner variant="correct" message={proposalAction} />}
-
-        <section className={styles.card}>
-          <h2 className="font-heading text-h2 text-ink">Objective Mastery</h2>
-          <div className="space-y-3">
-            {metrics.objectives.map((obj) => (
-              <div
-                key={obj.title}
-                className="p-3 rounded-sm border-2 border-ink bg-cream flex flex-wrap items-center justify-between gap-2"
-              >
-                <div>
-                  <span className="font-heading text-caption text-ink-soft">{obj.subject}</span>
-                  <p className="font-heading text-body text-ink">{obj.title}</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="font-body text-body text-ink">{obj.accuracy}%</span>
-                  <span
-                    className={`px-3 py-1 rounded-full border-2 border-ink font-heading text-caption ${
-                      obj.status === "secure"
-                        ? "bg-leaf"
-                        : obj.status === "needs_revision"
-                          ? "bg-tangerine"
-                          : "bg-sun-tint"
-                    }`}
-                  >
-                    {obj.status.replace("_", " ")}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      </main>
-    </div>
+    <ParentDashboardView
+      isPreviewMode
+      previewControls={previewControls}
+      parentEmail={PREVIEW_PARENT.email}
+      parentTimezone={parentTimezone}
+      isAdmin={false}
+      hasConsent={viewState !== "empty"}
+      consentVersion={PREVIEW_PARENT.consentVersion}
+      childrenData={viewState === "empty" ? [] : childrenData}
+      selectedChildId={selectedChildId}
+      onSelectChild={setSelectedChildId}
+      isLoading={viewState === "loading"}
+      isWorking={false}
+      noticeMsg={noticeMsg}
+      errorMsg={errorMsg}
+      onRetry={() => {
+        setViewState("populated");
+        setErrorMsg(null);
+        setNoticeMsg("Recovered from simulated error (preview only).");
+      }}
+      onSaveChild={(editingId, data) => {
+        if (editingId) {
+          setChildrenData((prev) =>
+            prev.map((c) =>
+              c.childId === editingId
+                ? {
+                    ...c,
+                    firstName: data.firstName,
+                    avatar: data.avatar,
+                    schoolGrade: data.gradeLevel,
+                    mathLevel: data.mathLevel,
+                    englishLevel: data.englishLevel,
+                    dailyTimeLimitMinutes: data.dailyTimeLimitMinutes,
+                    subjectScores: c.subjectScores.map((s) => ({
+                      ...s,
+                      workingLevel: s.subjectCode === "mathematics" ? data.mathLevel : data.englishLevel,
+                    })),
+                  }
+                : c
+            )
+          );
+          setNoticeMsg(`Updated ${data.firstName} in local preview state.`);
+        } else {
+          const newId = `preview-child-${Date.now()}`;
+          setChildrenData((prev) => [
+            ...prev,
+            {
+              childId: newId,
+              firstName: data.firstName,
+              avatar: data.avatar,
+              schoolGrade: data.gradeLevel,
+              dailyTimeLimitMinutes: data.dailyTimeLimitMinutes,
+              englishLevel: data.englishLevel,
+              mathLevel: data.mathLevel,
+              lessonsCompletedTotal: 0,
+              activeMinutesToday: 0,
+              activeMinutesThisWeek: 0,
+              starsTotal: 0,
+              pointsTotal: 0,
+              badges: [],
+              subjectScores: [
+                {
+                  subjectCode: "mathematics",
+                  subjectLabel: "Mathematics",
+                  workingLevel: data.mathLevel,
+                  objectivesTracked: 0,
+                  recentAttemptsTotal: 0,
+                  recentCorrectTotal: 0,
+                  accuracyPercent: null,
+                  hasEnoughData: false,
+                },
+                {
+                  subjectCode: "english",
+                  subjectLabel: "English",
+                  workingLevel: data.englishLevel,
+                  objectivesTracked: 0,
+                  recentAttemptsTotal: 0,
+                  recentCorrectTotal: 0,
+                  accuracyPercent: null,
+                  hasEnoughData: false,
+                },
+              ],
+              objectives: [],
+              strengths: [],
+              areasToPractise: [],
+              stillLearning: [],
+              revisionSuggestions: [],
+              recentActivity: [],
+              pendingProposals: [],
+              lastUpdatedAt: null,
+            },
+          ]);
+          setSelectedChildId(newId);
+          setViewState("populated");
+          setNoticeMsg(`Added ${data.firstName} in local preview state (no database write).`);
+        }
+      }}
+      onEnterChildMode={() => {
+        router.push("/preview/child-home");
+      }}
+      onOpenLessonForChild={() => {
+        router.push("/preview/lesson");
+      }}
+      onProposalAction={(proposalId, action) => {
+        setChildrenData((prev) =>
+          prev.map((c) => ({
+            ...c,
+            pendingProposals: c.pendingProposals.filter((p) => p.id !== proposalId),
+          }))
+        );
+        setNoticeMsg(
+          action === "accept"
+            ? "Proposal accepted in local preview state only."
+            : "Proposal dismissed in local preview state only (14-day cooldown simulated)."
+        );
+      }}
+      onManualWorkingLevel={(childId, subjectCode, workingLevel) => {
+        setChildrenData((prev) =>
+          prev.map((c) =>
+            c.childId === childId
+              ? {
+                  ...c,
+                  mathLevel: subjectCode === "mathematics" ? workingLevel : c.mathLevel,
+                  englishLevel: subjectCode === "english" ? workingLevel : c.englishLevel,
+                  subjectScores: c.subjectScores.map((s) =>
+                    s.subjectCode === subjectCode ? { ...s, workingLevel } : s
+                  ),
+                }
+              : c
+          )
+        );
+        setNoticeMsg(`Updated ${subjectCode} working level in local preview state.`);
+      }}
+      onSaveSettings={({ timezone, childId, dailyTimeLimitMinutes }) => {
+        setParentTimezone(timezone);
+        if (childId && typeof dailyTimeLimitMinutes === "number") {
+          setChildrenData((prev) =>
+            prev.map((c) =>
+              c.childId === childId ? { ...c, dailyTimeLimitMinutes } : c
+            )
+          );
+        }
+        setNoticeMsg("Settings saved in local preview state only.");
+      }}
+      onDeleteChild={async (childId) => {
+        setChildrenData((prev) => prev.filter((c) => c.childId !== childId));
+        setNoticeMsg("Child profile removed from local preview state only.");
+        return true;
+      }}
+      onLogout={() => {
+        setNoticeMsg("Logout action triggered (disabled in preview mode).");
+      }}
+    />
   );
 }

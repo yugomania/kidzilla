@@ -155,6 +155,25 @@ Defined in `docs/DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, and `s
 - `src/app/child/lesson/[lessonId]/lesson.module.css`
 - `src/app/onboarding/onboarding.module.css`
 
-## 10. Notes on Visual Inspection
+## 10. Milestone 11D — Parent Dashboard Development (Approved & Closed)
 
-Automated headless browser screenshots could not be captured directly in this session because Chrome remote debugging (`DevToolsActivePort`) is disabled on this machine and Playwright is not installed locally (CI installs `playwright@1.58.2` on demand with `--no-save`). All `/preview` routes are verified live on `http://127.0.0.1:3000/preview` and ready for interactive inspection in your browser at mobile (`360px`), tablet (`768px`), and desktop (`1280px+`) widths.
+### Implemented Features
+- **Shared production/preview dashboard component (`src/components/ParentDashboardView.tsx`):** Reused by both `/dashboard` and `/preview/parent-dashboard` using unified Kidzilla tokens (`#68429A` purple, `#FFF8E7` cream, soft lavender, forest, gold, coral, teal), `Button`, `Card`, `FeedbackBanner`, `EmptyState`, `StatusBadge`, `StarCounter`, `AVATAR_PALETTE_OPTIONS`, `BADGE_CATALOG`, and `ChildFormModal`.
+- **Responsive navigation (`src/app/dashboard/dashboard.module.css`):** Sticky left sidebar (`>=1024px`) and clean wrapping top nav (`360px`/`768px`) with all 6 sections: **Overview**, **My Children**, **Learning Progress**, **Achievements**, **Settings**, and **Logout**.
+- **Dashboard overview & weekly activity:** Personalised parent greeting, Add Child & Continue Learning CTAs, 4 summary metric cards (Lessons Completed, Active Time Today, Active This Week, Stars & Badges), 7-day weekly bar chart built from `recentActivity`, and Working-Level Proposals card.
+- **Child profile management & achievements:** Child cards showing avatar, school grade, subject working levels/accuracy, `StarCounter`, Enter Child Mode (via existing `/api/family/enter-child-mode`), View Progress, Edit Profile (`ChildFormModal`), and permanent deletion confirmation modal (with explicit consequences, cancellation, and duplicate-submit guard). Achievements section renders real earned/locked badges from `BADGE_CATALOG` and points ledger totals.
+- **Extended analytics loader (`src/modules/analytics/dashboard.ts`):** Added `starsTotal`, `pointsTotal`, and `badges` reads from `points_ledger` and `badges` while preserving the strict raw-table isolation invariant (verified by `analytics.test.ts`). No new DB migrations added.
+- **States & safety:** Honest empty states for new accounts with 0 children or < 3 attempts, loading skeleton card, error recovery banner with retry, and consent-gate enforcement before child creation. Synthetic fixture data exists **only** in `/preview/fixtures.ts` (blocked by `HTTP 404` in production).
+
+### Final Acceptance Audit & Verification Results
+- **Approved Milestone 11C push:** Fast-forwarded `1c37e8c..1a06995` to `origin/feat/frontend-experience`.
+- **ESLint (`npm run lint`):** **Passed** (`0` warnings / `0` errors).
+- **TypeScript (`npm run typecheck`):** **Passed** (`tsc --noEmit`, `0` errors).
+- **Sequential non-DB unit test suite (`npx vitest run --exclude tests/rls.test.ts --no-file-parallelism`, dev server stopped):** **Passed (`11/11` files, `78/78` tests)** including `tutor.test.ts` (`9/9`, `5.2s`) and `analytics.test.ts` (`4/4` confirming raw-table isolation).
+- **Production build (`npm run build`):** **Passed** (`39` static pages; all `9` `/preview/*` routes marked `ƒ` dynamic).
+- **Production `/preview` check (`next start` on `127.0.0.1:3005`):** `/` & `/auth/*` returned **HTTP 200**; `/preview`, `/preview/parent-dashboard`, and `/preview/parent-dashboard` (`RSC: 1`) returned **HTTP 404**.
+- **Functional & visual acceptance audit (headless Chromium CDP across `360px`, `768px`, `1440px`):** **Passed `12/12` interactive checks** (navigation across all 6 sections, child switching, Add/Edit Child, Continue Learning, Enter Child Mode, View Progress, Working-level proposals, Achievements, Parental consent settings, Daily learning limits, Logout, and Permanent child deletion confirmation/cancel + duplicate-submit guard).
+- **Data security review:** Verified parent ownership and child-level data isolation compatibility for `points_ledger` and `badges` queries, zero client-side service-role credentials, zero production reliance on preview fixtures, and preserved raw-table isolation. Logged a **Rewards Security Launch Gate (RLS Audit)** item in `docs/BACKLOG.md` to investigate whether authenticated parents can directly award points or badges through existing `INSERT` RLS policies on `points_ledger` and `badges`.
+
+### Features Awaiting Live Database Integration
+- Real parent auth session, `consents` rows, `children` / `child_subject_levels` CRUD, `child_daily_summary` / `child_objective_summary` projections, `badges` / `points_ledger` reads, `working_level_proposals` accept/dismiss, `/api/family/enter-child-mode`, `/api/family/settings`, `/api/family/children/[id]` deletion, and deferred `tests/rls.test.ts` (`16` DB integration tests — pending Docker/local Supabase).
