@@ -27,6 +27,15 @@ export {
   verifyParentGateQuestionAnswer,
 } from "./parent-gate";
 
+export {
+  MIN_PASSWORD_LENGTH,
+  MAX_PASSWORD_LENGTH,
+  PASSWORD_POLICY_HINT,
+  type PasswordValidationErrors,
+  validateNewPassword,
+  validatePasswordWithConfirmation,
+} from "./password-policy";
+
 export const SUPPORTED_IANA_TIMEZONES: ReadonlyArray<{ zone: string; label: string }> = [
   { zone: "Africa/Lagos", label: "West Africa Time — Lagos (Africa/Lagos)" },
   { zone: "Africa/Accra", label: "Ghana Mean Time — Accra (Africa/Accra)" },

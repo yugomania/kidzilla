@@ -48,10 +48,6 @@ export default function HomePage() {
         {/* 2 & 3. Hero: Large headline + prominent joyful children photography */}
         <section id="about" className={styles.hero}>
           <div className={styles.heroCopy}>
-            <p className={styles.eyebrow}>
-              <StarIcon size={18} className="fill-gold text-ink" />
-
-            </p>
             <h1 className={styles.headline}>Where curious young minds grow every day.</h1>
             <p className={styles.lead}>
               Guided daily Mathematics and English lessons designed for young learners — combining
@@ -118,7 +114,7 @@ export default function HomePage() {
               <h3 className="font-heading text-h1 text-deep-purple">Mathematics</h3>
               <p className="font-body text-body text-ink">
                 Build real number confidence through counting, place value, addition, subtraction,
-                and playful visual puzzles crafted for Grades 1–3.
+                and playful visual puzzles crafted for early learners.
               </p>
             </article>
 
@@ -147,8 +143,8 @@ export default function HomePage() {
           <div className={styles.sectionHeader}>
             <h2 className={styles.sectionTitle}>How Kidzilla works</h2>
             <p className={styles.sectionSubtitle}>
-              A simple daily rhythm designed so children aged 5–8 can complete a full lesson in 15
-              to 20 minutes.
+              A simple daily rhythm designed so children can complete a full, guided lesson at a
+              comfortable pace.
             </p>
           </div>
 
@@ -263,7 +259,7 @@ export default function HomePage() {
             {[
               [
                 "Who is Kidzilla designed for?",
-                "Our curriculum is crafted for children aged 5 to 8 across Grades 1 to 3, with separate working levels for Mathematics and English.",
+                "Our curriculum focuses on early Mathematics and English, with separate working levels so each child learns at the right pace.",
               ],
               [
                 "Does my child need an email address?",

@@ -121,6 +121,40 @@ Defined in `docs/DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, and `s
 - Added `EmptyState`, `StatusBadge`, root `loading.tsx`, `error.tsx`, `not-found.tsx`, shared `src/app/admin/layout.tsx`, and upgraded `/auth/forgot-password`.
 - Resolved the 2 pre-existing module-boundary lint errors in `src/app/api/child/tutor/route.ts`.
 
-## 9. Notes on Visual Inspection
+## 9. Milestone 11C Final Status & Closure (Complete)
+
+### Completed Features
+- **Human-centred landing page & brand positioning:** Kido-inspired landing page (`src/app/page.tsx`, `src/app/landing.module.css`) featuring 4 local optimised WebP photographs in `public/assets/children/` (`hero-learning.webp`, `math-learning.webp`, `english-reading.webp`, `parent-child.webp`), with Dino as secondary brand companion and Owl as AI learning companion.
+- **Age/grade label removal:** Removed `ages 5–8` and `Grades 1–3` labels from the public landing page while preserving backend curriculum eligibility rules in `supabase/` and `src/modules/`.
+- **Unified authentication UI:** Updated `/auth/login`, `/auth/signup`, `/auth/forgot-password`, and `/auth/reset-password` to the shared split story/form layout using unified Kidzilla tokens.
+- **Parent registration correction (`/auth/signup`):** Added `Confirm Password` field, independent Show/Hide toggles (`aria-pressed`, `aria-controls`), accessible inline validation (`src/app/auth/signup/validation.ts`), duplicate-submission guard, full-width purple **`Create Account`** button, and unit tests (`src/app/auth/signup/signup.test.ts`).
+- **Tablet image framing fix:** Applied `object-position: center 18%` for `560px–899px` in `src/app/auth/auth.module.css` to keep the children's heads framed at `768px` without altering mobile or desktop layouts.
+- **Production `/preview` protection (defense in depth):** Added `export const dynamic = "force-dynamic";` in `src/app/preview/layout.tsx` and a production-only `404` return for `/preview/:path*` in `src/middleware.ts`.
+- **15-character passphrase-friendly password policy (implemented):**
+  - Centralised constants & helpers in `src/modules/identity/password-policy.ts` (re-exported via `@/modules/identity`): `MIN_PASSWORD_LENGTH = 15`, `MAX_PASSWORD_LENGTH = 128`, spaces/passphrases allowed and counted, zero mandatory symbol/number/case rules, never logs passwords.
+  - Enforced consistently on `/auth/signup` (`validation.ts` + `page.tsx`), server-side and client-side `/auth/reset-password` (`actions.ts` + `page.tsx`), and local Supabase config (`supabase/config.toml`: `minimum_password_length = 15`).
+  - `/auth/login` intentionally has no `minLength` restriction so existing users with shorter passwords are never locked out.
+
+### Final Verification Results
+- **ESLint (`npm run lint`):** **Passed** (`✔ No ESLint warnings or errors`).
+- **TypeScript (`npm run typecheck`):** **Passed** (`tsc --noEmit`, 0 errors).
+- **Complete non-DB unit test suite (`npx vitest run --exclude tests/rls.test.ts --no-file-parallelism`):** **Passed (`11/11` files, `78/78` tests, `19.83s`)** including `tutor.test.ts` (`9/9`, `6640ms`), `signup.test.ts` (`10/10`), and `reset-password.test.ts` (`5/5`). *(Sequential mode avoids 2-core CPU contention between programmatic ESLint in `tutor.test.ts` and parallel Vitest workers.)*
+- **Deferred database integration tests:** `tests/rls.test.ts` (`16` tests) deferred while Docker/local Supabase are intentionally stopped. Existing RLS test password (`"TestPassword123!"`) is 16 characters and already satisfies the 15-character minimum.
+- **Production build (`npm run build`):** **Passed** (`39` static pages generated; all `9` `/preview/*` routes marked `ƒ` dynamic).
+- **Production server check (`next start` on `127.0.0.1:3005`):**
+  - `GET /`, `/auth/login`, `/auth/signup`, `/auth/forgot-password`, `/auth/reset-password` → **HTTP 200**
+  - `GET /preview`, `/preview/child-home`, `/preview/admin`, and `GET /preview` (`RSC: 1`) → **HTTP 404**
+
+### Mandatory Hosted Supabase Pre-Launch Security Tasks (Also Tracked in `docs/BACKLOG.md`)
+- Configure hosted Supabase Auth `Minimum password length = 15`.
+- Enable **compromised / leaked password detection** (HaveIBeenPwned / GoTrue breached-password protection).
+- Keep `/auth/login` free of client-side minimum-length blocking for backwards compatibility.
+
+### Remaining Hardcoded Colours (Scheduled for Later Frontend Milestones)
+- `src/app/child/subject/[subjectCode]/subject.module.css`
+- `src/app/child/lesson/[lessonId]/lesson.module.css`
+- `src/app/onboarding/onboarding.module.css`
+
+## 10. Notes on Visual Inspection
 
 Automated headless browser screenshots could not be captured directly in this session because Chrome remote debugging (`DevToolsActivePort`) is disabled on this machine and Playwright is not installed locally (CI installs `playwright@1.58.2` on demand with `--no-save`). All `/preview` routes are verified live on `http://127.0.0.1:3000/preview` and ready for interactive inspection in your browser at mobile (`360px`), tablet (`768px`), and desktop (`1280px+`) widths.

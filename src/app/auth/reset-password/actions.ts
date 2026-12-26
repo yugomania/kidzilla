@@ -2,9 +2,13 @@
 import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { validatePasswordWithConfirmation } from "@/modules/identity";
 
 export async function resetPassword(password: string, confirmation: string): Promise<{error?:string}> {
-  if (typeof password !== "string" || password.length < 8 || password.length > 128 || password !== confirmation) return {error:"Use 8–128 characters and matching passwords."};
+  const validationErrors = validatePasswordWithConfirmation(password, confirmation);
+  if (validationErrors.password || validationErrors.confirmPassword) {
+    return { error: validationErrors.password ?? validationErrors.confirmPassword };
+  }
   const store = await cookies();
   const marker = store.get("kidzilla_recovery")?.value;
   if (!marker) return {error:"Your recovery session has expired. Request a new link."};
