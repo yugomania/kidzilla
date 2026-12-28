@@ -2719,7 +2719,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       const enterChildRes = await enterChildModePostRoute(
         new NextRequest("http://127.0.0.1:3000/api/family/enter-child-mode", {
           method: "POST",
-          headers: { cookie: pACookieHeader, "content-type": "application/json",origin:"http://127.0.0.1:3000" },
+          headers: { cookie: pACookieHeader, "content-type": "application/json",origin:"http://127.0.0.1:3000",host:"127.0.0.1:3000" },
           body: JSON.stringify({ childId: childA!.id }),
         })
       );
