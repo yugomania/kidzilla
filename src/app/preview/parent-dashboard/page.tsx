@@ -204,10 +204,11 @@ export default function PreviewParentDashboardPage() {
         }
         setNoticeMsg("Settings saved in local preview state only.");
       }}
-      onDeleteChild={async (childId) => {
+      onDeleteChild={async (childId, _confirmName, password) => {
+        if (password !== "preview-demo") return { ok: false, error: "That preview password did not match." };
         setChildrenData((prev) => prev.filter((c) => c.childId !== childId));
         setNoticeMsg("Child profile removed from local preview state only.");
-        return true;
+        return { ok: true };
       }}
       onLogout={() => {
         setNoticeMsg("Logout action triggered (disabled in preview mode).");

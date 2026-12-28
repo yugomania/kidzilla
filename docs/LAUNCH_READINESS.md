@@ -7,7 +7,7 @@
 Use Node.js 22 and a new folder rather than overwriting the existing local Kidzilla workspaces or backups:
 
 ```powershell
-git clone --branch feat/11i-accessibility --single-branch https://github.com/yugomania/kidzilla.git kidzilla-review
+git clone --branch feat/11j-parent-reauth --single-branch https://github.com/yugomania/kidzilla.git kidzilla-review
 cd kidzilla-review
 npm ci
 npm run dev -- --port 3002
@@ -36,7 +36,7 @@ Inspect the visuals and use keyboard Tab/Shift+Tab/Escape. Select a learner or p
 
 ## 11J — Complete backend integration (isolated browser candidate and remaining staging gates)
 
-The 11J.1 regression harness is wired into remote CI using an isolated local Supabase and synthetic accounts; verify its fresh run before claiming the authenticated browser flow passed. Hosted staging remains a separate step. Use an isolated staging or CI environment with synthetic test families only. Obtain approved environment access without copying secrets into chat, screenshots, commits or logs. Do not point the existing RLS tests at hosted/production Supabase.
+11J.1 [CI #58](https://github.com/yugomania/kidzilla/actions/runs/52349107834) passed 170 tests (18 live database), build, browser checks and the actual authenticated local Supabase family/lesson/rewards/admin journey. External media was blocked intentionally. The 11J.2 reauthentication candidate requires its own fresh CI. Hosted staging remains a separate step. Use an isolated staging or CI environment with synthetic test families only. Obtain approved environment access without copying secrets into chat, screenshots, commits or logs. Do not point the existing RLS tests at hosted/production Supabase.
 
 1. Verify the real authentication loop: parent registration, email verification, login, password reset, current-version consent, create/edit/select child, and secure Child Mode exit.
 2. Verify live server routes and data isolation: parent and admin role restrictions, cross-family access denial, current consent enforcement, daily time limits, verified lesson runs and answer submission idempotency.
@@ -47,7 +47,7 @@ The 11J.1 regression harness is wired into remote CI using an isolated local Sup
 
 ## Explicit launch blockers (require separate decisions)
 
-- **Parent Gate authorization:** the arithmetic gate is friction, not strong parental authentication. Implement the reviewed PIN/reauthentication design with server-issued challenges/attempt controls before sensitive parent action exposure.
+- **Parent Gate authorization:** 11J.2 replaces arithmetic with the current parent’s password verified through an ephemeral Supabase Auth session, also required for the permanent-delete application endpoint. Failed, unavailable or rate-limited verification preserves Child Mode / learner data. Verify this candidate in isolated CI and confirm hosted Auth rate limits before rollout. The active-child cookie and shared parent JWT are still an application-level boundary, not a separate restricted learner identity; direct database authorization, durable per-account attempt controls, password-manager/device policy, and fresh authentication for other sensitive operations remain launch gates.
 - **Consent and data protections:** decide database-level current-consent enforcement, durable revocation, and parent account deletion; complete privacy/child-safety/legal review for the pilot.
 - **Curriculum publication:** add a draft/published lifecycle and safe authoring workflow before unrestricted curriculum CRUD or deletion; never allow unfinished lessons or changed historical answer keys to appear silently to children.
 - **Content quality:** hand-curate and human-review 25–30 pilot lessons with approved primary and backup videos, objectives, practice and assignment coverage; eliminate seeded placeholders. The new readiness report finds gaps but does not certify content or live playback.

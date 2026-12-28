@@ -210,17 +210,21 @@ try {
   await page.screenshot({path:output+"/11j-synthetic-real-rewards.png",fullPage:true});
   await button(page,"Parents").click();
   const gate = page.getByRole("dialog"); await gate.waitFor();
-  const question = await gate.getByText(/^What is \d+ [+×−] \d+\?$/).textContent();
-  const [, x, sign, y] = question.match(/What is (\d+) ([+×−]) (\d+)\?/);
-  const a=Number(x),b=Number(y);
-  await gate.getByRole("spinbutton").fill(String(sign==="+"?a+b:sign==="×"?a*b:a-b));
+  const legacyGate = await sameOriginJson(page,"/api/family/exit-child-mode",{question:"What is 42 + 19?",answer:61});
+  assert.equal(legacyGate.status,400);
+  await gate.getByLabel("Parent account password").fill("deliberately-wrong-synthetic-password");
+  await gate.getByRole("button",{name:"Unlock",exact:true}).click();
+  await gate.getByText("That password did not match. Please try again.").waitFor();
+  assert.ok((await parentContext.cookies()).some(c=>c.name==="kidhubby_active_child_id"&&c.value===childA.id));
+  assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
+  await gate.getByLabel("Parent account password").fill(password);
   await gate.getByRole("button",{name:"Unlock",exact:true}).click();
   await page.waitForURL(base+"/family");
   assert.ok(!(await parentContext.cookies()).some(c=>c.name==="kidhubby_active_child_id"&&c.value));
   await page.getByRole("link",{name:"Parent Dashboard",exact:true}).click();
   await page.getByText("Lessons Completed",{exact:true}).first().waitFor({timeout:30_000});
   assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
-  console.log("PASS canonical Sticker Book and successful real Parent Gate cookie clearing");
+  console.log("PASS canonical Sticker Book; legacy and wrong-password gate denied, valid password clears cookie without ending the parent session");
   await parentContext.close();
 
   const adminContext = await context();

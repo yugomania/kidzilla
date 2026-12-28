@@ -26,13 +26,6 @@ export {
 } from "./children";
 
 export {
-  type ParentGateChallenge,
-  generateParentGateChallenge,
-  verifyParentGateResponse,
-  verifyParentGateQuestionAnswer,
-} from "./parent-gate";
-
-export {
   MIN_PASSWORD_LENGTH,
   MAX_PASSWORD_LENGTH,
   PASSWORD_POLICY_HINT,

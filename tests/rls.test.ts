@@ -37,7 +37,6 @@ import { GET as childRewardsGetRoute } from "../src/app/api/child/rewards/route"
 import { GET as adminTutorGetRoute } from "../src/app/api/admin/tutor/route";
 import { GET as adminCurriculumGetRoute } from "../src/app/api/admin/curriculum/route";
 import { POST as adminTutorPurgeRoute } from "../src/app/api/admin/tutor/purge/route";
-import { generateParentGateChallenge } from "../src/modules/identity";
 import {
   batchGenerateDraftQuestions,
   processTutorHintRequest,
@@ -2440,8 +2439,8 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         deleteChildRoute(
           new NextRequest(`http://127.0.0.1:3000/api/family/children/${child!.id}`, {
             method: "DELETE",
-            headers: { cookie: childModeCookies, "content-type": "application/json" },
-            body: JSON.stringify({ confirmName: "Ngozi" }),
+            headers: { cookie: childModeCookies, "content-type": "application/json", origin: "http://127.0.0.1:3000" },
+            body: JSON.stringify({ confirmName: "Ngozi", password }),
           }),
           { params: Promise.resolve({ id: child!.id }) }
         ),
@@ -2477,32 +2476,29 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(autoDaily).toHaveLength(1);
       expect(autoDaily?.[0].lessons_completed).toBe(1);
 
-      // 4. Parent Gate rejects wrong answers, accepts valid challenge & clears Child Mode cookie
-      const challenge = generateParentGateChallenge();
-      const badGateRes = await exitChildModePostRoute(
-        new NextRequest("http://127.0.0.1:3000/api/family/exit-child-mode", {
-          method: "POST",
-          headers: { cookie: childModeCookies, "content-type": "application/json" },
-          body: JSON.stringify({
-            question: challenge.question,
-            answer: challenge.answer + 1,
-          }),
-        })
-      );
-      expect(badGateRes.status).toBe(403);
+      // 4. Parent Gate rejects legacy arithmetic and wrong passwords, then
+      // reauthenticates the current parent and clears only Child Mode.
+      const gateHeaders = { cookie: childModeCookies, "content-type": "application/json", origin: "http://127.0.0.1:3000" };
+      const legacyGateRes = await exitChildModePostRoute(new NextRequest("http://127.0.0.1:3000/api/family/exit-child-mode", {
+        method: "POST", headers: gateHeaders,
+        body: JSON.stringify({ question: "What is 24 + 17?", answer: 41 }),
+      }));
+      expect(legacyGateRes.status).toBe(400);
+      expect(legacyGateRes.cookies.get(ACTIVE_CHILD_COOKIE)).toBeUndefined();
 
-      const goodGateRes = await exitChildModePostRoute(
-        new NextRequest("http://127.0.0.1:3000/api/family/exit-child-mode", {
-          method: "POST",
-          headers: { cookie: childModeCookies, "content-type": "application/json" },
-          body: JSON.stringify({
-            question: challenge.question,
-            answer: challenge.answer,
-          }),
-        })
-      );
+      const badGateRes = await exitChildModePostRoute(new NextRequest("http://127.0.0.1:3000/api/family/exit-child-mode", {
+        method: "POST", headers: gateHeaders,
+        body: JSON.stringify({ password: "incorrect-synthetic-password" }),
+      }));
+      expect(badGateRes.status).toBe(403);
+      expect(badGateRes.cookies.get(ACTIVE_CHILD_COOKIE)).toBeUndefined();
+
+      const goodGateRes = await exitChildModePostRoute(new NextRequest("http://127.0.0.1:3000/api/family/exit-child-mode", {
+        method: "POST", headers: gateHeaders,
+        body: JSON.stringify({ password }),
+      }));
       expect(goodGateRes.status).toBe(200);
-      expect(goodGateRes.headers.get("set-cookie") ?? "").toContain(ACTIVE_CHILD_COOKIE);
+      expect(goodGateRes.cookies.get(ACTIVE_CHILD_COOKIE)?.maxAge).toBe(0);
 
       // 5. After Parent Gate clears ACTIVE_CHILD_COOKIE, parent pages AND every /api/family/* route succeed
       const unlockedCookies = buildCookieHeader(false);
@@ -2569,14 +2565,18 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       );
       expect(unlockedProposal.status).toBe(200);
 
-      const unlockedDelete = await deleteChildRoute(
+      const deleteHeaders = { cookie: unlockedCookies, "content-type": "application/json", origin: "http://127.0.0.1:3000" };
+      const invokeDelete = (body: object) => deleteChildRoute(
         new NextRequest(`http://127.0.0.1:3000/api/family/children/${child!.id}`, {
-          method: "DELETE",
-          headers: { cookie: unlockedCookies, "content-type": "application/json" },
-          body: JSON.stringify({ confirmName: "Ngozi" }),
+          method: "DELETE", headers: deleteHeaders, body: JSON.stringify(body),
         }),
         { params: Promise.resolve({ id: child!.id }) }
       );
+      expect((await invokeDelete({ confirmName: "Ngozi" })).status).toBe(400);
+      expect((await invokeDelete({ confirmName: "Ngozi", password: "wrong-synthetic-password" })).status).toBe(403);
+      const { data: stillThere } = await parent.client.from("children").select("id").eq("id", child!.id).single();
+      expect(stillThere?.id).toBe(child!.id);
+      const unlockedDelete = await invokeDelete({ confirmName: "Ngozi", password });
       expect(unlockedDelete.status).toBe(200);
     } finally {
       await serviceClient.from("lessons").delete().eq("id", lessonRow!.id);

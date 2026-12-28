@@ -27,6 +27,7 @@ import ChildFormModal from "@/components/ChildFormModal";
 import type { DashboardChildData } from "@/modules/analytics";
 import {
   SUPPORTED_IANA_TIMEZONES,
+  MAX_PASSWORD_LENGTH,
   type ChildProfile,
   type CreateChildInput,
 } from "@/modules/identity";
@@ -96,7 +97,7 @@ export interface ParentDashboardViewProps {
     childId?: string;
     dailyTimeLimitMinutes?: number;
   }) => Promise<void> | void;
-  onDeleteChild: (childId: string, confirmName: string) => Promise<boolean>;
+  onDeleteChild: (childId: string, confirmName: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   onAdminRebuildProjections?: () => Promise<void> | void;
   onLogout: () => Promise<void> | void;
 }
@@ -142,11 +143,15 @@ export default function ParentDashboardView({
   const [editingChild, setEditingChild] = useState<ChildProfile | null>(null);
   const [deleteTargetChild, setDeleteTargetChild] = useState<DashboardChildData | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteError, setDeleteError] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
   const deleteInFlightRef = useRef(false);
   const closeDeleteDialog = () => {
     setDeleteTargetChild(null);
     setDeleteConfirmText("");
+    setDeletePassword("");
+    setDeleteError("");
   };
   const { dialogRef: deleteDialogRef, onDialogKeyDown: onDeleteDialogKeyDown } = useModalFocus({
     open: Boolean(deleteTargetChild), onClose: closeDeleteDialog,
@@ -219,17 +224,19 @@ export default function ParentDashboardView({
   const handleConfirmDelete = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deleteTargetChild || deleteInFlightRef.current || isDeleting || isWorking) return;
-    if (deleteConfirmText.trim() !== deleteTargetChild.firstName.trim()) return;
+    if (deleteConfirmText.trim() !== deleteTargetChild.firstName.trim() || !deletePassword.length) return;
 
     deleteInFlightRef.current = true;
     setIsDeleting(true);
+    setDeleteError("");
     try {
-      const ok = await onDeleteChild(deleteTargetChild.childId, deleteConfirmText);
-      if (ok) {
-        setDeleteTargetChild(null);
-        setDeleteConfirmText("");
-      }
+      const result = await onDeleteChild(deleteTargetChild.childId, deleteConfirmText, deletePassword);
+      if (result.ok) closeDeleteDialog();
+      else setDeleteError(result.error ?? "Unable to delete the profile. Please try again.");
+    } catch {
+      setDeleteError("Unable to delete the profile. Please try again.");
     } finally {
+      setDeletePassword("");
       deleteInFlightRef.current = false;
       setIsDeleting(false);
     }
@@ -1045,6 +1052,8 @@ export default function ParentDashboardView({
                   onClick={() => {
                     setDeleteTargetChild(selectedChild);
                     setDeleteConfirmText("");
+                    setDeletePassword("");
+                    setDeleteError("");
                   }}
                 >
                   Delete {selectedChild.firstName}&apos;s Profile &amp; Data
@@ -1080,19 +1089,19 @@ export default function ParentDashboardView({
           aria-labelledby="delete-child-title"
           aria-busy={isDeleting}
         >
-          <Card variant="paper" isParentMode className="w-full max-w-md space-y-4">
+          <Card variant="paper" isParentMode className="w-full max-w-md max-h-[92vh] overflow-y-auto space-y-4">
             <h2 id="delete-child-title" className="font-heading text-h2 text-deep-purple">
               Delete {deleteTargetChild.firstName}&apos;s Data?
             </h2>
             <p className="font-body text-body text-ink">
               This permanently deletes <strong>{deleteTargetChild.firstName}</strong> and all of
               their learning history. Type <strong>{deleteTargetChild.firstName}</strong> below to
-              confirm.
+              confirm, then enter your parent account password.
             </p>
             {isPreviewMode && (
               <p className="p-3 rounded-sm bg-gold-tint border-2 border-gold font-body text-caption text-ink">
                 Preview mode: this removes the synthetic profile from local preview state only — no
-                database data is affected.
+                database data is affected. Use preview-demo, never a real password.
               </p>
             )}
             <form onSubmit={handleConfirmDelete} className="space-y-3">
@@ -1105,6 +1114,20 @@ export default function ParentDashboardView({
                 disabled={isDeleting}
                 className={`${styles.field} focus-ring`}
               />
+              <label htmlFor="delete-parent-password" className="block font-body text-body font-bold text-ink">
+                {isPreviewMode ? "Preview password" : "Parent account password"}
+              </label>
+              <input
+                id="delete-parent-password"
+                type="password"
+                autoComplete="off"
+                maxLength={MAX_PASSWORD_LENGTH}
+                value={deletePassword}
+                onChange={(e) => { setDeletePassword(e.target.value); setDeleteError(""); }}
+                disabled={isDeleting}
+                className={`${styles.field} focus-ring`}
+              />
+              {deleteError && <FeedbackBanner variant="try_again" message={deleteError} />}
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="submit"
@@ -1113,6 +1136,7 @@ export default function ParentDashboardView({
                   disabled={
                     isWorking ||
                     isDeleting ||
+                    !deletePassword.length ||
                     deleteConfirmText.trim() !== deleteTargetChild.firstName.trim()
                   }
                 >

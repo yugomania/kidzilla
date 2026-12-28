@@ -161,7 +161,7 @@ export default function ConsentPage() {
               </li>
               <li>
                 <strong>Parent-controlled:</strong> You can edit child settings at any time and exit
-                child mode only through a parent arithmetic gate.
+                child mode using your parent account password.
               </li>
             </ul>
 

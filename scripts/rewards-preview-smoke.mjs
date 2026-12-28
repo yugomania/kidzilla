@@ -102,13 +102,10 @@ try {
     assert.equal(await dialog.count(), 0);
     await page.getByRole("button", { name: "Parents", exact: true }).click();
     await dialog.waitFor();
-    await dialog.getByRole("spinbutton").fill("0");
+    await dialog.getByLabel("Preview password").fill("incorrect-preview");
     await dialog.getByRole("button", { name: "Unlock", exact: true }).click();
-    await dialog.getByText("That answer did not match. Try the new question above.").waitFor();
-    const question = await dialog.getByText(/^What is \d+ [+/×−] \d+\?$/).textContent();
-    const [, left, op, right] = question.match(/What is (\d+) ([+×−]) (\d+)\?/);
-    const a = Number(left), b = Number(right), result = op === "+" ? a + b : op === "×" ? a * b : a - b;
-    await dialog.getByRole("spinbutton").fill(String(result));
+    await dialog.getByText("That preview password did not match. Try preview-demo.").waitFor();
+    await dialog.getByLabel("Preview password").fill("preview-demo");
     await dialog.getByRole("button", { name: "Unlock", exact: true }).click();
     await page.getByText("Parent Gate passed in preview; no live session changed.").waitFor();
     assert.deepEqual(liveRequests, [], "Preview called a live child or family API");

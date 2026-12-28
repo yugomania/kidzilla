@@ -88,6 +88,14 @@ try {
     await deleteDialog.waitFor();
     await page.waitForFunction(()=>document.activeElement?.hasAttribute("data-dialog-cancel"));
     assert.equal(await deleteDialog.getByRole("button",{name:"Confirm Permanent Delete"}).isDisabled(), true);
+    const typedName = await deleteDialog.getByLabel("Type child first name to confirm deletion").getAttribute("placeholder");
+    await deleteDialog.getByLabel("Type child first name to confirm deletion").fill(typedName);
+    assert.equal(await deleteDialog.getByRole("button",{name:"Confirm Permanent Delete"}).isDisabled(), true);
+    await deleteDialog.getByLabel("Preview password").fill("incorrect-preview");
+    await deleteDialog.getByRole("button",{name:"Confirm Permanent Delete"}).click();
+    await deleteDialog.getByText("That preview password did not match.").waitFor();
+    assert.equal(await deleteDialog.getByLabel("Preview password").inputValue(),"");
+    await page.screenshot({path:`${output}/11j-delete-reauth-${width}.png`,fullPage:true});
     await page.keyboard.press("Shift+Tab");
     assert.equal(await deleteDialog.evaluate(e=>e.contains(document.activeElement)),true);
     await page.keyboard.press("Escape");

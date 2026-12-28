@@ -319,7 +319,7 @@ export default function ParentDashboardPage() {
     }
   };
 
-  const handleDeleteChild = async (childId: string, confirmName: string): Promise<boolean> => {
+  const handleDeleteChild = async (childId: string, confirmName: string, password: string): Promise<{ ok: boolean; error?: string }> => {
     setIsWorking(true);
     setNoticeMsg(null);
     setErrorMsg(null);
@@ -327,20 +327,18 @@ export default function ParentDashboardPage() {
       const res = await fetch(`/api/family/children/${encodeURIComponent(childId)}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmName }),
+        body: JSON.stringify({ confirmName, password }),
       });
       const json = await res.json();
       if (!res.ok) {
-        setErrorMsg(json.error ?? "Could not delete child profile.");
-        return false;
+        return { ok: false, error: json.error ?? "Could not delete child profile." };
       }
       setNoticeMsg("Child profile and learning data permanently deleted.");
       setSelectedChildId("");
       await loadDashboard();
-      return true;
+      return { ok: true };
     } catch {
-      setErrorMsg("Failed to delete child profile.");
-      return false;
+      return { ok: false, error: "Failed to delete child profile." };
     } finally {
       setIsWorking(false);
     }
