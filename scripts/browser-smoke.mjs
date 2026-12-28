@@ -29,6 +29,16 @@ for (const [previewPath, headers] of [
   console.log("PASS preview-404", previewPath, JSON.stringify(headers));
 }
 
+// Verify unauthenticated visitors cannot reach protected child/admin routes.
+for (const [route, expected] of [
+  ["/admin/curriculum", 307], ["/api/admin/curriculum", 401],
+  ["/child/stickers", 307], ["/api/child/rewards", 401],
+]) {
+  const res = await fetch(base + route, { redirect: "manual" });
+  assert.equal(res.status, expected, `Expected unauthenticated ${route} to return ${expected}`);
+  console.log("PASS unauthenticated", route, expected);
+}
+
 const ROUTES = [
   ["/", "Where curious young minds grow every day."],
   ["/auth/login", "Parent Log In"],
