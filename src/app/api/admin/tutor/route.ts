@@ -34,6 +34,11 @@ export async function GET(request: NextRequest) {
       auth.supabase.from("lessons").select("id, title"),
     ]);
 
+    if (sessionsRes.error || flaggedRes.error || flagsRes.error || costsRes.error || lessonsRes.error) {
+      return NextResponse.json({ error: "Tutor monitor unavailable. Please try again." },
+        { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+
     const lessonTitleById = new Map(
       (lessonsRes.data ?? []).map((l) => [l.id as string, l.title as string])
     );
@@ -71,7 +76,7 @@ export async function GET(request: NextRequest) {
       flaggedMessages,
       recentFlags: flagsRes.data ?? [],
       recentSessions,
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return NextResponse.json({ error: sanitizeServerError(err) }, { status: 500 });
   }

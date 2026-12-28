@@ -266,6 +266,9 @@ export default function FamilyDashboardPage() {
             </Link>
             {isAdmin && (
               <>
+                <Link href="/admin/curriculum">
+                  <Button type="button" variant="secondary">Admin Curriculum</Button>
+                </Link>
                 <Link href="/admin/content">
                   <Button type="button" variant="secondary">
                     Admin Content Queue

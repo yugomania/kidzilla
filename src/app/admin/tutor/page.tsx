@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Card, FeedbackBanner } from "@/components/design";
+import { Button, Card, EmptyState, FeedbackBanner } from "@/components/design";
 import { ArrowLeftIcon, RefreshIcon } from "@/components/icons";
 import type {
   AIProviderId,
@@ -52,6 +52,7 @@ export default function AdminTutorPage() {
   const loadMonitor = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg(null);
+    setData(null);
     try {
       const res = await fetch("/api/admin/tutor", { cache: "no-store" });
       if (res.status === 401) {
@@ -112,6 +113,10 @@ export default function AdminTutorPage() {
         Loading Admin Tutor Monitor...
       </div>
     );
+  }
+
+  if (!data) {
+    return <div className="p-6"><EmptyState title="Tutor monitor unavailable" description={errorMsg ?? "Please reload the tutor monitor."} actionLabel="Try Again" onAction={() => void loadMonitor()} /></div>;
   }
 
   return (

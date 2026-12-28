@@ -35,6 +35,7 @@ import { POST as exitChildModePostRoute } from "../src/app/api/family/exit-child
 import { POST as enterChildModePostRoute } from "../src/app/api/family/enter-child-mode/route";
 import { GET as childRewardsGetRoute } from "../src/app/api/child/rewards/route";
 import { GET as adminTutorGetRoute } from "../src/app/api/admin/tutor/route";
+import { GET as adminCurriculumGetRoute } from "../src/app/api/admin/curriculum/route";
 import { POST as adminTutorPurgeRoute } from "../src/app/api/admin/tutor/purge/route";
 import { generateParentGateChallenge } from "../src/modules/identity";
 import {
@@ -2833,6 +2834,28 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         })
       );
       expect(nonAdminApiRes.status).toBe(403);
+
+      // 11H curriculum checklist enforces the same admin and Child Mode gate
+      // while returning content metadata only.
+      const parentCurriculum = await adminCurriculumGetRoute(new NextRequest(
+        "http://127.0.0.1:3000/api/admin/curriculum", { headers: { cookie: pACookieHeader } }
+      ));
+      expect(parentCurriculum.status).toBe(403);
+      const lockedCurriculum = await adminCurriculumGetRoute(new NextRequest(
+        "http://127.0.0.1:3000/api/admin/curriculum",
+        { headers: { cookie: `${adminCookieHeader}; ${ACTIVE_CHILD_COOKIE}=${childA!.id}` } }
+      ));
+      expect(lockedCurriculum.status).toBe(403);
+      const adminCurriculum = await adminCurriculumGetRoute(new NextRequest(
+        "http://127.0.0.1:3000/api/admin/curriculum", { headers: { cookie: adminCookieHeader } }
+      ));
+      expect(adminCurriculum.status).toBe(200);
+      expect(adminCurriculum.headers.get("cache-control")).toBe("no-store");
+      const report = await adminCurriculum.json();
+      expect(report.totals.lessons).toBeGreaterThan(0);
+      expect(report.totals.checklistComplete + report.totals.needsReview).toBe(report.totals.lessons);
+      expect(JSON.stringify(report)).not.toContain("correct_answer");
+      expect(JSON.stringify(report)).not.toContain(childA!.id);
 
       const childModeAdminPageRes = await middleware(
         new NextRequest("http://127.0.0.1:3000/admin/tutor", {

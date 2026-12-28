@@ -56,12 +56,14 @@ export async function getQuotaStatus(
   dateStr?: string
 ): Promise<QuotaStatus> {
   const date = getTodayDateString(dateStr);
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("api_usage")
     .select("units_used")
     .eq("date", date)
     .maybeSingle();
 
+  // If the quota ledger cannot be read, do not assume the entire budget is available.
+  if (error) throw new Error("YouTube quota usage unavailable.");
   const unitsUsed = (data?.units_used as number | undefined) ?? 0;
   return {
     date,

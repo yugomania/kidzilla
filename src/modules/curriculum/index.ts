@@ -362,3 +362,15 @@ export {
 } from "./eligibility";
 
 export const CURRICULUM_MODULE = "curriculum";
+
+// Pilot curriculum checklist is read-only; no publishing or lesson eligibility logic.
+export {
+  buildCurriculumReadiness,
+  READINESS_ISSUE_LABELS,
+  MIN_PILOT_PRACTICE_QUESTIONS,
+  MIN_PILOT_ASSIGNMENT_QUESTIONS,
+  type ReadinessSource,
+  type ReadinessIssue,
+  type LessonReadiness,
+  type CurriculumReadiness,
+} from "./readiness";

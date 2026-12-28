@@ -15,6 +15,8 @@ for (const [previewPath, headers] of [
   ["/preview/subject", {}],
   ["/preview/parent-dashboard", {}],
   ["/preview/rewards", {}],
+  ["/preview/curriculum", {}],
+  ["/preview/curriculum", { RSC: "1" }],
   ["/preview/rewards", { RSC: "1" }],
   ["/preview", { RSC: "1" }],
 ]) {

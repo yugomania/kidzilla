@@ -62,6 +62,13 @@ const PREVIEW_LINKS: PreviewEntry[] = [
     status: "Preview (Synthetic)",
   },
   {
+    href: "/preview/curriculum",
+    title: "Admin Curriculum Readiness",
+    description: "Review curriculum completeness, filter lesson checklist gaps, and navigate to existing content and question queues.",
+    group: "Admin",
+    status: "Preview (Synthetic)",
+  },
+  {
     href: "/preview/admin",
     title: "Admin Consoles (Content, Questions & Tutor)",
     description: "Synthetic review queues for YouTube candidates, draft questions, and Tutor Gateway monitor.",
@@ -113,12 +120,12 @@ export default function PreviewIndexPage() {
       <header className="space-y-3">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sun-tint border-2 border-ink font-heading text-caption text-ink">
           <StarIcon size={18} className="fill-sun text-ink" />
-          <span>Milestone 11A · Frontend Preview Hub</span>
+          <span>Kidzilla · Frontend Preview Hub</span>
         </div>
         <h1 className="font-heading text-display text-ink">Kidzilla UI Preview Index</h1>
         <p className="font-body text-body text-ink-soft max-w-[65ch]">
           Inspect every Kidzilla screen locally without starting Docker or Supabase. All preview
-          routes use synthetic fixture data, reuse real UI components, and are automatically
+          routes use synthetic fixture data, share production components where implemented, and are automatically
           disabled in production builds.
         </p>
       </header>
@@ -127,14 +134,14 @@ export default function PreviewIndexPage() {
         <Card variant="paper" isParentMode className="space-y-1">
           <div className="flex items-center gap-2 font-heading text-h2 text-ink">
             <PlayIcon size={22} />
-            <span>8</span>
+            <span>{PREVIEW_LINKS.filter(item => item.status === "Preview (Synthetic)").length}</span>
           </div>
           <p className="font-body text-caption text-ink-soft">Synthetic Preview Routes</p>
         </Card>
         <Card variant="paper" isParentMode className="space-y-1">
           <div className="flex items-center gap-2 font-heading text-h2 text-ink">
             <CheckIcon size={22} />
-            <span>5</span>
+            <span>{PREVIEW_LINKS.filter(item => item.status === "Live (No DB Needed)").length}</span>
           </div>
           <p className="font-body text-caption text-ink-soft">Live No-DB Routes</p>
         </Card>

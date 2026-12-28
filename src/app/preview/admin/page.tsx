@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Card } from "@/components/design";
 import { ArrowLeftIcon, CheckIcon } from "@/components/icons";
@@ -10,6 +10,10 @@ type AdminTab = "content" | "questions" | "tutor";
 
 export default function PreviewAdminPage() {
   const [tab, setTab] = useState<AdminTab>("content");
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (requested === "content" || requested === "questions" || requested === "tutor") setTab(requested);
+  }, []);
 
   return (
     <main className="w-full max-w-[1160px] mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -27,14 +31,14 @@ export default function PreviewAdminPage() {
         </Link>
       </header>
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin consoles">
-        <Button variant={tab === "content" ? "primary" : "secondary"} onClick={() => setTab("content")}>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Admin consoles">
+        <Button aria-pressed={tab === "content"} variant={tab === "content" ? "primary" : "secondary"} onClick={() => setTab("content")}>
           Content Queue
         </Button>
-        <Button variant={tab === "questions" ? "primary" : "secondary"} onClick={() => setTab("questions")}>
+        <Button aria-pressed={tab === "questions"} variant={tab === "questions" ? "primary" : "secondary"} onClick={() => setTab("questions")}>
           Question Review
         </Button>
-        <Button variant={tab === "tutor" ? "primary" : "secondary"} onClick={() => setTab("tutor")}>
+        <Button aria-pressed={tab === "tutor"} variant={tab === "tutor" ? "primary" : "secondary"} onClick={() => setTab("tutor")}>
           Tutor Monitor
         </Button>
       </div>

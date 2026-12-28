@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Card, FeedbackBanner } from "@/components/design";
+import { Button, Card, EmptyState, FeedbackBanner } from "@/components/design";
 import {
   ArrowLeftIcon,
   CheckIcon,
@@ -62,6 +62,7 @@ function formatDuration(seconds: number): string {
 
 export default function AdminContentQueuePage() {
   const router = useRouter();
+  const initialFilterApplied = useRef(false);
   const [queue, setQueue] = useState<QueueResponse | null>(null);
   const [selectedLessonFilter, setSelectedLessonFilter] = useState<string>("all");
   const [manualLessonId, setManualLessonId] = useState<string>("");
@@ -79,6 +80,7 @@ export default function AdminContentQueuePage() {
   const loadQueue = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg(null);
+    setQueue(null);
     try {
       const res = await fetch("/api/admin/content/queue", { cache: "no-store" });
       if (res.status === 401) {
@@ -95,15 +97,23 @@ export default function AdminContentQueuePage() {
         return;
       }
       setQueue(data);
-      if (!manualLessonId && data.lessons.length > 0) {
-        setManualLessonId(data.lessons[0].id);
+      if (!initialFilterApplied.current) {
+        initialFilterApplied.current = true;
+        const requested = new URLSearchParams(window.location.search).get("lesson");
+        const lesson = data.lessons.find(item => item.id === requested);
+        if (lesson) {
+          setSelectedLessonFilter(lesson.id);
+          setManualLessonId(lesson.id);
+        } else {
+          setManualLessonId(previous => previous || data.lessons[0]?.id || "");
+        }
       }
     } catch {
       setErrorMsg("Unable to load admin review queue.");
     } finally {
       setIsLoading(false);
     }
-  }, [manualLessonId, router]);
+  }, [router]);
 
   useEffect(() => {
     void loadQueue();
@@ -369,6 +379,10 @@ export default function AdminContentQueuePage() {
     );
   }
 
+  if (!queue) {
+    return <div className="p-6"><EmptyState title="Content queue unavailable" description={errorMsg ?? "Please reload the content queue."} actionLabel="Try Again" onAction={() => void loadQueue()} /></div>;
+  }
+
   return (
     <div className="flex flex-col flex-1 p-6 bg-cream min-h-screen space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-ink/20">
@@ -421,10 +435,10 @@ export default function AdminContentQueuePage() {
               type="button"
               variant="primary"
               disabled={isWorking}
-              onClick={() => handleRunDiscovery()}
+              onClick={() => handleRunDiscovery(selectedLessonFilter === "all" ? undefined : selectedLessonFilter)}
               icon={<PlayIcon size={18} />}
             >
-              Run Discovery Job
+              {selectedLessonFilter === "all" ? "Run Discovery Job" : "Discover for Selected Lesson"}
             </Button>
             <Button
               type="button"
