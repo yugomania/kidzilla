@@ -62,19 +62,17 @@ try {
     });
     const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("pageerror", (e) => errors.push(`${new URL(page.url()).pathname}: ${e.message}`));
 
     for (const [route, heading] of ROUTES) {
-      const response = await page.goto(base + route, { waitUntil: "domcontentloaded" });
+      const response = await page.goto(base + route, { waitUntil: "networkidle" });
       assert.ok(response?.ok(), `${route} returned ${response?.status()}`);
       await page.getByRole("heading", { name: heading, exact: true }).waitFor();
 
       await page.evaluate(async () => {
         await document.fonts.ready;
         for (const img of document.images) {
-          if (img.loading === "lazy") {
-            img.loading = "eager";
-          }
+          // Scroll lazy images into view without mutating React-owned markup.
           img.scrollIntoView({ behavior: "instant", block: "center" });
           if (!img.complete) {
             await new Promise((resolve) => {
@@ -209,21 +207,21 @@ try {
     }
 
     // Uniquely scoped landing & auth navigation checks at each viewport
-    await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+    await page.goto(base + "/", { waitUntil: "networkidle" });
     await page
       .locator("section#about")
       .getByRole("link", { name: "Create parent account", exact: true })
       .click();
     await page.waitForURL("**/auth/signup");
 
-    await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+    await page.goto(base + "/", { waitUntil: "networkidle" });
     await page
       .locator("header")
       .getByRole("link", { name: "Get started", exact: true })
       .click();
     await page.waitForURL("**/auth/signup");
 
-    await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+    await page.goto(base + "/", { waitUntil: "networkidle" });
     await page
       .locator("section#about")
       .getByRole("link", { name: "Parent log in", exact: true })

@@ -136,27 +136,44 @@ try {
 
   const parentContext = await context();
   const page = await parentContext.newPage();
-  // Simulate a transient consent status read outage in this synthetic browser.
-  await page.route("**/api/family/consent", route => route.request().method() === "GET"
-    ? route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:"fixture unavailable"})})
-    : route.continue());
   await login(page,parentA.email,"/onboarding/consent");
+  await page.getByRole("heading",{name:"Parental Consent",exact:true}).waitFor({timeout:45_000});
+  await page.locator("#consent-checkbox").waitFor({timeout:45_000});
+  // First verify the real authenticated page is ready, then simulate an
+  // isolated read outage on a full reload (avoid login router-refresh races).
+  const consentUrl = base+"/api/family/consent";
+  let injectedFailure = false;
+  const outage = route => {
+    if (route.request().method() !== "GET") return route.continue();
+    injectedFailure = true;
+    return route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:"fixture unavailable"})});
+  };
+  await page.route(consentUrl,outage);
+  const outageResponse = page.waitForResponse(r=>r.url()===consentUrl && r.request().method()==="GET");
+  await page.reload({waitUntil:"networkidle"});
+  assert.equal((await outageResponse).status(),503);
+  assert.equal(injectedFailure,true);
   await page.getByText("Consent status unavailable",{exact:true}).waitFor();
   assert.equal(await page.locator("#consent-checkbox").count(),0);
-  await page.unroute("**/api/family/consent");
+  await page.unroute(consentUrl,outage);
+  const recoveredResponse = page.waitForResponse(r=>r.url()===consentUrl && r.request().method()==="GET");
   await button(page,"Try Again").click();
-  await page.getByRole("heading",{name:"Parental Consent",exact:true}).waitFor();
+  assert.equal((await recoveredResponse).status(),200);
   const consentButton = button(page,"Accept & Continue to Family Hub");
   assert.equal(await consentButton.isDisabled(),true);
   await page.locator("#consent-checkbox").check();
   assert.equal(await consentButton.isDisabled(),true);
   await page.getByLabel("Parent account password").fill("incorrect-synthetic-consent-password");
+  const badConsentResponse = page.waitForResponse(r=>r.url()===consentUrl && r.request().method()==="POST");
   await consentButton.click();
+  assert.equal((await badConsentResponse).status(),403);
   await page.getByText("That password did not match. Consent was not recorded.",{exact:true}).waitFor();
   const beforeConsent = requireResult(await service.from("consents").select("id").eq("parent_id",parentA.id),"verify rejected consent left no row");
   assert.equal(beforeConsent.length,0);
   await page.getByLabel("Parent account password").fill(password);
+  const goodConsentResponse = page.waitForResponse(r=>r.url()===consentUrl && r.request().method()==="POST");
   await consentButton.click();
+  assert.equal((await goodConsentResponse).status(),200);
   await page.waitForURL(base+"/family");
   await button(page,"Add Child").click();
   await page.locator("#child-first-name").fill(childAName);
