@@ -4049,6 +4049,58 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
   }, 30000);
 
 
+  it("issues opaque learner credentials bound to an authenticated parent session, rotates and revokes safely",async()=>{
+    const {createLearnerToken,learnerTokenHash,issueLearnerCredential,resolveLearnerCredential,revokeLearnerCredential}=await import("../src/lib/supabase/learner-credential");
+    const a=await createTestUserClient(config,serviceClient,`learner_a_${Date.now()}@test.local`,"parent",cleanupUserIds);
+    const b=await createTestUserClient(config,serviceClient,`learner_b_${Date.now()}@test.local`,"parent",cleanupUserIds);
+    for(const p of [a,b])expect((await serviceClient.rpc("record_parent_consent",{p_parent_id:p.userId})).error).toBeNull();
+    const childA=await a.client.from("children").insert({parent_id:a.userId,first_name:"CredentialA",grade_level:"grade_1"}).select("id").single();
+    const childB=await b.client.from("children").insert({parent_id:b.userId,first_name:"CredentialB",grade_level:"grade_1"}).select("id").single();
+    expect(childA.error).toBeNull();expect(childB.error).toBeNull();
+    const {data:sessionA}=await a.client.auth.getSession();
+    const {data:sessionB}=await b.client.auth.getSession();
+    const sessionId=(token:string)=>JSON.parse(Buffer.from(token.split(".")[1],"base64url").toString("utf8")).session_id as string;
+    const idA=sessionId(sessionA.session!.access_token),idB=sessionId(sessionB.session!.access_token);
+    const args={p_parent_id:a.userId,p_child_id:childA.data!.id,p_auth_session_id:idA,p_token_hash:learnerTokenHash(createLearnerToken())};
+    expect((await a.client.rpc("issue_learner_credential",args)).error).not.toBeNull();
+    expect((await a.client.from("learner_credentials").select("*")).error).not.toBeNull();
+    expect((await serviceClient.rpc("issue_learner_credential",{...args,p_child_id:childB.data!.id})).error).not.toBeNull();
+    expect((await serviceClient.rpc("issue_learner_credential",{...args,p_auth_session_id:idB})).error).not.toBeNull();
+    const first=await issueLearnerCredential(serviceClient,{parentId:a.userId,childId:childA.data!.id,verifiedAuthSessionId:idA});
+    expect(first).not.toBeNull();
+    expect(await resolveLearnerCredential(serviceClient,first!.token)).toMatchObject({parentId:a.userId,childId:childA.data!.id});
+    expect((await a.client.rpc("parent_auth_session_is_locked")).data).toBe(true);
+    expect((await b.client.rpc("parent_auth_session_is_locked")).data).toBe(false);
+    expect((await a.client.rpc("resolve_learner_credential",{p_token_hash:learnerTokenHash(first!.token)})).error).not.toBeNull();
+    const stored=await serviceClient.from("learner_credentials").select("token_hash").eq("child_id",childA.data!.id).single();
+    expect(stored.data?.token_hash).toBe(learnerTokenHash(first!.token));
+    expect(stored.data?.token_hash).not.toBe(first!.token);
+    const second=await issueLearnerCredential(serviceClient,{parentId:a.userId,childId:childA.data!.id,verifiedAuthSessionId:idA});
+    expect(second).not.toBeNull();expect(second!.token).not.toBe(first!.token);
+    expect(await resolveLearnerCredential(serviceClient,first!.token)).toBeNull();
+    expect(await resolveLearnerCredential(serviceClient,second!.token)).not.toBeNull();
+    // Revoke and renew consent: old bound token must never reactivate.
+    expect((await serviceClient.rpc("revoke_parent_consent",{p_parent_id:a.userId})).error).toBeNull();
+    expect(await resolveLearnerCredential(serviceClient,second!.token)).toBeNull();
+    expect((await serviceClient.rpc("record_parent_consent",{p_parent_id:a.userId})).error).toBeNull();
+    expect(await resolveLearnerCredential(serviceClient,second!.token)).toBeNull();
+    const third=await issueLearnerCredential(serviceClient,{parentId:a.userId,childId:childA.data!.id,verifiedAuthSessionId:idA});
+    expect(third).not.toBeNull();
+    expect(await revokeLearnerCredential(serviceClient,third!.token)).toBe(true);
+    expect(await revokeLearnerCredential(serviceClient,third!.token)).toBe(true);
+    expect(await resolveLearnerCredential(serviceClient,third!.token)).toBeNull();
+    const expired=await issueLearnerCredential(serviceClient,{parentId:a.userId,childId:childA.data!.id,verifiedAuthSessionId:idA});
+    expect(expired).not.toBeNull();
+    const past=new Date(Date.now()-1000).toISOString(),issued=new Date(Date.now()-3600_000).toISOString();
+    expect((await serviceClient.from("learner_credentials").update({issued_at:issued,expires_at:past}).eq("token_hash",learnerTokenHash(expired!.token))).error).toBeNull();
+    expect(await resolveLearnerCredential(serviceClient,expired!.token)).toBeNull();
+    expect((await serviceClient.rpc("purge_expired_learner_credentials")).error).toBeNull();
+    expect((await a.client.rpc("parent_auth_session_is_locked")).data).toBe(true);
+    expect((await a.client.from("children").delete().eq("id",childA.data!.id)).error).toBeNull();
+    expect((await serviceClient.from("learner_credentials").select("token_hash").eq("child_id",childA.data!.id)).data).toHaveLength(0);
+    expect((await a.client.rpc("parent_auth_session_is_locked")).data).toBe(true);
+  },30000);
+
   it("publishes only the exact reviewed draft, preserves immutable historical versions and hides unreviewed content", async () => {
     const admin = await createTestUserClient(config,serviceClient,`publication_admin_${Date.now()}@test.local`,"admin",cleanupUserIds);
     const parent = await createTestUserClient(config,serviceClient,`publication_parent_${Date.now()}@test.local`,"parent",cleanupUserIds);
