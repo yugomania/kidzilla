@@ -2,6 +2,8 @@
 // Public interface for curriculum levels, subjects, topics, and working-level-driven lesson loaders
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { learnerVisiblePublicationStates } from "@/lib/supabase/learning-visibility";
+export { learnerVisiblePublicationStates } from "@/lib/supabase/learning-visibility";
 
 export type GradeLevel = "grade_1" | "grade_2" | "grade_3";
 export type SubjectCode = "english" | "mathematics";
@@ -172,12 +174,15 @@ export async function fetchTopicsAndLessonsByLevel(
   }
 
   const topicIds = topics.map((t) => t.id as string);
-  const { data: lessons } = await supabase
+  const publicationStates = await learnerVisiblePublicationStates(supabase);
+  const { data: lessons, error: lessonError } = await supabase
     .from("lessons")
     .select("id, topic_id, title, short_explanation, order_index, is_sample")
     .in("topic_id", topicIds)
+    .in("publication_state",publicationStates)
     .order("order_index", { ascending: true });
 
+  if (lessonError) throw new Error("Curriculum lessons unavailable.");
   const lessonIds = (lessons ?? []).map((l) => l.id as string);
   const durationMap = new Map<string, number>();
   if (lessonIds.length > 0) {
@@ -228,10 +233,12 @@ export async function fetchLessonBundle(
   supabase: SupabaseClient,
   lessonId: string
 ): Promise<LessonBundle | null> {
+  const publicationStates = await learnerVisiblePublicationStates(supabase);
   const { data: lessonRow, error: lessonErr } = await supabase
     .from("lessons")
     .select("id, topic_id, title, short_explanation, order_index")
     .eq("id", lessonId)
+    .in("publication_state",publicationStates)
     .maybeSingle();
 
   if (lessonErr || !lessonRow) {
@@ -374,3 +381,8 @@ export {
   type LessonReadiness,
   type CurriculumReadiness,
 } from "./readiness";
+
+export {
+  validateCurriculumPublication,
+  type CurriculumDraftRecord, type CurriculumDraftSummary, type PublicationTopic,
+} from "./publication";

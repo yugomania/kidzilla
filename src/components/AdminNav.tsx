@@ -6,6 +6,7 @@ import { BookCheck, ClipboardList, Film, ShieldCheck, Users } from "lucide-react
 
 const ITEMS = [
   { href: "/admin/curriculum", label: "Curriculum Readiness", Icon: BookCheck },
+  { href: "/admin/curriculum/drafts", label: "Draft & Publish", Icon: BookCheck },
   { href: "/admin/content", label: "Content Queue", Icon: Film },
   { href: "/admin/questions", label: "Question Review", Icon: ClipboardList },
   { href: "/admin/tutor", label: "Tutor Monitor", Icon: ShieldCheck },
@@ -29,7 +30,7 @@ export default function AdminNav({ isPreview = false }: { isPreview?: boolean })
         <p className="font-body text-caption text-ink-soft">Admin Console</p>
       </div>
       <nav aria-label="Admin navigation" className="flex flex-wrap lg:flex-col gap-2">
-        {ITEMS.map(({ href, label, Icon }) => {
+        {ITEMS.filter(item=>!isPreview||PREVIEW_HREFS[item.href]).map(({ href, label, Icon }) => {
           const target = isPreview ? PREVIEW_HREFS[href] : href;
           const active = isPreview ? href === "/admin/curriculum" && pathname === "/preview/curriculum"
             : pathname === href || (href === "/admin/curriculum" && pathname === "/admin");

@@ -315,6 +315,17 @@ try {
   await adminPage.waitForURL(base+`/admin/content?lesson=${lesson1}`);
   await adminPage.getByLabel("Filter candidates by lesson").waitFor();
   assert.equal(await adminPage.getByLabel("Filter candidates by lesson").inputValue(),lesson1);
+  // Real admin authoring UI: save an incomplete synthetic draft. No review,
+  // publishing, external media or learner-visible change from this browser.
+  await adminPage.getByRole("link",{name:"Draft & Publish",exact:true}).click();
+  await adminPage.getByRole("heading",{name:"Draft & Publish Curriculum",exact:true}).waitFor();
+  await adminPage.getByLabel("Stable content key").fill("ci-draft-"+runTag.slice(0,12));
+  await adminPage.getByLabel("Curriculum topic").selectOption("d0000000-0000-0000-0000-000000000001");
+  await adminPage.getByLabel("Lesson draft JSON").fill(JSON.stringify({title:"Synthetic incomplete draft",shortExplanation:"Not approved for children.",orderIndex:98,objectives:[],questions:[],videos:[]}));
+  await adminPage.getByRole("button",{name:"Save Draft Revision",exact:true}).click();
+  await adminPage.getByText("Draft saved. Nothing was published.",{exact:true}).waitFor();
+  assert.equal(await adminPage.getByRole("button",{name:"Approve Exact Revision",exact:true}).isDisabled(),true);
+  console.log("PASS admin draft save, explicit readiness blockers and no automatic publishing");
   await adminContext.close();
   console.log("PASS real admin readiness and scoped review queue navigation; no live content changes");
 } finally {

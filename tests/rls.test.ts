@@ -682,6 +682,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const { data: tempLesson, error: tempLessonErr } = await adminUser.client
       .from("lessons")
       .insert({
+          publication_state: "legacy",
         topic_id: "d0000000-0000-0000-0000-000000000001",
         title: "Admin Temporary Lesson",
         short_explanation: "Created by admin in RLS test",
@@ -791,6 +792,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(topicInsertErr).not.toBeNull();
 
       const { error: lessonInsertErr } = await parentUser.client.from("lessons").insert({
+          publication_state: "legacy",
         topic_id: "d0000000-0000-0000-0000-000000000001",
         title: "Unauthorized Lesson",
         short_explanation: "This should be blocked",
@@ -1408,6 +1410,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const { data: tempLesson, error: tempLessonErr } = await admin.client
       .from("lessons")
       .insert({
+          publication_state: "legacy",
         topic_id: "d0000000-0000-0000-0000-000000000001",
         title: "Counting 11 to 20 (Pipeline Test)",
         short_explanation: "Counting past ten!",
@@ -1671,6 +1674,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const { data: tempLesson, error: lessonErr } = await admin.client
       .from("lessons")
       .insert({
+          publication_state: "legacy",
         topic_id: "d0000000-0000-0000-0000-000000000001",
         title: "Milestone 4A Test Lesson",
         short_explanation: "Practice counting and matching.",
@@ -2014,6 +2018,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const { data: adminLesson } = await serviceClient
       .from("lessons")
       .insert({
+          publication_state: "legacy",
         topic_id: "d0000000-0000-0000-0000-000000000001",
         title: "Milestone 4B Projection Test Lesson",
         short_explanation: "Counting sets carefully.",
@@ -2334,6 +2339,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const { data: lessonRow } = await serviceClient
       .from("lessons")
       .insert({
+          publication_state: "legacy",
         topic_id: "d0000000-0000-0000-0000-000000000001",
         title: "Auto Projection Lesson",
         short_explanation: "Automatic projection check.",
@@ -2640,6 +2646,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const { data: lessonRow } = await serviceClient
       .from("lessons")
       .insert({
+          publication_state: "legacy",
         topic_id: "d0000000-0000-0000-0000-000000000001",
         title: "Tutor Gateway Counting Test",
         short_explanation: "Count small blocks one by one.",
@@ -2991,6 +2998,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const { data: lessonRow, error: lessonErr } = await serviceClient
       .from("lessons")
       .insert({
+          publication_state: "legacy",
         topic_id: "d0000000-0000-0000-0000-000000000001",
         title: "Verified Attempt RPC Integration Test",
         short_explanation: "Practice and assignment verification.",
@@ -3237,6 +3245,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         serviceClient
           .from("lessons")
           .insert({
+          publication_state: "legacy",
             topic_id: "d0000000-0000-0000-0000-000000000001",
             title: "Verified Lesson Run Test",
             short_explanation: "Transactional lesson runs.",
@@ -3247,6 +3256,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         serviceClient
           .from("lessons")
           .insert({
+          publication_state: "legacy",
             topic_id: "d0000000-0000-0000-0000-000000000001",
             title: "Legacy Completed Lesson",
             short_explanation: "Historical completed event.",
@@ -3257,6 +3267,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         serviceClient
           .from("lessons")
           .insert({
+          publication_state: "legacy",
             topic_id: "d0000000-0000-0000-0000-000000000001",
             title: "Legacy Incomplete Lesson",
             short_explanation: "Historical incomplete event.",
@@ -4010,5 +4021,101 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(skipped.error).toBeNull();
     expect((skipped.data??[]).some((c:{out_child_id:string})=>c.out_child_id===childId)).toBe(false);
   }, 30000);
+
+
+  it("publishes only the exact reviewed draft, preserves immutable historical versions and hides unreviewed content", async () => {
+    const admin = await createTestUserClient(config,serviceClient,`publication_admin_${Date.now()}@test.local`,"admin",cleanupUserIds);
+    const parent = await createTestUserClient(config,serviceClient,`publication_parent_${Date.now()}@test.local`,"parent",cleanupUserIds);
+    expect((await serviceClient.rpc("record_parent_consent",{p_parent_id:parent.userId})).error).toBeNull();
+    const child = await parent.client.from("children").insert({parent_id:parent.userId,first_name:"DraftTest",grade_level:"grade_1"}).select("id").single();
+    expect(child.error).toBeNull();
+    const topicId="d0000000-0000-0000-0000-000000000001";
+    const key="synthetic-pilot-publication";
+    const payload={title:"Synthetic review fixture",shortExplanation:"This isolated test uses only synthetic questions.",orderIndex:99,
+      objectives:[{key:"obj-a",description:"Identify a synthetic number"},{key:"obj-b",description:"Compare synthetic numbers"}],
+      questions:Array.from({length:10},(_,i)=>({objectiveKey:i%2?"obj-a":"obj-b",isAssignment:i>=5,orderIndex:i%5+1,
+        prompt:`Synthetic question ${i+1}: enter ${i+1}.`,type:"number_entry",options:[],correctAnswer:String(i+1),explanation:"This is an isolated test question."})),
+      videos:[
+        {youtubeId:"CI-test0001",channelId:"UC0000000000000000000000",channelTitle:"Synthetic channel",title:"Synthetic primary fixture",durationSeconds:120,madeForKids:true,embeddable:true,hasCaptions:true,humanReviewed:true,reviewEvidence:"Synthetic CI evidence only, not a real video approval."},
+        {youtubeId:"CI-test0002",channelId:"UC0000000000000000000000",channelTitle:"Synthetic channel",title:"Synthetic backup fixture",durationSeconds:120,madeForKids:true,embeddable:true,hasCaptions:true,humanReviewed:true,reviewEvidence:"Synthetic CI backup only, never used for playback."}
+      ]};
+    const incomplete={...payload,questions:[],videos:[]};
+    const saveArgs={p_admin_id:admin.userId,p_draft_id:null,p_content_key:key,p_version:1,p_topic_id:topicId,p_expected_revision:0,p_payload:incomplete};
+    expect((await parent.client.rpc("save_curriculum_draft",saveArgs)).error).not.toBeNull();
+    expect((await admin.client.rpc("save_curriculum_draft",saveArgs)).error).not.toBeNull();
+    expect((await admin.client.from("curriculum_drafts").select("id")).error).not.toBeNull();
+    const saved=await serviceClient.rpc("save_curriculum_draft",saveArgs);
+    expect(saved.error).toBeNull();
+    const draft=Array.isArray(saved.data)?saved.data[0]:saved.data;
+    expect(draft.status).toBe("draft");
+    const args={p_admin_id:admin.userId,p_draft_id:draft.id,p_expected_revision:1};
+    expect((await serviceClient.rpc("review_curriculum_draft",{...args,p_review_note:"Synthetic incomplete review"})).error).not.toBeNull();
+    expect((await serviceClient.rpc("publish_curriculum_draft",args)).error).not.toBeNull();
+    expect((await serviceClient.from("lessons").select("id").eq("source_draft_id",draft.id)).data).toHaveLength(0);
+
+    // Drafts and legacy content are not visible through either RLS or the
+    // service-role learner loader in a hosted-policy simulation.
+    const directDraft=await admin.client.from("lessons").insert({topic_id:topicId,title:"Hidden synthetic draft",short_explanation:"Never publish directly."}).select("id").single();
+    expect(directDraft.error).toBeNull();
+    expect((await parent.client.from("lessons").select("id").eq("id",directDraft.data!.id)).data).toHaveLength(0);
+    expect(await fetchLessonBundle(serviceClient,directDraft.data!.id)).toBeNull();
+    expect((await serviceClient.rpc("start_lesson_run",{p_child_id:child.data!.id,p_lesson_id:directDraft.data!.id})).error).not.toBeNull();
+    expect((await admin.client.from("lessons").insert({topic_id:topicId,title:"Forged publication",short_explanation:"Not reviewed.",publication_state:"published"})).error).not.toBeNull();
+
+    const edited=await serviceClient.rpc("save_curriculum_draft",{...saveArgs,p_draft_id:draft.id,p_expected_revision:1,p_payload:payload});
+    expect(edited.error).toBeNull();
+    const revised=Array.isArray(edited.data)?edited.data[0]:edited.data;
+    expect(revised.revision).toBe(2);
+    expect((await serviceClient.rpc("review_curriculum_draft",{...args,p_review_note:"Stale revision"})).error).not.toBeNull();
+    const reviewArgs={...args,p_expected_revision:2,p_review_note:"Synthetic educator and media attestation only."};
+    expect((await serviceClient.rpc("review_curriculum_draft",reviewArgs)).error).toBeNull();
+    // Saving an edit resets exact revision review.
+    const editAgain=await serviceClient.rpc("save_curriculum_draft",{...saveArgs,p_draft_id:draft.id,p_expected_revision:2,p_payload:payload});
+    expect(editAgain.error).toBeNull();
+    expect((await serviceClient.rpc("publish_curriculum_draft",{...args,p_expected_revision:2})).error).not.toBeNull();
+    expect((await serviceClient.rpc("publish_curriculum_draft",{...args,p_expected_revision:3})).error).not.toBeNull();
+    expect((await serviceClient.rpc("review_curriculum_draft",{...reviewArgs,p_expected_revision:3})).error).toBeNull();
+    const pub=await serviceClient.rpc("publish_curriculum_draft",{...args,p_expected_revision:3});
+    expect(pub.error).toBeNull();
+    const lessonId=pub.data as string;
+    expect((await serviceClient.rpc("publish_curriculum_draft",{...args,p_expected_revision:3})).data).toBe(lessonId);
+    const bundle=await fetchLessonBundle(serviceClient,lessonId);
+    expect(bundle?.practiceQuestions).toHaveLength(5);
+    expect(bundle?.assignmentQuestions).toHaveLength(5);
+    expect(bundle?.objectives).toHaveLength(2);
+    expect((await parent.client.from("questions").select("correct_answer").eq("lesson_id",lessonId)).data??[]).toHaveLength(0);
+    expect((await admin.client.from("questions").update({correct_answer:"999"}).eq("lesson_id",lessonId)).error).not.toBeNull();
+    expect((await serviceClient.from("lessons").delete().eq("id",lessonId)).error).not.toBeNull();
+
+    // Isolated CI simulates hosted policy without deleting fixtures.
+    expect((await serviceClient.from("curriculum_runtime_policy").update({allow_legacy_preview:false}).eq("singleton",true)).error).toBeNull();
+    try{
+      expect(await fetchLessonBundle(serviceClient,"00000001-0000-0000-0000-000000000001")).toBeNull();
+      expect((await parent.client.from("lessons").select("id").eq("id","00000001-0000-0000-0000-000000000001")).data).toHaveLength(0);
+      expect(await fetchLessonBundle(serviceClient,lessonId)).not.toBeNull();
+    }finally{
+      await serviceClient.from("curriculum_runtime_policy").update({allow_legacy_preview:true}).eq("singleton",true);
+    }
+
+    const run=await serviceClient.rpc("start_lesson_run",{p_child_id:child.data!.id,p_lesson_id:lessonId});
+    expect(run.error).toBeNull();
+    const runId=(run.data as Array<{out_run_id:string}>)[0].out_run_id;
+    const retireArgs={...args,p_expected_revision:3,p_note:"Synthetic version retirement proof."};
+    expect((await serviceClient.rpc("retire_curriculum_draft",retireArgs)).error).not.toBeNull();
+    expect((await serviceClient.from("lesson_runs").update({status:"abandoned"}).eq("id",runId)).error).toBeNull();
+    expect((await serviceClient.rpc("retire_curriculum_draft",retireArgs)).error).toBeNull();
+    expect(await fetchLessonBundle(serviceClient,lessonId)).toBeNull();
+    expect((await serviceClient.rpc("start_lesson_run",{p_child_id:child.data!.id,p_lesson_id:lessonId})).error).not.toBeNull();
+    expect((await parent.client.from("lesson_runs").select("id").eq("id",runId).single()).data?.id).toBe(runId);
+    expect((await serviceClient.from("questions").select("id",{count:"exact",head:true}).eq("lesson_id",lessonId)).count).toBe(10);
+    const v2=await serviceClient.rpc("save_curriculum_draft",{...saveArgs,p_version:2,p_payload:payload});
+    expect(v2.error).toBeNull();
+    const second=Array.isArray(v2.data)?v2.data[0]:v2.data;
+    expect((await serviceClient.rpc("review_curriculum_draft",{...reviewArgs,p_draft_id:second.id,p_expected_revision:1})).error).toBeNull();
+    const published2=await serviceClient.rpc("publish_curriculum_draft",{...args,p_draft_id:second.id,p_expected_revision:1});
+    expect(published2.error).toBeNull();
+    expect(published2.data).not.toBe(lessonId);
+    expect((await serviceClient.from("lessons").select("publication_state").eq("id",lessonId).single()).data?.publication_state).toBe("retired");
+  },30000);
 
 });

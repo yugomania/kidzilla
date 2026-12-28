@@ -325,7 +325,7 @@ describe("Assessment Module - Answer Evaluation, Approved Filtering & Scoring", 
         if (table === "lessons") {
           return {
             select: () => ({
-              order: () => ({
+              in: () => ({ order: () => ({
                 in: async () => ({
                   data: [
                     {
@@ -337,7 +337,7 @@ describe("Assessment Module - Answer Evaluation, Approved Filtering & Scoring", 
                   ],
                   error: null,
                 }),
-              }),
+              }), }),
             }),
           };
         }

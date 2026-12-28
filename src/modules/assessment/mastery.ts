@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { learnerVisiblePublicationStates } from "@/lib/supabase/learning-visibility";
 import type { GradeLevel, MasteryStatus, ProposalDirection, SubjectCode } from "@/types/database.types";
 import {
   GRADE_LEVEL_SEQUENCE,
@@ -205,10 +206,11 @@ async function fetchObjectiveIdsForSubjectLevel(
   const topicIds = (topics ?? []).map((t) => t.id as string);
   if (topicIds.length === 0) return [];
 
+  const publicationStates = await learnerVisiblePublicationStates(supabase);
   const { data: lessons } = await supabase
     .from("lessons")
     .select("id")
-    .in("topic_id", topicIds);
+    .in("topic_id", topicIds).in("publication_state",publicationStates);
   const lessonIds = (lessons ?? []).map((l) => l.id as string);
   if (lessonIds.length === 0) return [];
 

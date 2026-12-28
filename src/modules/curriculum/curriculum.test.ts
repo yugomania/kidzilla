@@ -6,6 +6,7 @@ function createWorkingLevelMockSupabase(workingLevel: string | null) {
   const queriedLevelCodes: string[] = [];
 
   const supabase = {
+    rpc: async () => ({data:true,error:null}),
     from(table: string) {
       if (table === "child_subject_levels") {
         return {
@@ -85,18 +86,12 @@ function createWorkingLevelMockSupabase(workingLevel: string | null) {
         return {
           select: () => ({
             in: () => ({
-              order: async () => ({
-                data: [
-                  {
-                    id: "lesson-g2",
-                    topic_id: "topic-1",
-                    title: "Place Value (Working Level Grade 2)",
-                    short_explanation: "Tens and ones",
-                    order_index: 1,
-                    is_sample: true,
-                  },
-                ],
-                error: null,
+              in: () => ({
+                order: async () => ({
+                  data: [{ id:"lesson-g2",topic_id:"topic-1",title:"Place Value (Working Level Grade 2)",
+                    short_explanation:"Tens and ones",order_index:1,is_sample:true }],
+                  error:null,
+                }),
               }),
             }),
           }),

@@ -3,6 +3,9 @@
 -- Objectives, Objective Prerequisites & Lesson Resources
 -- Clearly marked SAMPLE data for Grades 1 to 3 (English and Mathematics)
 
+-- Disposable local/CI seed only: explicitly enable sample/legacy visibility.
+UPDATE public.curriculum_runtime_policy SET allow_legacy_preview=true WHERE singleton;
+
 -- Clean up existing curriculum seed data if re-running
 DELETE FROM public.levels;
 
@@ -63,66 +66,66 @@ INSERT INTO public.topics (id, strand_id, title, description, order_index) VALUE
 ('d0000000-0000-0000-0000-000000000010', 'c0000000-0000-0000-0000-000000000002', 'Sentence Mechanics', 'Capital letters and terminal periods.', 1);
 
 -- 5. Lessons (10 Sample Lessons clearly marked with is_sample = true and "(Sample)")
-INSERT INTO public.lessons (id, topic_id, title, short_explanation, order_index, is_sample) VALUES
+INSERT INTO public.lessons (id, topic_id, title, short_explanation, order_index, is_sample, publication_state) VALUES
 -- Lesson 1 (Grade 1 Math)
 ('00000001-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000001',
  'Counting Objects from 1 to 10 (Sample)',
  'We count things one by one: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10! The last number we say tells us how many items there are.',
- 1, TRUE),
+ 1, TRUE, 'legacy'),
 
 -- Lesson 2 (Grade 1 Math)
 ('00000001-0000-0000-0000-000000000002', 'd0000000-0000-0000-0000-000000000002',
  'Adding Small Sets of Objects (Sample)',
  'When we put two groups together, we add them. If you have 2 apples and get 1 more apple, you have 3 apples in all.',
- 1, TRUE),
+ 1, TRUE, 'legacy'),
 
 -- Lesson 3 (Grade 1 English)
 ('00000001-0000-0000-0000-000000000003', 'd0000000-0000-0000-0000-000000000003',
  'The Short A Sound in CVC Words (Sample)',
  'The letter A makes the /æ/ sound like in apple, cat, bat, and hat. Listen carefully to the middle sound.',
- 1, TRUE),
+ 1, TRUE, 'legacy'),
 
 -- Lesson 4 (Grade 1 English)
 ('00000001-0000-0000-0000-000000000004', 'd0000000-0000-0000-0000-000000000004',
  'Sight Words: The, Is, And (Sample)',
  'Sight words are special words we learn to read right away with our eyes. We see them in almost every storybook.',
- 1, TRUE),
+ 1, TRUE, 'legacy'),
 
 -- Lesson 5 (Grade 2 Math)
 ('00000001-0000-0000-0000-000000000005', 'd0000000-0000-0000-0000-000000000005',
  'Place Value: Tens and Ones (Sample)',
  'In the number 24, the 2 stands for 2 tens (20), and the 4 stands for 4 ones (4). 20 + 4 = 24.',
- 1, TRUE),
+ 1, TRUE, 'legacy'),
 
 -- Lesson 6 (Grade 2 Math)
 ('00000001-0000-0000-0000-000000000006', 'd0000000-0000-0000-0000-000000000006',
  'Adding 2-Digit Numbers without Regrouping (Sample)',
  'To add 21 + 13, first add the ones (1 + 3 = 4), then add the tens (2 + 1 = 3). The total is 34!',
- 1, TRUE),
+ 1, TRUE, 'legacy'),
 
 -- Lesson 7 (Grade 2 English)
 ('00000001-0000-0000-0000-000000000007', 'd0000000-0000-0000-0000-000000000007',
  'Consonant Digraphs: SH and CH (Sample)',
  'When S and H meet, they say /sh/ as in ship. When C and H meet, they say /ch/ as in chop.',
- 1, TRUE),
+ 1, TRUE, 'legacy'),
 
 -- Lesson 8 (Grade 2 English)
 ('00000001-0000-0000-0000-000000000008', 'd0000000-0000-0000-0000-000000000008',
  'Finding the Main Character (Sample)',
  'The main character is who the story is mostly about. Ask yourself: who is doing the actions in this story?',
- 1, TRUE),
+ 1, TRUE, 'legacy'),
 
 -- Lesson 9 (Grade 3 Math)
 ('00000001-0000-0000-0000-000000000009', 'd0000000-0000-0000-0000-000000000009',
  'Multiplication as Equal Groups (Sample)',
  'Multiplication is quick adding of equal groups. 3 groups of 4 stars is 4 + 4 + 4 = 12 stars. We write 3 x 4 = 12.',
- 1, TRUE),
+ 1, TRUE, 'legacy'),
 
 -- Lesson 10 (Grade 3 English)
 ('00000001-0000-0000-0000-000000000010', 'd0000000-0000-0000-0000-000000000010',
  'Capital Letters and Full Stops (Sample)',
  'Every good sentence begins with a capital letter and ends with a full stop. Names of people also get a capital letter.',
- 1, TRUE);
+ 1, TRUE, 'legacy');
 
 -- 6. Objectives per Lesson (Sample Objectives with deterministic IDs for prerequisite links)
 INSERT INTO public.objectives (id, lesson_id, description, order_index) VALUES

@@ -122,7 +122,7 @@ function buildChain(rows: unknown[]) {
     rows.filter((row) => {
       const r = row as Record<string, unknown>;
       for (const [k, v] of state.filters.entries()) {
-        if (k === "__in") {
+        if (k.startsWith("__in:")) {
           const { col, values } = v as { col: string; values: unknown[] };
           if (!values.includes(r[col])) return false;
         } else if (r[k] !== v) {
@@ -139,7 +139,7 @@ function buildChain(rows: unknown[]) {
       return api;
     },
     in: (col: string, values: unknown[]) => {
-      state.filters.set("__in", { col, values });
+      state.filters.set("__in:" + col, { col, values });
       return api;
     },
     gte: () => api,
@@ -200,6 +200,7 @@ function createMockSupabase(opts: MockOptions = {}) {
       topic_id: "topic-g1",
       title: "Counting Objects 1 to 10",
       short_explanation: "Secret explanation 1",
+      publication_state: "legacy",
       order_index: 1,
     },
     {
@@ -207,6 +208,7 @@ function createMockSupabase(opts: MockOptions = {}) {
       topic_id: "topic-g1",
       title: "Adding Small Sets",
       short_explanation: "Secret explanation 2",
+      publication_state: "legacy",
       order_index: 2,
     },
     {
@@ -214,6 +216,7 @@ function createMockSupabase(opts: MockOptions = {}) {
       topic_id: "topic-g1",
       title: "Number Bonds to 5",
       short_explanation: "Secret explanation 3",
+      publication_state: "legacy",
       order_index: 3,
     },
     {
@@ -221,6 +224,7 @@ function createMockSupabase(opts: MockOptions = {}) {
       topic_id: "topic-g2",
       title: "Grade 2 Place Value",
       short_explanation: "Grade 2 secret explanation",
+      publication_state: "legacy",
       order_index: 1,
     },
   ];
@@ -380,6 +384,7 @@ function createMockSupabase(opts: MockOptions = {}) {
     },
     from: (table: string) => buildChain(tables[table] ?? []),
     rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === "learner_legacy_curriculum_enabled") return {data:true,error:null};
       if (name === "ensure_learning_revision") return {data:1,error:null};
       if (name === "acknowledge_rewards_revision") return {data:true,error:null};
       if (name === "apply_learning_projections") {
