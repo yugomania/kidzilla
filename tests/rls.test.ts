@@ -4101,6 +4101,46 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect((await a.client.rpc("parent_auth_session_is_locked")).data).toBe(true);
   },30000);
 
+  it("strict learner lock denies the old signed parent JWT directly in PostgREST without denying a fresh Auth session",async()=>{
+    const {issueLearnerCredential,resolveLearnerCredential,revokeLearnerCredential}=await import("../src/lib/supabase/learner-credential");
+    const email=`locked_admin_${Date.now()}@test.local`;
+    const a=await createTestUserClient(config,serviceClient,email,"admin",cleanupUserIds);
+    const b=await createTestUserClient(config,serviceClient,`unlocked_parent_${Date.now()}@test.local`,"parent",cleanupUserIds);
+    for(const p of [a,b])expect((await serviceClient.rpc("record_parent_consent",{p_parent_id:p.userId})).error).toBeNull();
+    const child=await a.client.from("children").insert({parent_id:a.userId,first_name:"LockFixture",grade_level:"grade_1"}).select("id").single();
+    expect(child.error).toBeNull();
+    const {data:session}=await a.client.auth.getSession();
+    const id=JSON.parse(Buffer.from(session.session!.access_token.split(".")[1],"base64url").toString("utf8")).session_id as string;
+    const token=await issueLearnerCredential(serviceClient,{parentId:a.userId,childId:child.data!.id,verifiedAuthSessionId:id});
+    expect(token).not.toBeNull();
+    expect((await a.client.rpc("is_admin")).data).toBe(true); // default off
+    expect((await serviceClient.from("curriculum_runtime_policy").update({enforce_learner_session_locks:true}).eq("singleton",true)).error).toBeNull();
+    try{
+      expect((await a.client.rpc("parent_session_data_access_allowed")).data).toBe(false);
+      expect((await a.client.rpc("is_admin")).data).toBe(false);
+      expect((await b.client.rpc("parent_session_data_access_allowed")).data).toBe(true);
+      for(const table of ["parents","children","consents","lessons","questions","lesson_runs","attempts","learning_events","points_ledger","tutor_sessions"]){
+        const read=await a.client.from(table).select("*").limit(1);
+        expect(read.data??[],table).toHaveLength(0);
+      }
+      expect((await a.client.from("children").update({first_name:"Blocked"}).eq("id",child.data!.id).select("id")).data??[]).toHaveLength(0);
+      expect((await a.client.from("children").delete().eq("id",child.data!.id).select("id")).data??[]).toHaveLength(0);
+      expect((await serviceClient.from("children").select("first_name").eq("id",child.data!.id).single()).data?.first_name).toBe("LockFixture");
+      expect(await resolveLearnerCredential(serviceClient,token!.token)).toMatchObject({childId:child.data!.id});
+      expect(await revokeLearnerCredential(serviceClient,token!.token)).toBe(true);
+      expect((await a.client.rpc("parent_session_data_access_allowed")).data).toBe(false);
+      const fresh=createClient<Database>(config.url,config.anonKey,{auth:{persistSession:false}});
+      expect((await fresh.auth.signInWithPassword({email,password:"TestPassword123!"})).error).toBeNull();
+      expect((await fresh.rpc("parent_session_data_access_allowed")).data).toBe(true);
+      expect((await fresh.rpc("is_admin")).data).toBe(true);
+      expect((await fresh.from("children").select("id").eq("id",child.data!.id).single()).data?.id).toBe(child.data!.id);
+      // A fresh password session does not release the stale token's lock.
+      expect((await a.client.rpc("parent_session_data_access_allowed")).data).toBe(false);
+    }finally{
+      expect((await serviceClient.from("curriculum_runtime_policy").update({enforce_learner_session_locks:false}).eq("singleton",true)).error).toBeNull();
+    }
+  },30000);
+
   it("publishes only the exact reviewed draft, preserves immutable historical versions and hides unreviewed content", async () => {
     const admin = await createTestUserClient(config,serviceClient,`publication_admin_${Date.now()}@test.local`,"admin",cleanupUserIds);
     const parent = await createTestUserClient(config,serviceClient,`publication_parent_${Date.now()}@test.local`,"parent",cleanupUserIds);
