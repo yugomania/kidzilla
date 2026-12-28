@@ -4116,6 +4116,9 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(published2.error).toBeNull();
     expect(published2.data).not.toBe(lessonId);
     expect((await serviceClient.from("lessons").select("publication_state").eq("id",lessonId).single()).data?.publication_state).toBe("retired");
+    // Preserve immutable test history but retire the second synthetic version
+    // so the independent browser journey sees only its intended seed lessons.
+    expect((await serviceClient.rpc("retire_curriculum_draft",{p_admin_id:admin.userId,p_draft_id:second.id,p_expected_revision:1,p_note:"CI fixture cleanup keeps history."})).error).toBeNull();
   },30000);
 
 });
