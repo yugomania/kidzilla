@@ -34,6 +34,10 @@ export async function middleware(request: NextRequest) {
   const restrictedCookie=request.cookies.get("kidzilla_learner_session")?.value;
   const isChildApiRoute=pathname.startsWith("/api/child");
   const isExitChildModeEndpoint=pathname==="/api/family/exit-child-mode";
+  // The restricted entry route verifies Auth, exact origin and parent
+  // permission itself. Avoid a parallel middleware Auth refresh whose
+  // Set-Cookie response could reintroduce the old browser token.
+  if(process.env.LEARNER_SESSION_V2_ENABLED==="true"&&pathname==="/api/family/enter-child-mode")return response;
   // A restricted learner is deliberately not an authenticated Supabase
   // parent. Child routes and the password exit endpoint validate the opaque
   // credential server-side; do not redirect them to parent login here.

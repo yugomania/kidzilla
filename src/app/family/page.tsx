@@ -20,7 +20,7 @@ import {
   type ChildProfile,
   type CreateChildInput,
 } from "@/modules/identity";
-import { createClient } from "@/lib/supabase/client";
+import { createClient,completeRestrictedLearnerHandoff } from "@/lib/supabase/client";
 import type { GradeLevel } from "@/types/database.types";
 
 function formatGradeLabel(grade: GradeLevel): string {
@@ -230,6 +230,8 @@ export default function FamilyDashboardPage() {
       setErrorMsg("Could not enter Child Mode. Please try again.");
       return;
     }
+    const entered=await res.json().catch(()=>null);
+    if(entered?.restricted===true){await completeRestrictedLearnerHandoff("/child/home");return;}
     router.push("/child/home");
   };
 

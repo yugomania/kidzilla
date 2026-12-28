@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import ParentDashboardView from "@/components/ParentDashboardView";
-import { createClient } from "@/lib/supabase/client";
+import { createClient,completeRestrictedLearnerHandoff } from "@/lib/supabase/client";
 import {
   fetchParentDashboardData,
   type DashboardChildData,
@@ -191,6 +191,8 @@ export default function ParentDashboardPage() {
         setErrorMsg("Could not enter Child Mode. Please try again.");
         return;
       }
+      const entered=await res.json().catch(()=>null);
+      if(entered?.restricted===true){await completeRestrictedLearnerHandoff("/child/home");return;}
       router.push("/child/home");
     } catch {
       setErrorMsg("Unable to enter Child Mode right now.");
@@ -212,6 +214,8 @@ export default function ParentDashboardPage() {
         setErrorMsg("Could not switch into Child Mode for practice.");
         return;
       }
+      const entered=await res.json().catch(()=>null);
+      if(entered?.restricted===true){await completeRestrictedLearnerHandoff(`/child/lesson/${lessonId}`);return;}
       router.push(`/child/lesson/${lessonId}`);
     } catch {
       setErrorMsg("Unable to open lesson right now.");
