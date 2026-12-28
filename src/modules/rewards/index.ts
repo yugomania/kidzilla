@@ -4,6 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readCompleteRows } from "@/lib/supabase/complete-read";
+import { getLearningRevision } from "@/lib/supabase/learning-revision";
 import type { BadgeCode, PointsEventType } from "@/types/database.types";
 
 export const DEFAULT_PARENT_TIMEZONE = "Africa/Lagos";
@@ -543,6 +544,19 @@ export async function syncChildRewards(params: {
       earnedAt: b.earned_at as string,
     })),
   };
+}
+
+/** Persist synchronization progress only if the exact source revision remains current. */
+export async function syncChildRewardsAndMark(params: {
+  supabase: SupabaseClient; childId: string; timeZone?: string; now?: Date;
+}): Promise<RewardSummary> {
+  const revision = await getLearningRevision(params.supabase, params.childId);
+  const summary = await syncChildRewards(params);
+  const { data, error } = await params.supabase.rpc("acknowledge_rewards_revision", {
+    p_child_id: params.childId, p_revision: revision,
+  });
+  if (error || data !== true) throw new Error("Reward source changed or acknowledgement failed.");
+  return summary;
 }
 
 export const REWARDS_MODULE = "rewards";

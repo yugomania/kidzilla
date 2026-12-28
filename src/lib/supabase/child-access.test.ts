@@ -380,6 +380,12 @@ function createMockSupabase(opts: MockOptions = {}) {
     },
     from: (table: string) => buildChain(tables[table] ?? []),
     rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === "ensure_learning_revision") return {data:1,error:null};
+      if (name === "acknowledge_rewards_revision") return {data:true,error:null};
+      if (name === "apply_learning_projections") {
+        const daily = args.p_daily as unknown[], objectives = args.p_objectives as unknown[];
+        return {data:[{out_daily_count:daily.length,out_objective_count:objectives.length,out_updated_at:new Date().toISOString()}],error:null};
+      }
       if (name === "start_lesson_run") {
         const existing = lessonRuns.find(
           (r) =>

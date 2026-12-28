@@ -21,12 +21,13 @@ import {
   evaluateWorkingLevelProposal,
   updateObjectiveMasteryAndProposeLevel,
 } from "../src/modules/assessment";
-import { fetchChildRewards, syncChildRewards } from "../src/modules/rewards";
+import { fetchChildRewards, syncChildRewards, syncChildRewardsAndMark } from "../src/modules/rewards";
 import {
   buildChildProjections,
   completeLessonAndUpdateProjections,
   fetchParentDashboardData,
 } from "../src/modules/analytics";
+import { runLearningReconciliation } from "../src/modules/reconciliation";
 import { POST as proposalPostRoute } from "../src/app/api/family/proposals/[id]/route";
 import { POST as workingLevelPostRoute } from "../src/app/api/family/working-level/route";
 import { PATCH as settingsPatchRoute } from "../src/app/api/family/settings/route";
@@ -2157,11 +2158,11 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       }
 
       const proj1 = await buildChildProjections({
-        supabase: parentA.client,
+        supabase: serviceClient,
         childId: childA1!.id,
       });
       const proj2 = await buildChildProjections({
-        supabase: parentA.client,
+        supabase: serviceClient,
         childId: childA1!.id,
       });
       expect(proj1.dailyRowsCount).toBe(proj2.dailyRowsCount);
@@ -2173,7 +2174,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         .update({ timezone: "America/New_York" })
         .eq("id", parentA.userId);
       await buildChildProjections({
-        supabase: parentA.client,
+        supabase: serviceClient,
         childId: childA1!.id,
       });
       const { data: shiftedDaily } = await parentA.client
@@ -3924,5 +3925,90 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(removed.error).toBeNull();
     expect(removed.data?.id).toBe(child!.id);
   });
+
+
+  it("recovers a completed verified lesson after browser exit, expires leases, and updates both projections atomically", async () => {
+    const parent = await createTestUserClient(config, serviceClient, `durable_reconcile_${Date.now()}@test.local`, "parent", cleanupUserIds);
+    expect((await serviceClient.rpc("record_parent_consent",{p_parent_id:parent.userId})).error).toBeNull();
+    const {data:child,error:childError}=await parent.client.from("children").insert({parent_id:parent.userId,first_name:"QueueTest",grade_level:"grade_1",avatar:"avatar_owl"}).select("id").single();
+    expect(childError).toBeNull();
+    const childId=child!.id, lessonId="00000001-0000-0000-0000-000000000001";
+    const started=await serviceClient.rpc("start_lesson_run",{p_child_id:childId,p_lesson_id:lessonId});
+    expect(started.error).toBeNull();
+    const runId=(started.data as Array<{out_run_id:string}>)[0].out_run_id;
+    const transition=(from:string,to:string)=>serviceClient.rpc("transition_lesson_run",{p_child_id:childId,p_lesson_id:lessonId,p_run_id:runId,p_from_step:from,p_to_step:to});
+    expect((await transition("watching","explained")).error).toBeNull();
+    expect((await transition("explained","practising")).error).toBeNull();
+    const questions=await serviceClient.from("questions").select("id,correct_answer,is_assignment").eq("lesson_id",lessonId).eq("status","approved");
+    expect(questions.error).toBeNull();
+    for(const q of (questions.data??[]).filter(q=>!q.is_assignment)) {
+      expect((await serviceClient.rpc("save_verified_run_attempt",{p_child_id:childId,p_lesson_id:lessonId,p_run_id:runId,p_question_id:q.id,p_submission_id:crypto.randomUUID(),p_given_answer:q.correct_answer,p_is_correct:true})).error).toBeNull();
+    }
+    expect((await transition("practising","assignment")).error).toBeNull();
+    for(const q of (questions.data??[]).filter(q=>q.is_assignment)) {
+      expect((await serviceClient.rpc("save_verified_run_attempt",{p_child_id:childId,p_lesson_id:lessonId,p_run_id:runId,p_question_id:q.id,p_submission_id:crypto.randomUUID(),p_given_answer:q.correct_answer,p_is_correct:true})).error).toBeNull();
+    }
+    const completed=await serviceClient.rpc("complete_verified_lesson_run",{p_child_id:childId,p_lesson_id:lessonId,p_run_id:runId});
+    expect(completed.error).toBeNull();
+
+    // Simulate browser exit after canonical rewards were written but before
+    // the projection phase: the persisted job records the remaining work.
+    const initial=await serviceClient.from("child_reconciliation_jobs").select("*").eq("child_id",childId).single();
+    expect(initial.error).toBeNull();
+    expect(initial.data!.rewards_revision).toBeLessThan(initial.data!.revision);
+    const rewarded=await syncChildRewardsAndMark({supabase:serviceClient,childId});
+    expect(rewarded.stars).toBe(3);
+    const pending=await serviceClient.from("child_reconciliation_jobs").select("*").eq("child_id",childId).single();
+    expect(pending.data!.rewards_revision).toBe(pending.data!.revision);
+    expect(pending.data!.projections_revision).toBeLessThan(pending.data!.revision);
+    const ledgerBefore=await serviceClient.from("points_ledger").select("id",{count:"exact",head:true}).eq("child_id",childId);
+
+    expect((await parent.client.rpc("claim_learning_reconciliation",{p_limit:1})).error).not.toBeNull();
+    expect((await parent.client.rpc("apply_learning_projections",{p_child_id:childId,p_revision:pending.data!.revision,p_daily:[],p_objectives:[]})).error).not.toBeNull();
+    expect((await parent.client.from("child_daily_summary").insert({child_id:childId,local_date:"2026-12-28",lessons_completed:99})).error).not.toBeNull();
+    expect((await serviceClient.from("child_reconciliation_jobs").update({due_at:"1970-01-01T00:00:00Z"}).eq("child_id",childId)).error).toBeNull();
+    const claims=await Promise.all([serviceClient.rpc("claim_learning_reconciliation",{p_limit:1}),serviceClient.rpc("claim_learning_reconciliation",{p_limit:1})]);
+    expect(claims.every(c=>!c.error)).toBe(true);
+    const claimed=(claims.flatMap(c=>c.data??[]) as Array<{out_child_id:string;out_token:string;out_revision:number}>);
+    const mine=claimed.filter(c=>c.out_child_id===childId);
+    expect(mine).toHaveLength(1);
+    for(const c of claimed.filter(c=>c.out_child_id!==childId)) await serviceClient.rpc("finish_learning_reconciliation",{p_child_id:c.out_child_id,p_token:c.out_token,p_claimed_revision:c.out_revision});
+    // Simulate crash by allowing first lease to expire; its release cannot
+    // interfere with the replacement worker.
+    await serviceClient.from("child_reconciliation_jobs").update({lease_until:"1970-01-01T00:00:00Z"}).eq("child_id",childId);
+    expect((await serviceClient.rpc("finish_learning_reconciliation",{p_child_id:childId,p_token:mine[0].out_token,p_claimed_revision:mine[0].out_revision})).data).toBe(false);
+    const result=await runLearningReconciliation({supabase:serviceClient,limit:1});
+    expect(result).toMatchObject({claimed:1,processed:1,failed:0});
+    const synchronized=await serviceClient.from("child_reconciliation_jobs").select("*").eq("child_id",childId).single();
+    expect(synchronized.data!.rewards_revision).toBe(synchronized.data!.revision);
+    expect(synchronized.data!.projections_revision).toBe(synchronized.data!.revision);
+    expect(synchronized.data!.lease_token).toBeNull();
+    const ledgerAfter=await serviceClient.from("points_ledger").select("id",{count:"exact",head:true}).eq("child_id",childId);
+    expect(ledgerAfter.count).toBe(ledgerBefore.count);
+    expect((await fetchChildRewards({supabase:parent.client,childId})).stars).toBe(rewarded.stars);
+    const beforeRows=await parent.client.from("child_daily_summary").select("local_date,lessons_completed").eq("child_id",childId);
+    expect(beforeRows.data?.some(r=>r.lessons_completed===1)).toBe(true);
+
+    // Transaction rollback: daily upsert is valid, then invalid objective FK
+    // fails; neither stale deletion nor part of the new summary may persist.
+    const badSnapshot=await serviceClient.rpc("apply_learning_projections",{
+      p_child_id:childId,p_revision:synchronized.data!.revision,
+      p_daily:[{local_date:"2000-01-01",lessons_completed:7,active_minutes:1,questions_answered:0,correct_count:0}],
+      p_objectives:[{objective_id:crypto.randomUUID(),subject_code:"mathematics",mastery_status:"learning",attempts_count:0,recent_attempts_count:0,recent_correct_count:0,last_attempted_at:null}],
+    });
+    expect(badSnapshot.error).not.toBeNull();
+    expect((await parent.client.from("child_daily_summary").select("local_date,lessons_completed").eq("child_id",childId)).data).toEqual(beforeRows.data);
+    // A new timezone input invalidates earlier snapshots and stops stale deletes.
+    expect((await parent.client.from("parents").update({timezone:"America/New_York"}).eq("id",parent.userId)).error).toBeNull();
+    expect((await serviceClient.rpc("apply_learning_projections",{p_child_id:childId,p_revision:synchronized.data!.revision,p_daily:[],p_objectives:[]})).error).not.toBeNull();
+    expect((await parent.client.from("child_daily_summary").select("local_date,lessons_completed").eq("child_id",childId)).data).toEqual(beforeRows.data);
+
+    // Withdrawn learners cannot be selected by the background processor.
+    expect((await serviceClient.rpc("revoke_parent_consent",{p_parent_id:parent.userId})).error).toBeNull();
+    await serviceClient.from("child_reconciliation_jobs").update({due_at:"1970-01-01T00:00:00Z"}).eq("child_id",childId);
+    const skipped=await serviceClient.rpc("claim_learning_reconciliation",{p_limit:1});
+    expect(skipped.error).toBeNull();
+    expect((skipped.data??[]).some((c:{out_child_id:string})=>c.out_child_id===childId)).toBe(false);
+  }, 30000);
 
 });

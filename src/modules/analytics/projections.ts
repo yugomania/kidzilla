@@ -3,7 +3,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readCompleteRows } from "@/lib/supabase/complete-read";
-import { syncChildRewards, type RewardSummary } from "@/modules/rewards";
+import { getLearningRevision } from "@/lib/supabase/learning-revision";
+import { syncChildRewardsAndMark, type RewardSummary } from "@/modules/rewards";
 import {
   calculateActiveTimeSecondsForDay,
   getLocalDateString,
@@ -125,10 +126,11 @@ export async function buildChildProjections(params: {
   const nowIso = (params.now ?? new Date()).toISOString();
 
   const { supabase, childId } = params;
+  const revision = await getLearningRevision(supabase, childId);
   const { data: childRow, error: childError } = await supabase
     .from("children").select("id, parent_id").eq("id", childId).maybeSingle();
   if (childError) throw new Error("Could not read learner for projection.");
-  if (!childRow) return { dailyRowsCount: 0, objectiveRowsCount: 0, lastUpdatedAt: nowIso };
+  if (!childRow) throw new Error("Learner no longer available.");
 
   const { data: parentRow, error: parentError } = await supabase
     .from("parents").select("timezone").eq("id", childRow.parent_id).maybeSingle();
@@ -138,7 +140,7 @@ export async function buildChildProjections(params: {
   // Finish and validate all reads before touching either existing projection.
   // Exact counts and stable ordering prevent PostgREST's row cap from silently
   // dropping history; count changes during a scan fail closed and can be retried.
-  const [eventRows, attemptRows, masteryList, existingDaily, existingObjRows] = await Promise.all([
+  const [eventRows, attemptRows, masteryList] = await Promise.all([
     readCompleteRows((from, to) => supabase.from("learning_events")
       .select("id, lesson_id, event_type, payload, created_at", { count: "exact" })
       .eq("child_id", childId).order("created_at").order("id").range(from, to), "Could not read learning events."),
@@ -148,10 +150,6 @@ export async function buildChildProjections(params: {
     readCompleteRows((from, to) => supabase.from("objective_mastery")
       .select("id, objective_id, status, attempts_count, recent_attempts_count, recent_correct_count, last_attempted_at", { count: "exact" })
       .eq("child_id", childId).order("id").range(from, to), "Could not read objective mastery."),
-    readCompleteRows((from, to) => supabase.from("child_daily_summary")
-      .select("id, local_date", { count: "exact" }).eq("child_id", childId).order("id").range(from, to), "Could not read saved daily summaries."),
-    readCompleteRows((from, to) => supabase.from("child_objective_summary")
-      .select("id, objective_id", { count: "exact" }).eq("child_id", childId).order("id").range(from, to), "Could not read saved objective summaries."),
   ]);
   const rawEvents = eventRows as RawEventForProjection[];
   const rawAttempts = attemptRows as RawAttemptForProjection[];
@@ -188,8 +186,6 @@ export async function buildChildProjections(params: {
     childId, events: rawEvents, attempts: rawAttempts, timeZone,
     videoDurationSecondsByLessonId: videoDurationMap, nowIso,
   });
-  const activeDatesSet = new Set(dailyRows.map((d) => d.local_date));
-  const staleDailyIds = existingDaily.filter((r) => !activeDatesSet.has(r.local_date)).map((r) => r.id);
 
   const objIds = masteryList.map((m) => m.objective_id as string);
   const subjectByObjId = new Map<string, SubjectCode>();
@@ -227,39 +223,25 @@ export async function buildChildProjections(params: {
     last_attempted_at: (m.last_attempted_at as string | null) ?? null,
     last_updated_at: nowIso,
   }));
-  const activeObjSet = new Set(objectiveRows.map((o) => o.objective_id));
-  const staleObjIds = existingObjRows.filter((r) => !activeObjSet.has(r.objective_id)).map((r) => r.id);
-
-  // Upsert both sets before removing stale rows. An upsert failure may leave
-  // a partial refresh (no transaction yet), but it must never delete history.
-  for (let offset = 0; offset < dailyRows.length; offset += 500) {
-    const { error } = await supabase.from("child_daily_summary")
-      .upsert(dailyRows.slice(offset, offset + 500), { onConflict: "child_id,local_date" });
-    if (error) throw new Error("Could not save daily summaries.");
+  // One locked, revision-checked DB transaction replaces both projections.
+  // A stale snapshot, withdrawn consent, invalid row or write error leaves
+  // previously saved summaries intact; no client-side delete is performed.
+  const { data, error } = await supabase.rpc("apply_learning_projections", {
+    p_child_id: childId,
+    p_revision: revision,
+    p_daily: dailyRows,
+    p_objectives: objectiveRows,
+  });
+  const row = Array.isArray(data) ? data[0] : data;
+  if (error || row?.out_daily_count !== dailyRows.length ||
+      row?.out_objective_count !== objectiveRows.length ||
+      typeof row?.out_updated_at !== "string") {
+    throw new Error("Could not atomically save learning projections.");
   }
-  for (let offset = 0; offset < objectiveRows.length; offset += 500) {
-    const { error } = await supabase.from("child_objective_summary")
-      .upsert(objectiveRows.slice(offset, offset + 500), { onConflict: "child_id,objective_id" });
-    if (error) throw new Error("Could not save objective summaries.");
-  }
-
-  // Never delete rows written by a newer rebuild. The complete transaction
-  // boundary and serialized reconciliation job are separate schema work.
-  for (let offset = 0; offset < staleDailyIds.length; offset += 100) {
-    const { error } = await supabase.from("child_daily_summary").delete()
-      .eq("child_id", childId).in("id", staleDailyIds.slice(offset, offset + 100)).lte("last_updated_at", nowIso);
-    if (error) throw new Error("Could not remove stale daily summaries.");
-  }
-  for (let offset = 0; offset < staleObjIds.length; offset += 100) {
-    const { error } = await supabase.from("child_objective_summary").delete()
-      .eq("child_id", childId).in("id", staleObjIds.slice(offset, offset + 100)).lte("last_updated_at", nowIso);
-    if (error) throw new Error("Could not remove stale objective summaries.");
-  }
-
   return {
     dailyRowsCount: dailyRows.length,
     objectiveRowsCount: objectiveRows.length,
-    lastUpdatedAt: nowIso,
+    lastUpdatedAt: row.out_updated_at,
   };
 }
 
@@ -272,27 +254,35 @@ export async function rebuildAllChildProjections(params: {
   now?: Date;
 }): Promise<RebuildProjectionsResult> {
   let targetIds = params.childIds;
-  if (!targetIds || targetIds.length === 0) {
+  if (!targetIds) {
     const childrenRows = await readCompleteRows((from, to) => params.supabase.from("children").select("id", { count: "exact" }).order("id").range(from, to), "Could not list children for projection rebuild.");
     targetIds = childrenRows.map((c) => c.id as string);
   }
 
   let dailyRowsUpserted = 0;
   let objectiveRowsUpserted = 0;
+  let childrenProcessed = 0;
   const lastUpdatedAt = (params.now ?? new Date()).toISOString();
 
   for (const childId of targetIds) {
+    const { data: child, error: childError } = await params.supabase.from("children").select("parent_id").eq("id",childId).maybeSingle();
+    if (childError) throw new Error("Could not read learner for rebuild.");
+    if (!child) continue;
+    const { data: consent, error: consentError } = await params.supabase.rpc("has_current_parent_consent",{p_parent_id:child.parent_id});
+    if (consentError) throw new Error("Could not confirm consent for rebuild.");
+    if (consent !== true) continue;
     const res = await buildChildProjections({
       supabase: params.supabase,
       childId,
       now: params.now,
     });
+    childrenProcessed += 1;
     dailyRowsUpserted += res.dailyRowsCount;
     objectiveRowsUpserted += res.objectiveRowsCount;
   }
 
   return {
-    childrenProcessed: targetIds.length,
+    childrenProcessed,
     dailyRowsUpserted,
     objectiveRowsUpserted,
     lastUpdatedAt,
@@ -327,7 +317,7 @@ export async function completeLessonAndUpdateProjections(params: {
   });
 
   const [rewards, projections] = await Promise.all([
-    syncChildRewards({
+    syncChildRewardsAndMark({
       supabase: params.supabase,
       childId: params.activeChildId,
       now: params.now,

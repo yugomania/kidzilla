@@ -5,7 +5,7 @@ import {
   sanitizeServerError,
 } from "@/lib/supabase/admin-auth";
 import { isValidIanaTimeZone, checkParentCurrentConsent } from "@/modules/identity";
-import { syncChildRewards } from "@/modules/rewards";
+import { syncChildRewardsAndMark } from "@/modules/rewards";
 import { rebuildAllChildProjections } from "@/modules/analytics";
 
 export async function PATCH(request: NextRequest) {
@@ -86,7 +86,7 @@ export async function PATCH(request: NextRequest) {
       const serviceSupabase = createServiceRoleClient();
       if (serviceSupabase && childIds.length > 0) {
         for (const childId of childIds) {
-          await syncChildRewards({
+          await syncChildRewardsAndMark({
             supabase: serviceSupabase,
             childId,
             timeZone: updatedTimezone,

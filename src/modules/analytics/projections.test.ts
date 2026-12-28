@@ -5,7 +5,7 @@ import { buildChildProjections } from "./projections";
 type Row = Record<string, unknown>;
 const childId = "synthetic-child";
 const date = "2026-12-28T12:00:00Z";
-type Operation = { table: string; operation: "upsert" | "delete"; rows?: Row[]; predicates?: [string, unknown][] };
+type Operation = { childId: string; revision: number; daily: Row[]; objectives: Row[] };
 function fixture(failures: string[] = [], missingMetadata = false) {
   const tables: Record<string, Row[]> = {
     children: [{ id: childId, parent_id: "synthetic-parent" }],
@@ -28,9 +28,16 @@ function fixture(failures: string[] = [], missingMetadata = false) {
   };
   const writes: Operation[] = [];
   const client = {
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      if(name==="ensure_learning_revision") return failures.includes("revision") ? {data:null,error:{message:"unavailable"}} : {data:7,error:null};
+      if(name!=="apply_learning_projections") throw new Error("Unknown RPC");
+      const daily=args.p_daily as Row[], objectives=args.p_objectives as Row[];
+      if(failures.includes("atomic-write")) return {data:null,error:{message:"transaction rollback"}};
+      writes.push({childId:args.p_child_id as string,revision:args.p_revision as number,daily,objectives});
+      return {data:[{out_daily_count:daily.length,out_objective_count:objectives.length,out_updated_at:new Date(date).toISOString()}],error:null};
+    },
     from(table: string) {
       const predicates: [string, unknown][] = [];
-      let deleting = false;
       const read = () => tables[table].filter(r => predicates.every(([col, val]) => Array.isArray(val) ? val.includes(r[col]) : r[col] === val));
       const chain = {
         select: () => chain, order: () => chain,
@@ -42,16 +49,8 @@ function fixture(failures: string[] = [], missingMetadata = false) {
           : { data: read().slice(from, to + 1), count: read().length, error: null },
         maybeSingle: async () => failures.includes(table)
           ? { data: null, error: { message: "backend failure" } } : { data: read()[0] ?? null, error: null },
-        upsert: async (rows: Row[]) => {
-          writes.push({ table, operation: "upsert", rows });
-          return { error: failures.includes(table + ":upsert") ? { message: "write failure" } : null };
-        },
-        delete: () => { deleting = true; return chain; },
-        then: (resolve: (value: { error: unknown }) => void) => {
-          if (!deleting) throw new Error("unexpected unpaginated read");
-          writes.push({ table, operation: "delete", predicates: [...predicates] });
-          resolve({ error: failures.includes(table + ":delete") ? { message: "delete failure" } : null });
-        },
+        upsert: () => { throw new Error("direct upsert must not be used"); },
+        delete: () => { throw new Error("direct delete must not be used"); },
       };
       return chain;
     },
@@ -60,7 +59,7 @@ function fixture(failures: string[] = [], missingMetadata = false) {
 }
 
 describe("safe projection reconciliation", () => {
-  it.each(["children", "parents", "learning_events", "attempts", "objective_mastery", "lesson_resources", "video_candidates", "lessons", "topics", "strands", "subjects", "objectives", "child_daily_summary", "child_objective_summary"])(
+  it.each(["children", "parents", "learning_events", "attempts", "objective_mastery", "lesson_resources", "video_candidates", "lessons", "topics", "strands", "subjects", "objectives" , "revision"])(
     "preserves saved summaries when %s read fails", async (failed) => {
       const { client, writes } = fixture([failed]);
       await expect(buildChildProjections({ supabase: client, childId, now: new Date(date) })).rejects.toThrow();
@@ -72,26 +71,18 @@ describe("safe projection reconciliation", () => {
     await expect(buildChildProjections({ supabase: client, childId, now: new Date(date) })).rejects.toThrow("Incomplete objective metadata");
     expect(writes).toEqual([]);
   });
-  it.each(["child_daily_summary", "child_objective_summary"])(
-    "does not delete stale history when %s upsert fails", async table => {
-      const { client, writes } = fixture([table + ":upsert"]);
-      await expect(buildChildProjections({ supabase: client, childId, now: new Date(date) })).rejects.toThrow();
-      expect(writes.every(w => w.operation === "upsert")).toBe(true);
-    }
-  );
-  it("upserts both summaries before scoped, age-bounded stale cleanup", async () => {
-    const { client, writes } = fixture();
-    expect(await buildChildProjections({ supabase: client, childId, now: new Date(date) })).toMatchObject({ dailyRowsCount: 1, objectiveRowsCount: 1 });
-    expect(writes.map(w => [w.table, w.operation])).toEqual([
-      ["child_daily_summary", "upsert"], ["child_objective_summary", "upsert"],
-      ["child_daily_summary", "delete"], ["child_objective_summary", "delete"],
-    ]);
-    expect(writes[0].rows?.[0]).toMatchObject({ lessons_completed: 1, questions_answered: 1, correct_count: 1 });
-    expect(writes[1].rows?.[0]).toMatchObject({ objective_id: "objective", subject_code: "mathematics" });
-    expect(writes[2].predicates).toEqual([["child_id", childId], ["id", ["stale-day"]], ["last_updated_at", date.replace("Z", ".000Z")]]);
+  it("does not claim synchronized or issue direct writes when the atomic transaction fails", async () => {
+    const {client,writes}=fixture(["atomic-write"]);
+    await expect(buildChildProjections({supabase:client,childId,now:new Date(date)})).rejects.toThrow("Could not atomically save learning projections");
+    expect(writes).toEqual([]);
   });
-  it("reports cleanup failure instead of claiming synchronized", async () => {
-    const { client } = fixture(["child_daily_summary:delete"]);
-    await expect(buildChildProjections({ supabase: client, childId, now: new Date(date) })).rejects.toThrow("Could not remove stale daily summaries");
+  it("submits one revision-checked scoped transaction containing both summary sets",async()=>{
+    const {client,writes}=fixture();
+    expect(await buildChildProjections({supabase:client,childId,now:new Date(date)})).toMatchObject({dailyRowsCount:1,objectiveRowsCount:1});
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({childId,revision:7});
+    expect(writes[0].daily[0]).toMatchObject({lessons_completed:1,questions_answered:1,correct_count:1});
+    expect(writes[0].objectives[0]).toMatchObject({objective_id:"objective",subject_code:"mathematics"});
   });
+
 });

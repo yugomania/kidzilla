@@ -3,7 +3,7 @@ import { type NextRequest } from "next/server";
 import { noStoreJson, requireEligibleChildLesson } from "@/lib/supabase/child-access";
 import { buildChildProjections } from "@/modules/analytics";
 import { LESSON_UUID_REGEX } from "@/modules/curriculum";
-import { fetchChildRewards, syncChildRewards } from "@/modules/rewards";
+import { fetchChildRewards, syncChildRewardsAndMark } from "@/modules/rewards";
 import {
   canTransitionStep,
   LESSON_STEP_SEQUENCE,
@@ -138,7 +138,7 @@ export async function POST(
       }
 
       try {
-        await syncChildRewards({
+        await syncChildRewardsAndMark({
           supabase: auth.serviceSupabase,
           childId: auth.child.id,
         });
@@ -221,7 +221,7 @@ export async function POST(
       let projectionsSynced = true;
 
       try {
-        rewards = await syncChildRewards({
+        rewards = await syncChildRewardsAndMark({
           supabase: auth.serviceSupabase,
           childId: auth.child.id,
         });
@@ -314,7 +314,7 @@ export async function POST(
     }
 
     try {
-      await syncChildRewards({
+      await syncChildRewardsAndMark({
         supabase: auth.serviceSupabase,
         childId: auth.child.id,
       });

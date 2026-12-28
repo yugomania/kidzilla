@@ -1,0 +1,16 @@
+# 11K.2 — durable reward and analytics reconciliation (isolated candidate)
+
+**Owner authorization:** source migrations and disposable Supabase CI tests only. No hosted migration, production cron, provider access, deployment or merge.
+
+## Durable design
+- `child_reconciliation_jobs` keeps only learner ID, monotonic source revision, independent reward/projection acknowledgements, bounded retry state and a short claim lease. Existing learners receive pending jobs without deleting or pretending to synchronize historical records.
+- Raw learning events, attempts, mastery, parent timezone and consent changes advance the revision transactionally. Completion and browser retry use the normal verified run, existing canonical append-only reward keys and generation acknowledgement. The browser need not remain open.
+- Service-only bounded claim uses ordered `FOR UPDATE SKIP LOCKED`, unique lease token and five-minute expiry. Only active current-consent learners may be claimed. The worker processes missing phases independently; stale/crashed leases can expire and incomplete work backs off (maximum fifteen minutes). A new source revision becomes eligible again. Claim release verifies the lease token; later work cannot be acknowledged by the prior owner.
+- The projection builder reads complete ordered input pages and submits both summary sets in one revision-checked SQL transaction. The database locks consent/learner source state; both upserts and stale cleanup succeed together or roll back. Direct authenticated projection writes are revoked. Parent reads and cascading erasure remain.
+- A changed source revision or revoked parent causes acknowledgement/replacement failure; the existing in-page sync-pending banner remains honest. Reward append-only uniqueness means retry cannot award the same event twice. Curriculum metadata versioning is a separate publication migration; before it is implemented do not modify previously used curriculum during reconciliation.
+
+## Operational entry point (not deployed)
+`POST /api/cron/reconcile-learning` requires the existing exact CRON_SECRET bearer check and server service-role configuration. Batches are fixed at five. Responses contain aggregate claimed/processed/failed/lease-release counts, not child IDs; processed means a successful worker attempt, not that every queue item in the system cleared. In-page retry still works, including an already completed run beyond the daily limit. No external scheduler or secret has been configured. Choose and approve a scheduler, cadence and budget during staging rollout; never place secrets in a URL, commit or public log.
+
+## Verification
+Disposable CI creates a real verified lesson run and completes all seeded assignment questions, simulates a closed browser after successful canonical rewards but before projections, proves unique simultaneous claiming, expires a synthetic lease, recovers the other phase, verifies no duplicate rewards, and confirms atomic transaction rollback, stale revision rejection, direct parent mutation/RPC denial and withdrawn-learner exclusion. Local tests check malformed claims, missing auth, fixed batch and partial failures. Production requires separately approved staging backup, queue monitoring, load tests and scheduling configuration. No legal compliance or production readiness claim.
