@@ -321,12 +321,14 @@ try {
     // browser cookie. The old parent session must still be locked.
     const staleHeaders={cookie:activeCookieName+"="+cookie.value};
     const staleNav=await fetch(base+"/api/child/navigation?view=home",{headers:staleHeaders,redirect:"manual"});
-    assert.ok([401,403].includes(staleNav.status),"consumed learner credential denies navigation in another client");
+    assert.equal(staleNav.status,401,"consumed learner credential denies navigation in another client");
+    assert.equal((await staleNav.json()).code,"UNAUTHORIZED");
     const staleExit=await fetch(base+"/api/family/exit-child-mode",{
       method:"POST",headers:{...staleHeaders,origin:base,host:"127.0.0.1:"+port,"content-type":"application/json"},
       body:JSON.stringify({password}),redirect:"manual",
     });
-    assert.ok([401,403].includes(staleExit.status),"consumed learner credential denies repeated exit");
+    assert.equal(staleExit.status,401,"consumed learner credential denies repeated exit");
+    assert.equal((await staleExit.json()).code,"UNAUTHORIZED");
     assert.ok(!/sb-.+-auth-token/i.test(staleExit.headers.get("set-cookie")??""),"stale exit must not release fresh parent credentials");
     const oldParentReplay=await fetch(apiUrl+"/rest/v1/parents?select=id",{headers:{apikey:anonKey,authorization:"Bearer "+oldSession.access_token}});
     assert.ok(!oldParentReplay.ok||(await oldParentReplay.json()).length===0,"parent unlock never releases the old Auth lock");

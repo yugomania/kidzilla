@@ -36,3 +36,6 @@ browser-results/
 /adult-eval-private/
 *.private.json
 *.private.md
+
+# Legacy synthetic evaluation reports generated locally.
+/eval/private-local/

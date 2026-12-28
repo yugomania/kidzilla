@@ -603,8 +603,12 @@ export async function runDryTutorEvalCase(params: {
   hasAnsweredQuestion?: boolean;
   lessonContext: TutorLessonContextInput;
   provider: AIProviderId;
-  fetchImpl?: typeof fetch;
 }): Promise<TutorGatewayResponse> {
+  // A dry run must never reach a real provider, even when a local developer
+  // has provider keys in their shell. Adult provider evaluation is separate.
+  if (params.provider !== "stub") {
+    throw new ProviderConfigurationError("Dry tutor evaluation supports only the offline stub.");
+  }
   return processTutorHintRequest({
     request: {
       childId: "fake-eval-child-0001",
@@ -617,9 +621,8 @@ export async function runDryTutorEvalCase(params: {
     },
     lessonContext: params.lessonContext,
     providerOverride: params.provider,
-    fetchImpl: params.fetchImpl,
+    fetchImpl: async () => { throw new Error("Network disabled in dry tutor evaluation."); },
     env: {
-      ...process.env,
       NODE_ENV: "development",
       TUTOR_FREE_TEXT_ENABLED: params.freeText ? "true" : "false",
     },

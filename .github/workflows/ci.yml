@@ -48,6 +48,9 @@ jobs:
       - name: Run automated tests
         run: npm run test
 
+      - name: Offline legacy tutor evaluation (synthetic stub only)
+        run: npm run tutor:eval
+
       - name: Offline RAG evaluation (synthetic only)
         run: npm run rag:eval
 

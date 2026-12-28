@@ -42,7 +42,10 @@ presets), using the same lexical retrieval, sanitized user message and
 versioned system prompt as the app. No questions, assessment keys, private
 curriculum, learner records, real identity or provider credentials are read.
 Its SHA-256 fingerprint binds the exact case content, prompt and rubric.
-No external provider is contacted, even when API keys are present.
+No external provider is contacted, even when API keys are present. The legacy
+`npm run tutor:eval` command is also deliberately stub-only; it rejects all
+non-stub provider arguments before execution. Adult model evaluation is a
+separate approval and procedure.
 
 After the owner separately approves an adult-only evaluation provider/model,
 privacy terms and any budget, an adult evaluator may collect model responses
