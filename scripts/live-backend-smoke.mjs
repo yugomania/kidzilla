@@ -319,13 +319,32 @@ try {
   // publishing, external media or learner-visible change from this browser.
   await adminPage.getByRole("link",{name:"Draft & Publish",exact:true}).click();
   await adminPage.getByRole("heading",{name:"Draft & Publish Curriculum",exact:true}).waitFor();
-  await adminPage.getByLabel("Stable content key").fill("ci-draft-"+runTag.slice(0,12));
+  const syntheticDraftKey="ci-draft-"+runTag.slice(0,12);
+  const draftPack={schemaVersion:1,publicationStatus:"draft_only",alignmentStatus:"educator_review_required",lessons:[
+    {key:syntheticDraftKey,grade:"grade_1",subject:"mathematics",title:"Synthetic incomplete draft",shortExplanation:"Not approved for children.",
+      sequence:98,publicationStatus:"draft_only",reviewStatus:"educator_review_required",
+      objectives:[{key:"synthetic-objective",description:"Count synthetic objects."}],questions:[],
+      mediaReview:{status:"human_review_required",primary:null,backup:null}}
+  ]};
+  let importedWrites=0;
+  const detectWrite=req=>{if(req.url().includes("/api/admin/curriculum/drafts")&&req.method()==="POST")importedWrites++;};
+  adminPage.on("request",detectWrite);
+  await adminPage.getByLabel("Private draft pack (.json)").setInputFiles({name:"synthetic-review.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(draftPack))});
+  await adminPage.getByLabel("Choose one draft lesson").selectOption(syntheticDraftKey);
+  await adminPage.getByRole("button",{name:"Load Lesson Into New Draft",exact:true}).click();
+  await adminPage.getByText(/Lesson loaded into the editor only/).waitFor();
+  assert.equal(await adminPage.getByLabel("Stable content key").inputValue(),syntheticDraftKey);
+  assert.equal(importedWrites,0,"Import must not send a save request");
+  assert.equal(await adminPage.getByRole("button",{name:"Save Draft Revision",exact:true}).isDisabled(),true);
   await adminPage.getByLabel("Curriculum topic").selectOption("d0000000-0000-0000-0000-000000000001");
-  await adminPage.getByLabel("Lesson draft JSON").fill(JSON.stringify({title:"Synthetic incomplete draft",shortExplanation:"Not approved for children.",orderIndex:98,objectives:[],questions:[],videos:[]}));
+  assert.equal(await adminPage.getByLabel("Curriculum topic").locator("option").filter({hasText:/Grade 2/}).count(),0);
+  assert.equal(JSON.parse(await adminPage.getByLabel("Lesson draft JSON").inputValue()).videos.length,0);
   await adminPage.getByRole("button",{name:"Save Draft Revision",exact:true}).click();
   await adminPage.getByText("Draft saved. Nothing was published.",{exact:true}).waitFor();
   assert.equal(await adminPage.getByRole("button",{name:"Approve Exact Revision",exact:true}).isDisabled(),true);
-  console.log("PASS admin draft save, explicit readiness blockers and no automatic publishing");
+  assert.equal(importedWrites,1,"Only explicit draft save may send one POST");
+  adminPage.off("request",detectWrite);
+  console.log("PASS local educator pack load, grade/subject mapping, explicit draft save and no automatic publishing");
   await adminContext.close();
   console.log("PASS real admin readiness and scoped review queue navigation; no live content changes");
 } finally {

@@ -3,6 +3,7 @@
 import React,{useCallback,useEffect,useState} from "react";
 import {Button, Card, FeedbackBanner, StatusBadge} from "@/components/design";
 import type {CurriculumDraftRecord,CurriculumDraftSummary,PublicationTopic} from "@/modules/curriculum-publication";
+import {parsePrivateDraftPack,compatibleImportTopic,MAX_PRIVATE_DRAFT_PACK_BYTES,type ImportableLesson} from "@/modules/curriculum-draft-import";
 import {MAX_PASSWORD_LENGTH} from "@/modules/identity";
 
 const template=JSON.stringify({title:"",shortExplanation:"",orderIndex:1,objectives:[],questions:[],videos:[]},null,2);
@@ -26,6 +27,12 @@ export default function DraftPublicationPage(){
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [unavailable,setUnavailable]=useState(false);
+  const [importLessons,setImportLessons]=useState<ImportableLesson[]>([]);
+  const [importKey,setImportKey]=useState("");
+  const [importScope,setImportScope]=useState<Pick<ImportableLesson,"grade"|"subject">|null>(null);
+  const importable=!selected&&!key&&editor===template;
+  const importSelection=importLessons.find(l=>l.key===importKey);
+  const visibleTopics=importScope?topics.filter(t=>compatibleImportTopic(importScope,t)):topics;
   const endpoint="/api/admin/curriculum/drafts";
   const loadList=useCallback(async()=>{
     const response=await fetch(endpoint,{cache:"no-store"});
@@ -39,10 +46,10 @@ export default function DraftPublicationPage(){
   },[loadList]);
   function clearDecision(){setPassword("");setNote("");setEducator(false);setMedia(false);setConfirmed(false);}
   function applyDraft(draft:CurriculumDraftRecord,newIssues:string[]){
-    setSelected(draft);setKey(draft.content_key);setVersion(String(draft.version));setTopicId(draft.topic_id);
+    setImportLessons([]);setImportKey("");setImportScope(null);setSelected(draft);setKey(draft.content_key);setVersion(String(draft.version));setTopicId(draft.topic_id);
     setEditor(JSON.stringify(draft.payload,null,2));setIssues(newIssues);clearDecision();
   }
-  function newDraft(){setSelected(null);setKey("");setVersion("1");setTopicId("");setEditor(template);setIssues([]);setError("");setNotice("");clearDecision();}
+  function newDraft(){setImportLessons([]);setImportKey("");setImportScope(null);setSelected(null);setKey("");setVersion("1");setTopicId("");setEditor(template);setIssues([]);setError("");setNotice("");clearDecision();}
   async function selectDraft(draftId:string){
     setBusy(true);setError("");setNotice("");
     try{
@@ -51,6 +58,25 @@ export default function DraftPublicationPage(){
       const data=await response.json();applyDraft(data.draft,data.issues);
     }catch{setError("Could not load this draft.");}finally{setBusy(false);}
   }
+  async function readPack(file:File|undefined){
+    setImportLessons([]);setImportKey("");setError("");setNotice("");
+    if(!file)return;
+    if(!importable||file.size>MAX_PRIVATE_DRAFT_PACK_BYTES){setError("Choose a new empty draft and a JSON file under 512 KB.");return;}
+    setBusy(true);
+    try{setImportLessons(parsePrivateDraftPack(await file.text()));}
+    catch{setError("Could not read an unpublished educator-review JSON pack.");}
+    finally{setBusy(false);}
+  }
+  function loadImportedLesson(){
+    if(!importable||!importSelection)return;
+    if(drafts.some(d=>d.content_key===importSelection.key)){
+      setError("This content key already exists. Open its existing draft or use the explicit new-version workflow.");return;
+    }
+    setImportScope({grade:importSelection.grade,subject:importSelection.subject});
+    setKey(importSelection.key);setVersion("1");setTopicId("");setEditor(JSON.stringify(importSelection.payload,null,2));
+    setImportLessons([]);setImportKey("");setIssues([]);clearDecision();setError("");
+    setNotice("Lesson loaded into the editor only. Choose its matching topic and save explicitly. No material has been uploaded or published.");
+  }
   const immutable=selected?.status==="published"||selected?.status==="retired";
   const dirty=!selected||editor.trim()!==JSON.stringify(selected.payload,null,2).trim()||topicId!==selected.topic_id;
   async function send(action:"save"|"review"|"publish"|"retire"){
@@ -58,6 +84,7 @@ export default function DraftPublicationPage(){
     if(action!=="save"&&(!selected||dirty)){setError("Save the exact current revision before continuing.");return;}
     let request:object;
     if(action==="save"){
+      if(importScope&&!visibleTopics.some(t=>t.id===topicId)){setError("Choose a topic in the imported lesson’s grade and subject.");return;}
       let payload:unknown;
       try{payload=JSON.parse(editor);}catch{setError("Fix the JSON formatting before saving.");return;}
       request={action,id:selected?.id??null,expectedRevision:selected?.revision??0,contentKey:key,version:Number(version),topicId,payload};
@@ -97,6 +124,21 @@ export default function DraftPublicationPage(){
         <Button variant="secondary" onClick={newDraft} disabled={busy}>New Draft</Button>
         {selected&&<StatusBadge tone={selected.status==="published"?"success":"warning"}>{selected.status} · v{selected.version}, revision {selected.revision}</StatusBadge>}
       </Card>
+      {importable&&<Card variant="paper" isParentMode className="space-y-3">
+        <h2 className="font-heading text-h2">Load a private educator draft pack</h2>
+        <p className="font-body text-body text-ink-soft">Choose a local draft-only JSON file. It stays in this browser until you explicitly save one selected lesson. Review and publication remain separate; no video or review approval is imported.</p>
+        <label htmlFor="private-draft-file" className="font-body text-body font-bold">Private draft pack (.json)</label>
+        <input id="private-draft-file" type="file" accept=".json,application/json" disabled={busy||unavailable} className={field} onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value="";void readPack(f);}}/>
+        {importLessons.length>0&&<>
+          <label htmlFor="private-draft-lesson" className="font-body text-body font-bold">Choose one draft lesson</label>
+          <select id="private-draft-lesson" className={field} value={importKey} disabled={busy} onChange={e=>setImportKey(e.target.value)}>
+            <option value="">Select a lesson</option>
+            {importLessons.map(l=><option key={l.key} value={l.key}>{l.grade} · {l.subject} · {l.title}</option>)}
+          </select>
+          <Button variant="secondary" onClick={loadImportedLesson} disabled={busy||!importSelection}>Load Lesson Into New Draft</Button>
+          <Button variant="secondary" onClick={()=>{setImportLessons([]);setImportKey("");}}>Clear Local Pack</Button>
+        </>}
+      </Card>}
       <Card variant="paper" isParentMode className="space-y-3">
         <h2 className="font-heading text-h2">Lesson payload</h2>
         <p className="font-body text-body text-ink-soft">Keep real answer keys private. Drafts can be incomplete, but review requires at least five practice and five assignment questions, objectives, and two human-reviewed videos.</p>
@@ -104,10 +146,11 @@ export default function DraftPublicationPage(){
         <input id="publication-key" className={field} value={key} disabled={busy||Boolean(selected)} placeholder="grade-1-math-counting" onChange={e=>setKey(e.target.value)}/>
         <label htmlFor="publication-version" className="font-body text-body font-bold">Version number</label>
         <input id="publication-version" type="number" min={1} max={1000} className={field} value={version} disabled={busy||Boolean(selected)} onChange={e=>setVersion(e.target.value)}/>
+        {importScope&&<p className="font-body text-body text-ink-soft">Use a matching {importScope.grade} · {importScope.subject} topic; check lesson order and prerequisites before saving. Imported pack version is not a published lesson version.</p>}
         <label htmlFor="publication-topic" className="font-body text-body font-bold">Curriculum topic</label>
         <select id="publication-topic" className={field} value={topicId} disabled={busy||immutable} onChange={e=>setTopicId(e.target.value)}>
           <option value="">Choose topic</option>
-          {topics.map(t=><option key={t.id} value={t.id}>{t.grade} · {t.subject} · {t.title}</option>)}
+          {visibleTopics.map(t=><option key={t.id} value={t.id}>{t.grade} · {t.subject} · {t.title}</option>)}
         </select>
         <label htmlFor="publication-json" className="font-body text-body font-bold">Lesson draft JSON</label>
         <textarea id="publication-json" value={editor} onChange={e=>setEditor(e.target.value)} disabled={busy||immutable} spellCheck={false} className={field+" min-h-[360px] font-mono text-base resize-y"} />
