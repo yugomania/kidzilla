@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 
 const base = process.env.BROWSER_BASE_URL || "http://127.0.0.1:3000";
 const channel = process.env.PLAYWRIGHT_CHANNEL || undefined;
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined;
 
 await mkdir("browser-results", { recursive: true });
 
@@ -13,6 +14,8 @@ for (const [previewPath, headers] of [
   ["/preview/child-home", {}],
   ["/preview/subject", {}],
   ["/preview/parent-dashboard", {}],
+  ["/preview/rewards", {}],
+  ["/preview/rewards", { RSC: "1" }],
   ["/preview", { RSC: "1" }],
 ]) {
   const res = await fetch(base + previewPath, { headers, redirect: "manual" });
@@ -35,6 +38,7 @@ const ROUTES = [
 const browser = await chromium.launch({
   headless: true,
   ...(channel ? { channel } : {}),
+  ...(executablePath ? { executablePath } : {}),
 });
 
 try {

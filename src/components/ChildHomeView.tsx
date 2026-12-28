@@ -153,6 +153,7 @@ export default function ChildHomeView({
           {previewBannerSlot}
           <DailyLimitScreen
             childName={child.firstName}
+            isPreview={isPreview}
             dailyLimitMinutes={child.dailyTimeLimitMinutes}
             starsCount={starsCount}
           />
@@ -502,6 +503,7 @@ export default function ChildHomeView({
 
       <ParentGateModal
         isOpen={isGateOpen}
+        previewOnly={isPreview}
         onSuccess={handleGateSuccess}
         onCancel={() => setIsGateOpen(false)}
         title="Exit to Parent Mode"

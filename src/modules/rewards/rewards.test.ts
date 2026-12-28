@@ -443,3 +443,49 @@ describe("Rewards Module - Event-Driven Points, Stars, Non-UTC Streaks & Idempot
     });
   });
 });
+
+describe("Reward reliability", () => {
+  it("records the real first three-day milestone after gaps, independent of event order", () => {
+    const times = ["2026-11-01T08:00:00Z", "2026-11-03T08:00:00Z", "2026-11-10T08:00:00Z", "2026-11-11T08:00:00Z", "2026-11-12T08:00:00Z"];
+    const events: RewardLearningEvent[] = times.map((created_at, i) => ({
+      id: `ev-${i}`, lesson_id: `lesson-${i}`, event_type: "lesson_completed",
+      payload: { assignmentScore: 1, assignmentTotal: 1 }, created_at,
+    }));
+    const params = { childId: "learner", timeZone: "Africa/Lagos", now: new Date("2026-11-12T10:00:00Z") };
+    const forward = computeRewardsFromEvents({ ...params, events });
+    const reverse = computeRewardsFromEvents({ ...params, events: [...events].reverse() });
+    expect(reverse).toEqual(forward);
+    expect(forward.summary.badges.find(b => b.code === "three_day_streak")?.earnedAt).toBe(times[4]);
+    expect(forward.summary.currentStreakDays).toBe(3);
+  });
+
+  it("does not display a false empty sticker book when the ledger read fails", async () => {
+    const supabase = {
+      from(table: string) {
+        return {
+          select: () => ({
+            eq: () => table === "points_ledger"
+              ? Promise.resolve({ data: null, error: { message: "temporary failure" } })
+              : { order: async () => ({ data: [], error: null }),
+                  eq: () => ({ order: async () => ({ data: [], error: null }) }) },
+          }),
+        };
+      },
+    } as unknown as SupabaseClient;
+    await expect(fetchChildRewards({ supabase, childId: "learner", timeZone: "UTC" })).rejects.toThrow("Could not read saved rewards");
+  });
+
+  it("fails reward synchronization without writes when the completion-event read fails", async () => {
+    const supabase = {
+      from(table: string) {
+        if (table !== "learning_events") throw new Error("Unexpected rewards write");
+        return {
+          select: () => ({ eq: () => ({ in: () => ({
+            order: async () => ({ data: null, error: { message: "temporary failure" } }),
+          }) }) }),
+        };
+      },
+    } as unknown as SupabaseClient;
+    await expect(syncChildRewards({ supabase, childId: "learner", timeZone: "UTC" })).rejects.toThrow("Could not read reward completion events");
+  });
+});

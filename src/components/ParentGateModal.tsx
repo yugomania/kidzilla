@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button, Card, FeedbackBanner } from "@/components/design";
 import { CloseIcon, LockIcon, RefreshIcon } from "@/components/icons";
 import {
@@ -14,6 +14,8 @@ interface ParentGateModalProps {
   onSuccess: () => void;
   onCancel: () => void;
   title?: string;
+  /** Synthetic development previews must never unlock a real session. */
+  previewOnly?: boolean;
 }
 
 export default function ParentGateModal({
@@ -21,10 +23,13 @@ export default function ParentGateModal({
   onSuccess,
   onCancel,
   title = "Grown-Ups Only",
+  previewOnly = false,
 }: ParentGateModalProps) {
   const [challenge, setChallenge] = useState<ParentGateChallenge | null>(null);
   const [userAnswer, setUserAnswer] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const pending = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const refreshChallenge = () => {
     setChallenge(generateParentGateChallenge());
@@ -42,6 +47,7 @@ export default function ParentGateModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (pending.current) return;
     if (!verifyParentGateResponse(userAnswer, challenge.answer)) {
       setChallenge(generateParentGateChallenge());
       setUserAnswer("");
@@ -49,17 +55,31 @@ export default function ParentGateModal({
       return;
     }
 
+    if (previewOnly) {
+      onSuccess();
+      return;
+    }
+
+    pending.current = true;
+    setIsSubmitting(true);
     try {
-      await fetch("/api/family/exit-child-mode", {
+      const response = await fetch("/api/family/exit-child-mode", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: challenge.question, answer: userAnswer }),
       });
+      const payload = (await response.json().catch(() => null)) as { unlocked?: boolean } | null;
+      if (!response.ok || payload?.unlocked !== true) {
+        setErrorMsg("We could not unlock Parent Mode. Please try again.");
+        return;
+      }
+      onSuccess();
     } catch {
-      // Allow client handler to proceed if running without network in tests
+      setErrorMsg("Please check your connection and try unlocking again.");
+    } finally {
+      pending.current = false;
+      setIsSubmitting(false);
     }
-
-    onSuccess();
   };
 
   return (
@@ -84,6 +104,7 @@ export default function ParentGateModal({
             type="button"
             variant="quiet"
             onClick={onCancel}
+            disabled={isSubmitting}
             aria-label="Close parent gate"
             className="min-h-[48px] px-3"
           >
@@ -102,6 +123,7 @@ export default function ParentGateModal({
               type="button"
               variant="quiet"
               onClick={refreshChallenge}
+              disabled={isSubmitting}
               icon={<RefreshIcon size={18} />}
               className="min-h-[48px]"
             >
@@ -117,7 +139,8 @@ export default function ParentGateModal({
               id="parent-gate-answer"
               type="number"
               inputMode="numeric"
-              value={userAnswer}
+              disabled={isSubmitting}
+            value={userAnswer}
               onChange={(e) => {
                 setUserAnswer(e.target.value);
                 setErrorMsg("");
@@ -131,16 +154,16 @@ export default function ParentGateModal({
           {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
 
           <div className="flex gap-3">
-            <Button type="button" variant="secondary" onClick={onCancel} className="flex-1">
+            <Button type="button" variant="secondary" onClick={onCancel} disabled={isSubmitting} className="flex-1">
               Stay in Child Mode
             </Button>
             <Button
               type="submit"
               variant="primary"
-              disabled={!userAnswer.trim()}
+              disabled={isSubmitting || !userAnswer.trim()}
               className="flex-1"
             >
-              Unlock
+              {isSubmitting ? "Checking..." : "Unlock"}
             </Button>
           </div>
         </form>

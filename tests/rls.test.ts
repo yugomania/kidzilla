@@ -33,6 +33,7 @@ import { PATCH as settingsPatchRoute } from "../src/app/api/family/settings/rout
 import { DELETE as deleteChildRoute } from "../src/app/api/family/children/[id]/route";
 import { POST as exitChildModePostRoute } from "../src/app/api/family/exit-child-mode/route";
 import { POST as enterChildModePostRoute } from "../src/app/api/family/enter-child-mode/route";
+import { GET as childRewardsGetRoute } from "../src/app/api/child/rewards/route";
 import { GET as adminTutorGetRoute } from "../src/app/api/admin/tutor/route";
 import { POST as adminTutorPurgeRoute } from "../src/app/api/admin/tutor/purge/route";
 import { generateParentGateChallenge } from "../src/modules/identity";
@@ -1890,6 +1891,32 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       expect(firstRewards.badges.map((b) => b.code)).toContain("first_perfect_assignment");
       expect(secondRewards).toEqual(firstRewards);
       expect(readOnlyParentRewards).toEqual(firstRewards);
+
+      // 11G: the sticker book reads only the active cookie's authorised learner.
+      // A caller-controlled childId cannot select another learner's saved data.
+      const activeRewards = await childRewardsGetRoute(new NextRequest(
+        `http://127.0.0.1:3000/api/child/rewards?childId=${childB!.id}`,
+        { headers: { cookie: `${parentACookieHeader}; ${ACTIVE_CHILD_COOKIE}=${childA!.id}` } }
+      ));
+      expect(activeRewards.status).toBe(200);
+      expect(activeRewards.headers.get("cache-control")).toBe("no-store");
+      const activeRewardsBody = await activeRewards.json();
+      expect(activeRewardsBody.child.id).toBe(childA!.id);
+      expect(activeRewardsBody.child.parent_id).toBeUndefined();
+      expect(activeRewardsBody.rewards).toEqual(firstRewards);
+
+      const otherChildRewards = await childRewardsGetRoute(new NextRequest(
+        "http://127.0.0.1:3000/api/child/rewards",
+        { headers: { cookie: `${parentACookieHeader}; ${ACTIVE_CHILD_COOKIE}=${childB!.id}` } }
+      ));
+      expect(otherChildRewards.status).toBe(403);
+      expect((await otherChildRewards.json()).rewards).toBeUndefined();
+      const noChildRewards = await childRewardsGetRoute(new NextRequest(
+        "http://127.0.0.1:3000/api/child/rewards",
+        { headers: { cookie: parentACookieHeader } }
+      ));
+      expect(noChildRewards.status).toBe(403);
+
 
       // Cross-parent reward write rejected by RLS
       const { error: crossParentRewardErr } = await parentA.client.from("points_ledger").insert({

@@ -11,26 +11,28 @@ interface DailyLimitScreenProps {
   childName: string;
   dailyLimitMinutes: number;
   starsCount?: number;
+  isPreview?: boolean;
 }
 
 export default function DailyLimitScreen({
   childName,
   dailyLimitMinutes,
   starsCount = 0,
+  isPreview = false,
 }: DailyLimitScreenProps) {
   const router = useRouter();
   const [isGateOpen, setIsGateOpen] = useState(false);
 
   const handleParentExit = () => {
     setIsGateOpen(false);
-    router.push("/family");
+    router.push(isPreview ? "/preview/family" : "/family");
   };
 
   return (
     <div className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-cream">
       <div className="space-y-6">
         <header className="flex items-center justify-between gap-3">
-          <Link href="/child/home">
+          <Link href={isPreview ? "/preview/child-home" : "/child/home"}>
             <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
               Home
             </Button>
@@ -62,7 +64,7 @@ export default function DailyLimitScreen({
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3">
-            <Link href="/child/stickers" className="flex-1">
+            <Link href={isPreview ? "/preview/rewards" : "/child/stickers"} className="flex-1">
               <Button
                 type="button"
                 variant="primary"
@@ -90,6 +92,7 @@ export default function DailyLimitScreen({
 
       <ParentGateModal
         isOpen={isGateOpen}
+        previewOnly={isPreview}
         onSuccess={handleParentExit}
         onCancel={() => setIsGateOpen(false)}
         title="Parent Settings"

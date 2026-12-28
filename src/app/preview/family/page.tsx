@@ -155,6 +155,7 @@ export default function PreviewFamilyPage() {
 
         <ParentGateModal
           isOpen={isGateOpen}
+          previewOnly
           onCancel={() => setIsGateOpen(false)}
           onSuccess={() => {
             setIsGateOpen(false);

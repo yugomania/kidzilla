@@ -73,6 +73,7 @@ export interface LessonPlayerViewProps {
   backToLessonsHref?: string;
   stickersHref?: string;
   /** Preview-only overrides (never set in production). */
+  isPreview?: boolean;
   videoPreviewState?: "approved" | "backup" | "unavailable";
   onOwlAskOverride?: (mode: OwlTutorMode) => Promise<OwlTutorReply>;
   onTransition: (nextStep: LessonStep) => void;
@@ -116,6 +117,7 @@ export default function LessonPlayerView({
   backToSubjectsHref = "/child/home",
   backToLessonsHref,
   stickersHref = "/child/stickers",
+  isPreview = false,
   videoPreviewState,
   onOwlAskOverride,
   onTransition,
@@ -128,13 +130,14 @@ export default function LessonPlayerView({
 
   if (viewState === "consent_required") {
     return (
-      <ConsentRenewalRequiredScreen requiredVersion={consentRequiredVersion ?? "current"} />
+      <ConsentRenewalRequiredScreen requiredVersion={consentRequiredVersion ?? "current"} isPreview={isPreview} />
     );
   }
 
   if (viewState === "daily_limit") {
     return (
       <DailyLimitScreen
+        isPreview={isPreview}
         childName={child?.firstName ?? "Learner"}
         dailyLimitMinutes={child?.dailyTimeLimitMinutes ?? 20}
         starsCount={rewardSummary?.stars ?? 0}
@@ -703,10 +706,14 @@ export default function LessonPlayerView({
                 <StarIcon size={36} className="text-ink fill-sun" />
               </div>
 
-              <StarCounter
-                count={rewardSummary?.stars ?? lessonStars}
-                size="large"
-              />
+              {rewardSummary ? (
+                <div className="flex flex-col items-end gap-1">
+                  <span className="font-body text-caption text-ink-soft">Total saved stars</span>
+                  <StarCounter count={rewardSummary.stars} size="large" />
+                </div>
+              ) : (
+                <span className="font-body text-caption text-ink-soft">Sticker Book updating</span>
+              )}
             </div>
 
             <div className={styles.welcomeStrip}>
@@ -716,8 +723,8 @@ export default function LessonPlayerView({
                   Well done, {child.firstName}!
                 </h1>
                 <p className="font-body text-lesson text-ink max-w-[54ch]">
-                  You earned {lessonStars} {lessonStars === 1 ? "star" : "stars"} for
-                  completing {lesson.title}.
+                  You finished {lesson.title}! This lesson result is {lessonStars} out of 3
+                  stars. Your Sticker Book keeps your best result for each lesson.
                 </p>
               </div>
             </div>
@@ -764,7 +771,14 @@ export default function LessonPlayerView({
               </div>
             )}
 
-            {nextRecommendedLesson ? (
+            {limitReachedAfterQuestion ? (
+              <div className={styles.nextLessonCard}>
+                <div className="space-y-1">
+                  <h2 className="font-heading text-h2 text-ink">Great work today!</h2>
+                  <p className="font-body text-body text-ink-soft">Your learning time for today is finished. You can enjoy your Sticker Book or take a break.</p>
+                </div>
+              </div>
+            ) : nextRecommendedLesson ? (
               <div className={styles.nextLessonCard}>
                 <div className="space-y-1">
                   <span className="font-heading text-caption uppercase text-deep-purple">

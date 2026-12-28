@@ -298,6 +298,7 @@ export default function PreviewLessonPage() {
 
       {/* Exact Production LessonPlayerView */}
       <LessonPlayerView
+        isPreview
         viewState={viewState}
         child={{
           firstName: "Zainab",

@@ -44,6 +44,7 @@ export default function LessonPlayerPage() {
     setDenialMessage(null);
     setConsentRequiredVersion(null);
     setSyncPending(false);
+    setRewardSummary(null);
     setLimitReachedAfterQuestion(false);
 
     try {
@@ -251,7 +252,7 @@ export default function LessonPlayerPage() {
       if (typeof data.assignmentScore === "number") {
         setAssignmentScore(data.assignmentScore);
       }
-      if (data.rewards) {
+      if (data.rewards !== undefined) {
         setRewardSummary(data.rewards);
       }
       if (typeof data.syncPending === "boolean") {
@@ -308,7 +309,7 @@ export default function LessonPlayerPage() {
         return;
       }
 
-      if (data.rewards) {
+      if (data.rewards !== undefined) {
         setRewardSummary(data.rewards);
       }
       if (typeof data.assignmentScore === "number") {

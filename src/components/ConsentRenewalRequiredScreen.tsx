@@ -9,6 +9,7 @@ import { CURRENT_CONSENT_VERSION } from "@/modules/identity";
 
 export interface ConsentRenewalRequiredScreenProps {
   requiredVersion?: string;
+  isPreview?: boolean;
 }
 
 /**
@@ -18,12 +19,18 @@ export interface ConsentRenewalRequiredScreenProps {
  */
 export default function ConsentRenewalRequiredScreen({
   requiredVersion = CURRENT_CONSENT_VERSION,
+  isPreview = false,
 }: ConsentRenewalRequiredScreenProps) {
   const router = useRouter();
   const [isGateOpen, setIsGateOpen] = useState(false);
+  const [previewUnlocked, setPreviewUnlocked] = useState(false);
 
   const handleUnlockSuccess = () => {
     setIsGateOpen(false);
+    if (isPreview) {
+      setPreviewUnlocked(true);
+      return;
+    }
     router.push("/onboarding/consent");
     router.refresh();
   };
@@ -45,6 +52,7 @@ export default function ConsentRenewalRequiredScreen({
           </p>
         </div>
 
+        {previewUnlocked && <p role="status" className="font-body text-body">Parent Gate passed in preview; no session changed.</p>}
         <Button
           type="button"
           variant="primary"
@@ -58,6 +66,7 @@ export default function ConsentRenewalRequiredScreen({
 
       <ParentGateModal
         isOpen={isGateOpen}
+        previewOnly={isPreview}
         onSuccess={handleUnlockSuccess}
         onCancel={() => setIsGateOpen(false)}
         title="Parent Unlock to Renew Consent"
