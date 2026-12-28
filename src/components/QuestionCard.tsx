@@ -10,7 +10,7 @@ import {
   SpeakerButton,
   type QuestionOptionState,
 } from "@/components/design";
-import { ArrowRightIcon, CheckIcon, CurvedArrowIcon } from "@/components/icons";
+import { ArrowRightIcon, CheckIcon, CurvedArrowIcon, StarIcon } from "@/components/icons";
 import { parseTapToMatchPairs, type Question } from "@/modules/assessment";
 
 export interface AnswerSubmissionResult {
@@ -22,6 +22,7 @@ interface QuestionCardProps {
   question: Question;
   questionNumber: number;
   totalQuestions: number;
+  stageLabel?: "Practice" | "Assignment";
   onAnswerSubmitted: (
     givenAnswer: string,
     submissionId: string
@@ -32,6 +33,7 @@ export default function QuestionCard({
   question,
   questionNumber,
   totalQuestions,
+  stageLabel,
   onAnswerSubmitted,
 }: QuestionCardProps) {
   const [selectedAnswer, setSelectedAnswer] = useState<string>("");
@@ -168,11 +170,25 @@ export default function QuestionCard({
 
   return (
     <Card variant="cream" className={styles.card}>
-      {/* Header Row with Question Counter & SpeakerButton */}
+      {/* Header Row with Stage Pill, Question Counter & SpeakerButton */}
       <div className={styles.header}>
-        <span className="font-heading text-caption uppercase tracking-wider px-3.5 py-1.5 bg-sun-tint border-2 border-ink rounded-full text-ink">
-          Question {questionNumber} of {totalQuestions}
-        </span>
+        <div className={styles.badges}>
+          {stageLabel && (
+            <span
+              className={
+                stageLabel === "Assignment"
+                  ? styles.stageBadgeAssignment
+                  : styles.stageBadgePractice
+              }
+            >
+              {stageLabel === "Assignment" && <StarIcon size={16} />}
+              {stageLabel}
+            </span>
+          )}
+          <span className={styles.counterBadge}>
+            Question {questionNumber} of {totalQuestions}
+          </span>
+        </div>
 
         <SpeakerButton label="Read question aloud" textToRead={question.prompt} />
       </div>
@@ -363,7 +379,7 @@ export default function QuestionCard({
       {saveError && (
         <FeedbackBanner
           variant="try_again"
-          message="Could not save your answer. Please try again."
+          message="We could not save your answer just now. Your choice is still here — tap Try Saving Again."
         />
       )}
 
@@ -380,7 +396,7 @@ export default function QuestionCard({
           icon={<ArrowRightIcon size={22} />}
           className={styles.action}
         >
-          {saving ? "Checking..." : "Check My Answer"}
+          {saving ? "Checking..." : saveError ? "Try Saving Again" : "Check My Answer"}
         </Button>
       )}
     </Card>

@@ -1,257 +1,369 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import Mascot from "@/components/Mascot";
-import QuestionCard from "@/components/QuestionCard";
+import LessonPlayerView, {
+  type LessonPlayerViewState,
+  type NextRecommendedLessonSummary,
+} from "@/components/LessonPlayerView";
 import { evaluateAnswer } from "@/modules/assessment";
-import {
-  Button,
-  Card,
-  SpeakerButton,
-  StarCounter,
-} from "@/components/design";
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, PlayIcon, StarIcon } from "@/components/icons";
-import lessonStyles from "@/app/child/lesson/[lessonId]/lesson.module.css";
-import owlStyles from "@/components/OwlTutor.module.css";
+import type { LessonBundle } from "@/modules/curriculum";
+import type { RewardSummary } from "@/modules/rewards";
+import { LESSON_STEP_SEQUENCE, type LessonStep } from "@/modules/sessions";
 import { PREVIEW_LESSONS, PREVIEW_OWL_REPLIES, PREVIEW_QUESTIONS } from "../fixtures";
 
-type LessonStep =
-  | "not_started"
-  | "watching"
-  | "explained"
-  | "practising"
-  | "assignment"
-  | "completed";
+type PreviewMode =
+  | "lesson"
+  | "resumed"
+  | "video_backup"
+  | "video_unavailable"
+  | "sync_pending"
+  | "loading"
+  | "network_error"
+  | "stale_session"
+  | "locked"
+  | "daily_limit"
+  | "consent_required";
 
-const STEPS: LessonStep[] = [
-  "not_started",
-  "watching",
-  "explained",
-  "practising",
-  "assignment",
-  "completed",
-];
-
-const STEP_LABELS: Record<LessonStep, string> = {
-  not_started: "Lesson Preview",
-  watching: "Watch Video",
-  explained: "Lesson Key",
-  practising: "Practice",
-  assignment: "Assignment",
-  completed: "Lesson Complete",
+const STEP_BUTTON_LABELS: Record<LessonStep, string> = {
+  not_started: "1. Intro",
+  watching: "2. Video",
+  explained: "3. Key Idea + Owl",
+  practising: "4. Practice",
+  assignment: "5. Assignment",
+  completed: "6. Complete",
 };
 
+function buildPreviewLessonBundle(subject: "mathematics" | "english"): LessonBundle {
+  const source =
+    subject === "mathematics" ? PREVIEW_LESSONS[1] : PREVIEW_LESSONS[3];
+  const practiceQs =
+    subject === "mathematics"
+      ? [PREVIEW_QUESTIONS[0], PREVIEW_QUESTIONS[1]]
+      : [PREVIEW_QUESTIONS[0]];
+  const assignQs = [PREVIEW_QUESTIONS[2], PREVIEW_QUESTIONS[3]];
+
+  return {
+    id: source.id,
+    topicId: "preview-topic",
+    subjectCode: subject,
+    gradeLevel: source.gradeLevel,
+    title: source.title,
+    shortExplanation: source.shortExplanation,
+    orderIndex: subject === "mathematics" ? 2 : 1,
+    durationSeconds: 300,
+    objectives: [
+      ...source.objectives,
+      subject === "mathematics"
+        ? "Check your total by counting every object one more time"
+        : "Say each word aloud and listen carefully for the vowel sound",
+    ],
+    primaryYoutubeId: "preview-primary",
+    fallbackYoutubeId: "preview-backup",
+    practiceQuestions: practiceQs.map((q) => ({
+      ...q,
+      isAssignment: false,
+      status: "approved",
+    })),
+    assignmentQuestions: assignQs.map((q) => ({
+      ...q,
+      isAssignment: true,
+      status: "approved",
+    })),
+  };
+}
+
 export default function PreviewLessonPage() {
-  const lesson = PREVIEW_LESSONS[1];
+  const [subject, setSubject] = useState<"mathematics" | "english">("mathematics");
   const [step, setStep] = useState<LessonStep>("not_started");
-  const [owlMode, setOwlMode] = useState<"explain_simply" | "example" | null>(null);
-  const [answered, setAnswered] = useState(false);
+  const [previewMode, setPreviewMode] = useState<PreviewMode>("lesson");
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [answeredIds, setAnsweredIds] = useState<Set<string>>(new Set());
+  const [assignmentScore, setAssignmentScore] = useState(2);
+  const [failNextSave, setFailNextSave] = useState(false);
+  const [syncPending, setSyncPending] = useState(false);
+  const [isRetryingSync, setIsRetryingSync] = useState(false);
+  const lastSubmissionRef = useRef<string | null>(null);
 
-  const stepIndex = STEPS.indexOf(step);
-  const practiceQ = PREVIEW_QUESTIONS[0];
-  const assignmentQ = PREVIEW_QUESTIONS[2];
+  const lesson = useMemo(() => buildPreviewLessonBundle(subject), [subject]);
 
-  const goNext = () => {
-    setAnswered(false);
-    if (stepIndex < STEPS.length - 1) {
-      setStep(STEPS[stepIndex + 1]);
+  const nextLesson: NextRecommendedLessonSummary =
+    subject === "mathematics"
+      ? {
+          id: "preview-math-3",
+          title: "Number Bonds to 5",
+          subjectCode: "mathematics",
+          href: "/preview/subject",
+        }
+      : {
+          id: "preview-eng-2",
+          title: "Reading Everyday Sight Words",
+          subjectCode: "english",
+          href: "/preview/subject",
+        };
+
+  const rewardSummary: RewardSummary = {
+    childId: "preview-child-zainab",
+    points: syncPending ? 120 : 150,
+    stars: syncPending ? 10 : 13,
+    currentStreakDays: 3,
+    badges: [
+      {
+        code: "first_lesson",
+        title: "First Explorer",
+        description: "Completed your very first lesson!",
+        earnedAt: "2026-12-20T09:00:00Z",
+      },
+      {
+        code: "first_perfect_assignment",
+        title: "Star Scholar",
+        description: "Got every assignment question right!",
+        earnedAt: "2026-12-26T10:00:00Z",
+      },
+    ],
+  };
+
+  let viewState: LessonPlayerViewState = "ready";
+  if (previewMode === "loading") viewState = "loading";
+  else if (previewMode === "network_error") viewState = "network_error";
+  else if (previewMode === "stale_session") viewState = "stale_session";
+  else if (previewMode === "locked") viewState = "unavailable_or_locked";
+  else if (previewMode === "daily_limit") viewState = "daily_limit";
+  else if (previewMode === "consent_required") viewState = "consent_required";
+
+  const videoPreviewState =
+    previewMode === "video_unavailable"
+      ? "unavailable"
+      : previewMode === "video_backup"
+        ? "backup"
+        : "approved";
+
+  const applyStepJump = (target: LessonStep) => {
+    setStep(target);
+    setQuestionIndex(0);
+    setAnsweredIds(new Set());
+    if (previewMode !== "resumed" && previewMode !== "sync_pending") {
+      setPreviewMode("lesson");
+    }
+    if (target === "completed" && previewMode === "sync_pending") {
+      setSyncPending(true);
+    } else if (target !== "completed") {
+      setSyncPending(false);
     }
   };
 
-  return (
-    <div className={lessonStyles.shell}>
-      <div className="w-full max-w-[780px] mx-auto space-y-5">
-        <header className={lessonStyles.header}>
-          <Link href="/preview/subject">
-            <Button variant="secondary" icon={<ArrowLeftIcon size={20} />}>
-              Back to Room
-            </Button>
-          </Link>
-          <span className="font-heading text-caption px-3 py-1 rounded-full bg-sun-tint border-2 border-ink">
-            Step {stepIndex + 1} of {STEPS.length}: {STEP_LABELS[step]}
-          </span>
-          <StarCounter count={13} />
-        </header>
+  const selectPreviewMode = (mode: PreviewMode) => {
+    setPreviewMode(mode);
+    if (mode === "resumed") {
+      setStep("practising");
+      setQuestionIndex(0);
+      setAnsweredIds(new Set());
+      setSyncPending(false);
+    } else if (mode === "video_backup" || mode === "video_unavailable") {
+      setStep("watching");
+      setSyncPending(false);
+    } else if (mode === "sync_pending") {
+      setStep("completed");
+      setAssignmentScore(2);
+      setSyncPending(true);
+    } else {
+      setSyncPending(false);
+    }
+  };
 
-        <div className={lessonStyles.steps} aria-label="Lesson progress steps">
-          {STEPS.map((s, idx) => (
+  const handleRetryRewardsSync = () => {
+    setIsRetryingSync(true);
+    window.setTimeout(() => {
+      setSyncPending(false);
+      setPreviewMode("lesson");
+      setIsRetryingSync(false);
+    }, 350);
+  };
+
+  return (
+    <div className="min-h-screen bg-cream">
+      {/* Development-Only Preview Inspector Bar */}
+      <div
+        role="region"
+        aria-label="Development preview controls"
+        className="w-full border-b-2 border-ink bg-sun-tint px-4 py-3"
+      >
+        <div className="max-w-[960px] mx-auto space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-heading text-caption text-ink">
+              DEV PREVIEW · Milestone 11F Lesson Player (Synthetic Fixtures Only)
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/preview/assessment"
+                className="underline font-heading text-caption text-ink"
+              >
+                Assessment Preview
+              </Link>
+              <Link
+                href="/preview"
+                className="underline font-heading text-caption text-ink"
+              >
+                All Previews
+              </Link>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              key={s}
               type="button"
               onClick={() => {
-                setAnswered(false);
-                setStep(s);
+                setSubject("mathematics");
+                setQuestionIndex(0);
+                setAnsweredIds(new Set());
               }}
-              aria-label={`Jump to ${STEP_LABELS[s]}`}
-              className={
-                idx < stepIndex
-                  ? lessonStyles.done
-                  : idx === stepIndex
-                    ? lessonStyles.current
-                    : lessonStyles.future
-              }
-            />
-          ))}
+              className={`min-h-[48px] px-3.5 rounded-sm border-2 border-ink font-heading text-caption cursor-pointer ${
+                subject === "mathematics" ? "bg-coral text-ink" : "bg-paper text-ink"
+              }`}
+            >
+              Mathematics
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSubject("english");
+                setQuestionIndex(0);
+                setAnsweredIds(new Set());
+              }}
+              className={`min-h-[48px] px-3.5 rounded-sm border-2 border-ink font-heading text-caption cursor-pointer ${
+                subject === "english" ? "bg-teal text-ink" : "bg-paper text-ink"
+              }`}
+            >
+              English
+            </button>
+
+            <label className="inline-flex items-center gap-2 min-h-[48px] px-3 rounded-sm border-2 border-ink bg-paper font-body text-caption text-ink cursor-pointer">
+              <input
+                type="checkbox"
+                checked={failNextSave}
+                onChange={(e) => setFailNextSave(e.target.checked)}
+                className="w-5 h-5"
+              />
+              <span>Simulate Temp Save Error</span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {LESSON_STEP_SEQUENCE.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => applyStepJump(s)}
+                className={`min-h-[48px] px-3 rounded-sm border-2 border-ink font-heading text-caption cursor-pointer ${
+                  viewState === "ready" && step === s
+                    ? "bg-ink text-cream"
+                    : "bg-cream text-ink"
+                }`}
+              >
+                {STEP_BUTTON_LABELS[s]}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                ["lesson", "Normal"],
+                ["resumed", "Resumed"],
+                ["video_backup", "Backup Video"],
+                ["video_unavailable", "Video Unavailable"],
+                ["sync_pending", "Sync Pending"],
+                ["loading", "Loading"],
+                ["network_error", "Network Error"],
+                ["stale_session", "Stale Session"],
+                ["locked", "Locked"],
+                ["daily_limit", "Daily Limit"],
+                ["consent_required", "Consent Renewal"],
+              ] as Array<[PreviewMode, string]>
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => selectPreviewMode(mode)}
+                className={`min-h-[48px] px-3 rounded-sm border-2 border-ink font-body text-caption cursor-pointer ${
+                  previewMode === mode ? "bg-sun text-ink font-bold" : "bg-paper text-ink"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-
-        <Card variant="cream" className={lessonStyles.panel}>
-          {step === "not_started" && (
-            <div className={lessonStyles.stack}>
-              <div className={lessonStyles.welcome}>
-                <Mascot variant="dinosaur" className={lessonStyles.character} sizes="120px" />
-                <div>
-                  <p className="font-body text-caption text-ink-soft">{lesson.topicTitle}</p>
-                  <h1 className="font-heading text-h1 text-ink">{lesson.title}</h1>
-                </div>
-              </div>
-              <p className="font-body text-lesson text-ink">{lesson.shortExplanation}</p>
-              <Button variant="primary" size="main" icon={<PlayIcon size={22} />} onClick={goNext} className={lessonStyles.action}>
-                Start Watching
-              </Button>
-            </div>
-          )}
-
-          {step === "watching" && (
-            <div className={lessonStyles.stack}>
-              <div className="flex items-center justify-between gap-2">
-                <h1 className="font-heading text-h1 text-ink">Watch the Lesson Video</h1>
-                <SpeakerButton label="Read video step aloud" textToRead="Watch the short lesson video, then tap continue." />
-              </div>
-              <div className="aspect-video w-full rounded-md border-3 border-ink bg-sun-tint flex flex-col items-center justify-center p-6 text-center gap-3">
-                <PlayIcon size={44} />
-                <p className="font-heading text-h2 text-ink">Video Player Preview Placeholder</p>
-                <p className="font-body text-caption text-ink-soft max-w-[44ch]">
-                  Production uses YouTube IFrame Player API (`youtube-nocookie.com`) with approved
-                  Made-for-Kids videos only. No external video is loaded in offline preview.
-                </p>
-              </div>
-              <Button variant="primary" size="main" icon={<ArrowRightIcon size={22} />} onClick={goNext} className={lessonStyles.action}>
-                I Finished Watching
-              </Button>
-            </div>
-          )}
-
-          {step === "explained" && (
-            <div className={lessonStyles.stack}>
-              <div className="flex items-center justify-between gap-2">
-                <h1 className="font-heading text-h1 text-ink">Key Idea</h1>
-                <SpeakerButton label="Read explanation aloud" textToRead={lesson.shortExplanation} />
-              </div>
-              <p className="font-body text-lesson text-ink max-w-[60ch]">{lesson.shortExplanation}</p>
-
-              {/* Synthetic Owl Tutor preview using production OwlTutor.module.css */}
-              <section className={owlStyles.panel} aria-label="Owl lesson help preview">
-                <div className={owlStyles.intro}>
-                  <Mascot variant="owl" className={owlStyles.owl} sizes="100px" />
-                  <div>
-                    <h2>Ask Owl (Synthetic Preview)</h2>
-                    <p>Choose a way to learn this idea — no AI API call is made.</p>
-                  </div>
-                </div>
-                <div className={owlStyles.actions}>
-                  <button type="button" onClick={() => setOwlMode("explain_simply")}>
-                    Explain simply
-                  </button>
-                  <button type="button" onClick={() => setOwlMode("example")}>
-                    Show an example
-                  </button>
-                </div>
-                {owlMode && (
-                  <div className={owlStyles.answer}>
-                    <p>{PREVIEW_OWL_REPLIES[owlMode]}</p>
-                    <small>Synthetic lesson help · Source: preview fixture</small>
-                    <SpeakerButton
-                      label="Read Owl's explanation aloud"
-                      textToRead={PREVIEW_OWL_REPLIES[owlMode]}
-                    />
-                  </div>
-                )}
-              </section>
-
-              <Button variant="primary" size="main" icon={<ArrowRightIcon size={22} />} onClick={goNext} className={lessonStyles.action}>
-                Go to Practice
-              </Button>
-            </div>
-          )}
-
-          {step === "practising" && (
-            <div className={lessonStyles.stack}>
-              <QuestionCard
-                key={practiceQ.id}
-                question={practiceQ}
-                questionNumber={1}
-                totalQuestions={1}
-                onAnswerSubmitted={async (givenAnswer) => {
-                  setAnswered(true);
-                  return {
-                    isCorrect: evaluateAnswer(
-                      practiceQ.type,
-                      givenAnswer,
-                      practiceQ.correctAnswer
-                    ),
-                    explanation: practiceQ.explanation,
-                  };
-                }}
-              />
-              {answered && (
-                <Button variant="primary" size="main" icon={<ArrowRightIcon size={22} />} onClick={goNext} className={lessonStyles.action}>
-                  Continue to Assignment
-                </Button>
-              )}
-            </div>
-          )}
-
-          {step === "assignment" && (
-            <div className={lessonStyles.stack}>
-              <QuestionCard
-                key={assignmentQ.id}
-                question={assignmentQ}
-                questionNumber={1}
-                totalQuestions={1}
-                onAnswerSubmitted={async (givenAnswer) => {
-                  setAnswered(true);
-                  return {
-                    isCorrect: evaluateAnswer(
-                      assignmentQ.type,
-                      givenAnswer,
-                      assignmentQ.correctAnswer
-                    ),
-                    explanation: assignmentQ.explanation,
-                  };
-                }}
-              />
-              {answered && (
-                <Button variant="primary" size="main" icon={<CheckIcon size={22} />} onClick={goNext} className={lessonStyles.action}>
-                  Finish Lesson
-                </Button>
-              )}
-            </div>
-          )}
-
-          {step === "completed" && (
-            <div className="text-center space-y-5 py-4 flex flex-col items-center">
-              <div className="w-20 h-20 rounded-full bg-sun border-3 border-ink flex items-center justify-center shadow-sm">
-                <StarIcon size={40} className="fill-sun text-ink" />
-              </div>
-              <h1 className="font-heading text-display text-ink">Lesson Complete!</h1>
-              <p className="font-body text-lesson text-ink max-w-[44ch]">
-                You earned 3 stars and 30 points in this preview lesson.
-              </p>
-              <div className="flex flex-wrap gap-3 justify-center">
-                <Button variant="secondary" onClick={() => setStep("not_started")}>
-                  Replay Preview
-                </Button>
-                <Link href="/preview/rewards">
-                  <Button variant="primary" icon={<StarIcon size={20} />}>
-                    Open Sticker Book
-                  </Button>
-                </Link>
-              </div>
-            </div>
-          )}
-        </Card>
       </div>
+
+      {/* Exact Production LessonPlayerView */}
+      <LessonPlayerView
+        viewState={viewState}
+        child={{
+          firstName: "Zainab",
+          gradeLevel: "grade_1",
+          dailyTimeLimitMinutes: 20,
+        }}
+        lesson={lesson}
+        currentStep={step}
+        currentQuestionIndex={questionIndex}
+        answeredQuestionIds={answeredIds}
+        assignmentScore={assignmentScore}
+        rewardSummary={rewardSummary}
+        nextRecommendedLesson={nextLesson}
+        isResumedSession={previewMode === "resumed"}
+        syncPending={syncPending}
+        isRetryingSync={isRetryingSync}
+        videoPreviewState={videoPreviewState}
+        backToSubjectsHref="/preview/child-home"
+        backToLessonsHref="/preview/subject"
+        stickersHref="/preview/rewards"
+        onOwlAskOverride={async (mode) => ({
+          reply: PREVIEW_OWL_REPLIES[mode],
+          source: `${lesson.title} (synthetic preview)`,
+          generated: false,
+        })}
+        onTransition={(nextStep) => {
+          setStep(nextStep);
+          setQuestionIndex(0);
+          if (nextStep === "completed" && previewMode === "sync_pending") {
+            setSyncPending(true);
+          }
+        }}
+        onAdvanceQuestion={() => setQuestionIndex((prev) => prev + 1)}
+        onAnswerSubmitted={async (questionId, givenAnswer, submissionId) => {
+          if (failNextSave) {
+            setFailNextSave(false);
+            lastSubmissionRef.current = submissionId;
+            throw new Error("Temporary preview save failure.");
+          }
+          const q = [...lesson.practiceQuestions, ...lesson.assignmentQuestions].find(
+            (item) => item.id === questionId
+          );
+          if (!q) {
+            throw new Error("Question unavailable.");
+          }
+          const isCorrect = evaluateAnswer(q.type, givenAnswer, q.correctAnswer);
+          setAnsweredIds((prev) => {
+            const next = new Set(prev);
+            next.add(questionId);
+            return next;
+          });
+          if (q.isAssignment && isCorrect) {
+            setAssignmentScore((prev) => Math.min(lesson.assignmentQuestions.length, prev + 1));
+          }
+          const reusedSameId = lastSubmissionRef.current === submissionId;
+          lastSubmissionRef.current = submissionId;
+          return {
+            isCorrect,
+            explanation: reusedSameId
+              ? `${q.explanation} (Retry succeeded with the same submission ID.)`
+              : q.explanation,
+          };
+        }}
+        onRetryLoad={() => setPreviewMode("lesson")}
+        onRetryRewardsSync={handleRetryRewardsSync}
+      />
     </div>
   );
 }

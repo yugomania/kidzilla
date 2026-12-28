@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { noStoreJson, requireEligibleChildLesson } from "@/lib/supabase/child-access";
 import { buildChildProjections } from "@/modules/analytics";
 import { LESSON_UUID_REGEX } from "@/modules/curriculum";
-import { syncChildRewards } from "@/modules/rewards";
+import { fetchChildRewards, syncChildRewards } from "@/modules/rewards";
 import {
   canTransitionStep,
   LESSON_STEP_SEQUENCE,
@@ -89,6 +89,7 @@ export async function POST(
     request,
     lessonId,
     allowActiveInProgressUnderDailyLimit: isCompletingAssignment,
+    completedRunIdForSyncRetry: isCompletingAssignment ? runId : undefined,
   });
 
   if (!auth.ok) return auth.response;
@@ -135,10 +136,15 @@ export async function POST(
         );
       }
 
-      await syncChildRewards({
-        supabase: auth.serviceSupabase,
-        childId: auth.child.id,
-      });
+      try {
+        await syncChildRewards({
+          supabase: auth.serviceSupabase,
+          childId: auth.child.id,
+        });
+      } catch {
+        // Transient reward sync failure must not block advancing a verified step;
+        // completion will reconcile rewards idempotently.
+      }
 
       return noStoreJson({
         runId: row.out_run_id,
@@ -209,16 +215,31 @@ export async function POST(
         );
       }
 
-      const [rewards] = await Promise.all([
-        syncChildRewards({
+      let rewards = null;
+      let rewardsSynced = true;
+      let projectionsSynced = true;
+
+      try {
+        rewards = await syncChildRewards({
           supabase: auth.serviceSupabase,
           childId: auth.child.id,
-        }),
-        buildChildProjections({
+        });
+      } catch {
+        rewardsSynced = false;
+        rewards = await fetchChildRewards({
           supabase: auth.serviceSupabase,
           childId: auth.child.id,
-        }),
-      ]);
+        }).catch(() => null);
+      }
+
+      try {
+        await buildChildProjections({
+          supabase: auth.serviceSupabase,
+          childId: auth.child.id,
+        });
+      } catch {
+        projectionsSynced = false;
+      }
 
       return noStoreJson({
         runId: row.out_run_id,
@@ -227,6 +248,10 @@ export async function POST(
         assignmentTotal: row.out_assignment_total,
         alreadyCompleted: row.out_already_completed,
         rewards,
+        rewardsSynced,
+        projectionsSynced,
+        syncPending: !rewardsSynced || !projectionsSynced,
+        nextRecommendedLesson: auth.nextRecommendedLesson,
       });
     }
 
@@ -287,10 +312,15 @@ export async function POST(
       );
     }
 
-    await syncChildRewards({
-      supabase: auth.serviceSupabase,
-      childId: auth.child.id,
-    });
+    try {
+      await syncChildRewards({
+        supabase: auth.serviceSupabase,
+        childId: auth.child.id,
+      });
+    } catch {
+      // Transient reward sync failure must not block advancing a verified step;
+      // completion will reconcile rewards idempotently.
+    }
 
     return noStoreJson({
       runId: row.out_run_id,

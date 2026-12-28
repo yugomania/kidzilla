@@ -647,6 +647,12 @@ describe("Unified child-access guards & verified lesson run API routes (mocked â
     const body = await res.json();
     expect(body.sessionProgress.runId).toBeNull();
     expect(body.sessionProgress.currentStep).toBe("not_started");
+    expect(body.nextRecommendedLesson).toEqual({
+      id: LESSON_3,
+      title: "Number Bonds to 5",
+      subjectCode: "mathematics",
+      href: `/child/lesson/${LESSON_3}`,
+    });
     expect(lessonRuns).toHaveLength(0);
     const raw = JSON.stringify(body);
     expect(raw).not.toContain("SECRET_PRACTICE_EXPLANATION");
@@ -1006,5 +1012,236 @@ describe("Unified child-access guards & verified lesson run API routes (mocked â
     const dupBody = await dupRes.json();
     expect(dupBody.alreadyCompleted).toBe(true);
     expect(dupBody.assignmentScore).toBe(1);
+    expect(dupBody.syncPending).toBe(false);
+  });
+
+  it("returns 200 completed with syncPending=true when rewards or projection sync fails after verified completion, and reconciles idempotently on retry", async () => {
+    const { client, tables } = createMockSupabase({
+      learningEvents: [
+        {
+          lesson_id: LESSON_1,
+          event_type: "lesson_completed",
+          payload: { toStep: "completed" },
+          created_at: "2026-12-20T08:00:00Z",
+        },
+      ],
+      lessonRuns: [
+        {
+          id: RUN_ACTIVE,
+          child_id: CHILD_A,
+          lesson_id: LESSON_2,
+          current_step: "assignment",
+          status: "active",
+          assignment_score: null,
+          assignment_total: null,
+          started_at: "2026-12-26T10:00:00Z",
+          completed_at: null,
+        },
+      ],
+      attempts: [
+        {
+          question_id: Q_ASSIGN_1,
+          run_id: RUN_ACTIVE,
+          is_correct: true,
+          attempted_at: "2026-12-26T10:06:00Z",
+        },
+        {
+          question_id: Q_ASSIGN_2,
+          run_id: RUN_ACTIVE,
+          is_correct: true,
+          attempted_at: "2026-12-26T10:07:00Z",
+        },
+      ],
+    });
+
+    const originalFrom = client.from.bind(client);
+    let failLedgerUpsert = true;
+    (client as unknown as { from: (table: string) => unknown }).from = (table: string) => {
+      const chain = originalFrom(table) as unknown as Record<string, unknown>;
+      if (table === "points_ledger" && failLedgerUpsert) {
+        return {
+          ...chain,
+          upsert: async () => ({ error: { message: "transient rewards outage" } }),
+        };
+      }
+      return chain;
+    };
+
+    mockAuthSupabase = client;
+    mockServiceSupabase = client;
+
+    // 1. Completion succeeds, but reward sync throws -> 200 completed with syncPending=true
+    const firstRes = await postTransitionRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/transition`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: { runId: RUN_ACTIVE, fromStep: "assignment", toStep: "completed" },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
+    expect(firstRes.status).toBe(200);
+    const firstBody = await firstRes.json();
+    expect(firstBody.nextStep).toBe("completed");
+    expect(firstBody.assignmentScore).toBe(2);
+    expect(firstBody.assignmentTotal).toBe(2);
+    expect(firstBody.rewardsSynced).toBe(false);
+    expect(firstBody.syncPending).toBe(true);
+    expect(firstBody.nextRecommendedLesson?.id).toBe(LESSON_3);
+
+    const completionEventsBefore = (
+      tables.learning_events as Array<{ lesson_id: string; event_type: string }>
+    ).filter((e) => e.lesson_id === LESSON_2 && e.event_type === "lesson_completed");
+    expect(completionEventsBefore).toHaveLength(1);
+
+    // 2. Rewards service recovers; retry with the exact same completed runId reconciles idempotently
+    failLedgerUpsert = false;
+    const retryRes = await postTransitionRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/transition`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: { runId: RUN_ACTIVE, fromStep: "assignment", toStep: "completed" },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
+    expect(retryRes.status).toBe(200);
+    const retryBody = await retryRes.json();
+    expect(retryBody.alreadyCompleted).toBe(true);
+    expect(retryBody.rewardsSynced).toBe(true);
+    expect(retryBody.projectionsSynced).toBe(true);
+    expect(retryBody.syncPending).toBe(false);
+    expect(retryBody.rewards).not.toBeNull();
+
+    const completionEventsAfter = (
+      tables.learning_events as Array<{ lesson_id: string; event_type: string }>
+    ).filter((e) => e.lesson_id === LESSON_2 && e.event_type === "lesson_completed");
+    expect(completionEventsAfter).toHaveLength(1);
+  });
+
+  it("allows safe idempotent reward-sync retry for an already-completed run after the daily limit is reached, without starting a new lesson or changing verified score", async () => {
+    const nowMs = Date.now();
+    const { client, lessonRuns, tables } = createMockSupabase({
+      dailyLimitMinutes: 1,
+      learningEvents: [
+        {
+          lesson_id: LESSON_1,
+          event_type: "lesson_completed",
+          payload: { toStep: "completed" },
+          created_at: new Date(nowMs - 120_000).toISOString(),
+        },
+        {
+          lesson_id: LESSON_2,
+          event_type: "step_transition",
+          payload: { fromStep: "practising", toStep: "assignment" },
+          created_at: new Date(nowMs - 10_000).toISOString(),
+        },
+      ],
+      lessonRuns: [
+        {
+          id: RUN_ACTIVE,
+          child_id: CHILD_A,
+          lesson_id: LESSON_2,
+          current_step: "assignment",
+          status: "active",
+          assignment_score: null,
+          assignment_total: null,
+          started_at: new Date(nowMs - 60_000).toISOString(),
+          completed_at: null,
+        },
+      ],
+      attempts: [
+        {
+          question_id: Q_ASSIGN_1,
+          run_id: RUN_ACTIVE,
+          is_correct: true,
+          attempted_at: new Date(nowMs - 5_000).toISOString(),
+        },
+        {
+          question_id: Q_ASSIGN_2,
+          run_id: RUN_ACTIVE,
+          is_correct: false,
+          attempted_at: new Date(nowMs - 4_000).toISOString(),
+        },
+      ],
+    });
+
+    const originalFrom = client.from.bind(client);
+    let failLedgerUpsert = true;
+    (client as unknown as { from: (table: string) => unknown }).from = (table: string) => {
+      const chain = originalFrom(table) as unknown as Record<string, unknown>;
+      if (table === "points_ledger" && failLedgerUpsert) {
+        return {
+          ...chain,
+          upsert: async () => ({ error: { message: "transient rewards outage" } }),
+        };
+      }
+      return chain;
+    };
+
+    mockAuthSupabase = client;
+    mockServiceSupabase = client;
+
+    // 1. Complete RUN_ACTIVE while rewards sync fails -> 200 completed (1/2) with syncPending=true
+    const finishRes = await postTransitionRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/transition`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: { runId: RUN_ACTIVE, fromStep: "assignment", toStep: "completed" },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
+    expect(finishRes.status).toBe(200);
+    const finishBody = await finishRes.json();
+    expect(finishBody.assignmentScore).toBe(1);
+    expect(finishBody.syncPending).toBe(true);
+    expect(lessonRuns).toHaveLength(1);
+
+    // 2. Starting a new lesson (LESSON_3) is strictly blocked by daily_limit_reached (0 new runs)
+    const startNextRes = await postTransitionRoute(
+      makeRequest(`/api/child/lessons/${LESSON_3}/transition`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: { fromStep: "not_started", toStep: "watching" },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_3 }) }
+    );
+    expect(startNextRes.status).toBe(403);
+    expect((await startNextRes.json()).code).toBe("daily_limit_reached");
+    expect(lessonRuns).toHaveLength(1);
+
+    // 3. Starting a replay of LESSON_2 is also blocked by daily_limit_reached
+    const replayRes = await postTransitionRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/transition`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: { fromStep: "not_started", toStep: "watching" },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
+    expect(replayRes.status).toBe(403);
+    expect((await replayRes.json()).code).toBe("daily_limit_reached");
+    expect(lessonRuns).toHaveLength(1);
+
+    // 4. Retrying reward sync for the exact completed RUN_ACTIVE succeeds even under daily limit
+    failLedgerUpsert = false;
+    const retryRes = await postTransitionRoute(
+      makeRequest(`/api/child/lessons/${LESSON_2}/transition`, {
+        method: "POST",
+        cookieChildId: CHILD_A,
+        body: { runId: RUN_ACTIVE, fromStep: "assignment", toStep: "completed" },
+      }),
+      { params: Promise.resolve({ lessonId: LESSON_2 }) }
+    );
+    expect(retryRes.status).toBe(200);
+    const retryBody = await retryRes.json();
+    expect(retryBody.alreadyCompleted).toBe(true);
+    expect(retryBody.assignmentScore).toBe(1);
+    expect(retryBody.assignmentTotal).toBe(2);
+    expect(retryBody.syncPending).toBe(false);
+    expect(retryBody.rewards).not.toBeNull();
+    expect(lessonRuns).toHaveLength(1);
+    const completedForLesson2 = (
+      tables.learning_events as Array<{ lesson_id: string; event_type: string }>
+    ).filter((e) => e.lesson_id === LESSON_2 && e.event_type === "lesson_completed");
+    expect(completedForLesson2).toHaveLength(1);
   });
 });

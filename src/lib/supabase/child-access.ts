@@ -7,6 +7,7 @@ import {
   getActiveChildCookieOptions,
 } from "@/lib/supabase/admin-auth";
 import {
+  computeLessonProgression,
   evaluateLessonEligibility,
   extractCompletedLessonIds,
   fetchLessonBundle,
@@ -141,6 +142,13 @@ export async function requireAuthorizedChildSession(
   };
 }
 
+export interface NextRecommendedLesson {
+  id: string;
+  title: string;
+  subjectCode: "mathematics" | "english";
+  href: string;
+}
+
 export type EligibleChildLessonResult =
   | {
       ok: true;
@@ -154,6 +162,7 @@ export type EligibleChildLessonResult =
       progressState: "completed" | "available";
       dailyLimitStatus: DailyTimeLimitStatus;
       sessionProgress: ResumableLessonState;
+      nextRecommendedLesson: NextRecommendedLesson | null;
     }
   | {
       ok: false;
@@ -169,6 +178,7 @@ export async function requireEligibleChildLesson(params: {
   request: NextRequest;
   lessonId: string;
   allowActiveInProgressUnderDailyLimit?: boolean;
+  completedRunIdForSyncRetry?: string;
   deps?: { supabase?: SupabaseClient; serviceSupabase?: SupabaseClient | null };
 }): Promise<EligibleChildLessonResult> {
   const session = await requireAuthorizedChildSession(params.request, {
@@ -248,6 +258,29 @@ export async function requireEligibleChildLesson(params: {
     sessionProgress.currentStep === "practising" ||
     sessionProgress.currentStep === "assignment";
 
+  // Allow idempotent reward/projection sync retry for an already-completed run even if
+  // the daily learning limit has subsequently been reached. Starting any new lesson or
+  // modifying non-completed runs remains strictly blocked by daily_limit_reached.
+  let hasCompletedRunSyncRetry = false;
+  if (
+    params.allowActiveInProgressUnderDailyLimit &&
+    dailyLimitStatus.limitReached &&
+    !hasActiveInProgressSession &&
+    params.completedRunIdForSyncRetry &&
+    LESSON_UUID_REGEX.test(params.completedRunIdForSyncRetry)
+  ) {
+    const { data: completedRun } = await serviceSupabase
+      .from("lesson_runs")
+      .select("id")
+      .eq("id", params.completedRunIdForSyncRetry)
+      .eq("child_id", child.id)
+      .eq("lesson_id", bundle.id)
+      .eq("status", "completed")
+      .maybeSingle();
+
+    hasCompletedRunSyncRetry = Boolean(completedRun?.id);
+  }
+
   const decision = evaluateLessonEligibility({
     lessonId: params.lessonId,
     lessonExists: true,
@@ -257,7 +290,8 @@ export async function requireEligibleChildLesson(params: {
     dailyLimitReached: dailyLimitStatus.limitReached,
     allowActiveInProgressUnderDailyLimit:
       params.allowActiveInProgressUnderDailyLimit,
-    hasActiveInProgressSession,
+    hasActiveInProgressSession:
+      hasActiveInProgressSession || hasCompletedRunSyncRetry,
   });
 
   if (!decision.allowed) {
@@ -279,6 +313,22 @@ export async function requireEligibleChildLesson(params: {
     };
   }
 
+  const completedIncludingCurrent = new Set(completedLessonIds);
+  completedIncludingCurrent.add(bundle.id);
+  const nextEntry = computeLessonProgression(
+    subjectWorkingLevelLessons,
+    completedIncludingCurrent
+  ).find((entry) => entry.state === "available");
+
+  const nextRecommendedLesson: NextRecommendedLesson | null = nextEntry
+    ? {
+        id: nextEntry.lesson.id,
+        title: nextEntry.lesson.title,
+        subjectCode: bundle.subjectCode,
+        href: `/child/lesson/${nextEntry.lesson.id}`,
+      }
+    : null;
+
   return {
     ok: true,
     supabase,
@@ -291,5 +341,6 @@ export async function requireEligibleChildLesson(params: {
     progressState: decision.progressState,
     dailyLimitStatus,
     sessionProgress,
+    nextRecommendedLesson,
   };
 }

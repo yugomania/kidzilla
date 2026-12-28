@@ -22,6 +22,7 @@ export async function GET(
     workingLevel: result.workingLevel,
     progressState: result.progressState,
     dailyLimitReached: result.dailyLimitStatus.limitReached,
+    nextRecommendedLesson: result.nextRecommendedLesson,
     sessionProgress: {
       runId: result.sessionProgress.runId,
       currentStep: result.sessionProgress.currentStep,

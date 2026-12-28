@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
+import Mascot from "@/components/Mascot";
 import { Button, Card, SpeakerButton } from "@/components/design";
-import { CheckIcon, IllustrationPlaceholder, RefreshIcon } from "@/components/icons";
+import { CheckIcon, PlayIcon, RefreshIcon } from "@/components/icons";
 
 interface YTPlayerInstance {
   destroy: () => void;
@@ -39,6 +40,8 @@ export interface YouTubePlayerProps {
   fallbackVideoId?: string | null;
   title: string;
   onVideoEnd?: () => void;
+  /** Preview-only state for offline /preview/lesson inspection without hitting YouTube API. */
+  previewState?: "approved" | "backup" | "unavailable";
 }
 
 let ytApiPromise: Promise<boolean> | null = null;
@@ -83,6 +86,7 @@ export default function YouTubePlayer({
   fallbackVideoId,
   title,
   onVideoEnd,
+  previewState,
 }: YouTubePlayerProps) {
   const playerContainerId = useId().replace(/:/g, "_");
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -91,11 +95,20 @@ export default function YouTubePlayer({
   onVideoEndRef.current = onVideoEnd;
 
   const [activeVideoId, setActiveVideoId] = useState<string | null>(primaryVideoId);
-  const [isUsingFallback, setIsUsingFallback] = useState(false);
-  const [isUnavailable, setIsUnavailable] = useState(!primaryVideoId && !fallbackVideoId);
+  const [isUsingFallback, setIsUsingFallback] = useState(previewState === "backup");
+  const [isUnavailable, setIsUnavailable] = useState(
+    previewState === "unavailable" || (!previewState && !primaryVideoId && !fallbackVideoId)
+  );
   const [hasWatched, setHasWatched] = useState(false);
 
   useEffect(() => {
+    if (previewState) {
+      setIsUnavailable(previewState === "unavailable");
+      setIsUsingFallback(previewState === "backup");
+      setHasWatched(false);
+      return;
+    }
+
     if (primaryVideoId) {
       setActiveVideoId(primaryVideoId);
       setIsUsingFallback(false);
@@ -110,10 +123,10 @@ export default function YouTubePlayer({
       setIsUnavailable(true);
     }
     setHasWatched(false);
-  }, [primaryVideoId, fallbackVideoId]);
+  }, [primaryVideoId, fallbackVideoId, previewState]);
 
   useEffect(() => {
-    if (!activeVideoId || isUnavailable || hasWatched) {
+    if (previewState || !activeVideoId || isUnavailable || hasWatched) {
       return;
     }
 
@@ -172,16 +185,21 @@ export default function YouTubePlayer({
       });
     }
 
-    initPlayer(activeVideoId);
+    void initPlayer(activeVideoId);
 
     return () => {
       isCancelled = true;
       playerRef.current?.destroy();
       playerRef.current = null;
     };
-  }, [activeVideoId, fallbackVideoId, isUnavailable, isUsingFallback, hasWatched]);
+  }, [activeVideoId, fallbackVideoId, isUnavailable, isUsingFallback, hasWatched, previewState]);
 
   const handleSwitchToFallback = () => {
+    if (previewState) {
+      setIsUsingFallback(true);
+      setIsUnavailable(false);
+      return;
+    }
     if (fallbackVideoId && !isUsingFallback) {
       setIsUsingFallback(true);
       setActiveVideoId(fallbackVideoId);
@@ -199,12 +217,12 @@ export default function YouTubePlayer({
   if (isUnavailable) {
     return (
       <Card variant="sun-tint" className="space-y-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <h2 className="font-heading text-h2 text-ink">Video unavailable right now</h2>
             <p className="font-body text-body text-ink max-w-[60ch]">
-              The video could not load, and that is okay! You can continue straight to the lesson
-              explanation.
+              The video could not load, and that is completely okay! You can go straight to the
+              Lesson Key Idea and keep learning.
             </p>
           </div>
           <SpeakerButton
@@ -213,7 +231,14 @@ export default function YouTubePlayer({
           />
         </div>
 
-        <IllustrationPlaceholder label="Video Unavailable" />
+        <div className="flex items-center gap-4 p-4 bg-cream border-2 border-ink rounded-md">
+          <div className="w-20 shrink-0">
+            <Mascot variant="owl" className="w-full h-auto" sizes="80px" />
+          </div>
+          <p className="font-body text-body text-ink max-w-[46ch]">
+            Owl has the full story ready for you on the very next step!
+          </p>
+        </div>
 
         <Button
           type="button"
@@ -230,10 +255,17 @@ export default function YouTubePlayer({
 
   return (
     <div className="w-full flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border-2 border-ink bg-paper font-heading text-caption text-ink">
+          <CheckIcon size={18} />
+          {isUsingFallback ? "Approved Backup Video" : "Approved Learning Video"}
+        </span>
+      </div>
+
       {hasWatched ? (
         <Card variant="sun-tint" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+            <div className="space-y-1">
               <h2 className="font-heading text-h2 text-ink">Video Finished!</h2>
               <p className="font-body text-body text-ink">
                 Great watching! Tap I Finished Watching below to continue, or watch again.
@@ -249,6 +281,21 @@ export default function YouTubePlayer({
             </Button>
           </div>
         </Card>
+      ) : previewState ? (
+        <div
+          aria-label={title}
+          className="aspect-video w-full rounded-lg border-3 border-ink shadow-md bg-sun-tint flex flex-col items-center justify-center p-6 text-center gap-3"
+        >
+          <div className="w-16 h-16 rounded-full bg-cream border-3 border-ink flex items-center justify-center">
+            <PlayIcon size={32} className="text-ink" />
+          </div>
+          <p className="font-heading text-h2 text-ink">{title}</p>
+          <p className="font-body text-body text-ink max-w-[46ch]">
+            {isUsingFallback
+              ? "Offline preview of our approved backup video player."
+              : "Offline preview of the embedded YouTube IFrame Player (youtube-nocookie.com)."}
+          </p>
+        </div>
       ) : (
         /* 16:9 YouTube IFrame Player API container (no autoplay, fullscreen enabled, stops on end) */
         <div className="relative w-full pb-[56.25%] bg-ink rounded-lg overflow-hidden border-3 border-ink shadow-md">
@@ -272,7 +319,7 @@ export default function YouTubePlayer({
 
       {/* Controlled Fallback Switcher and Completion Trigger (no external links) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {fallbackVideoId && !isUsingFallback ? (
+        {(fallbackVideoId || previewState === "approved") && !isUsingFallback ? (
           <Button
             type="button"
             variant="secondary"
