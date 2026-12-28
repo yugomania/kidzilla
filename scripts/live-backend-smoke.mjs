@@ -136,11 +136,26 @@ try {
 
   const parentContext = await context();
   const page = await parentContext.newPage();
+  // Simulate a transient consent status read outage in this synthetic browser.
+  await page.route("**/api/family/consent", route => route.request().method() === "GET"
+    ? route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:"fixture unavailable"})})
+    : route.continue());
   await login(page,parentA.email,"/onboarding/consent");
+  await page.getByText("Consent status unavailable",{exact:true}).waitFor();
+  assert.equal(await page.locator("#consent-checkbox").count(),0);
+  await page.unroute("**/api/family/consent");
+  await button(page,"Try Again").click();
   await page.getByRole("heading",{name:"Parental Consent",exact:true}).waitFor();
   const consentButton = button(page,"Accept & Continue to Family Hub");
   assert.equal(await consentButton.isDisabled(),true);
   await page.locator("#consent-checkbox").check();
+  assert.equal(await consentButton.isDisabled(),true);
+  await page.getByLabel("Parent account password").fill("incorrect-synthetic-consent-password");
+  await consentButton.click();
+  await page.getByText("That password did not match. Consent was not recorded.",{exact:true}).waitFor();
+  const beforeConsent = requireResult(await service.from("consents").select("id").eq("parent_id",parentA.id),"verify rejected consent left no row");
+  assert.equal(beforeConsent.length,0);
+  await page.getByLabel("Parent account password").fill(password);
   await consentButton.click();
   await page.waitForURL(base+"/family");
   await button(page,"Add Child").click();
@@ -157,8 +172,9 @@ try {
   const empty = await sameOriginJson(page,`/api/child/rewards?childId=${childB.id}`);
   assert.equal(empty.status,200); assert.equal(empty.data.child.id,childA.id); assert.equal(empty.data.rewards.stars,0);
   assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
+  assert.equal((await sameOriginJson(page,"/api/family/consent",{agreed:true,password})).status,403);
   assert.equal((await sameOriginJson(page,`/api/child/lessons/${lesson2}`)).status,403);
-  console.log("PASS verified login, real consent/profile creation, Child Mode cookie, cross-family reward scope and locked lesson");
+  console.log("PASS verified login, wrong-password consent denied, verified consent/profile creation, Child Mode cookie, cross-family reward scope and locked lesson");
 
   const bundle = await sameOriginJson(page,`/api/child/lessons/${lesson1}`);
   assert.equal(bundle.status,200);
@@ -225,6 +241,23 @@ try {
   await page.getByText("Lessons Completed",{exact:true}).first().waitFor({timeout:30_000});
   assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
   console.log("PASS canonical Sticker Book; legacy and wrong-password gate denied, valid password clears cookie without ending the parent session");
+  // Exercise renewal with a synthetic obsolete prior record. No hosted data;
+  // the initial and renewal flows both require the verified parent's password.
+  requireResult(await service.from("consents").update({consent_version:"obsolete-test-fixture"}).eq("parent_id",parentA.id),"mark isolated consent fixture obsolete");
+  await page.goto(base+"/onboarding/consent",{waitUntil:"networkidle"});
+  await page.locator("#consent-checkbox").check();
+  const renew = button(page,"Accept & Continue to Family Hub");
+  assert.equal(await renew.isDisabled(),true);
+  await page.getByLabel("Parent account password").fill(password);
+  await renew.click();
+  await page.waitForURL(base+"/family");
+  const consentVersions = requireResult(await service.from("consents").select("consent_version").eq("parent_id",parentA.id),"verify historical consent and renewed current consent");
+  assert.deepEqual(consentVersions.map(c=>c.consent_version).sort(),["obsolete-test-fixture","placeholder-0.1"]);
+  const repeatedConsent = await sameOriginJson(page,"/api/family/consent",{agreed:true,password});
+  assert.equal(repeatedConsent.status,200); assert.equal(repeatedConsent.data.alreadyRecorded,true);
+  const recordsAfterRetry = requireResult(await service.from("consents").select("id").eq("parent_id",parentA.id),"verify no duplicate sequential consent");
+  assert.equal(recordsAfterRetry.length,2);
+  console.log("PASS consent renewal retains historical version and sequential retry adds no duplicate");
   await parentContext.close();
 
   const adminContext = await context();

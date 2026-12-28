@@ -1,81 +1,76 @@
 "use client";
 
 import styles from "@/app/onboarding/onboarding.module.css";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, FeedbackBanner } from "@/components/design";
 import { ArrowRightIcon, CheckIcon, LockIcon } from "@/components/icons";
-import { checkParentCurrentConsent, CURRENT_CONSENT_VERSION } from "@/modules/identity";
+import { CURRENT_CONSENT_VERSION, MAX_PASSWORD_LENGTH } from "@/modules/identity";
 import { createClient } from "@/lib/supabase/client";
 
 export default function ConsentPage() {
   const router = useRouter();
-  const [parentId, setParentId] = useState<string | null>(null);
   const [alreadyConsented, setAlreadyConsented] = useState(false);
   const [agreed, setAgreed] = useState(false);
+  const [password, setPassword] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
+  const submitting = useRef(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function loadConsentState() {
-      setIsLoading(true);
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!user) {
+  const loadConsentState = useCallback(async () => {
+    setIsLoading(true);
+    setLoadFailed(false);
+    setErrorMsg(null);
+    try {
+      const response = await fetch("/api/family/consent", { cache: "no-store" });
+      if (response.status === 401) {
         router.replace("/auth/login");
         return;
       }
-
-      setParentId(user.id);
-
-      const consentEval = await checkParentCurrentConsent(supabase, user.id);
-
-      if (consentEval.hasCurrentConsent) {
-        setAlreadyConsented(true);
+      const data = await response.json().catch(() => null);
+      if (!response.ok || typeof data?.recorded !== "boolean" || data.version !== CURRENT_CONSENT_VERSION) {
+        throw new Error("Consent status unavailable");
       }
-
+      setAlreadyConsented(data.recorded);
+    } catch {
+      setLoadFailed(true);
+      setErrorMsg("Consent status is temporarily unavailable. Please try again.");
+    } finally {
       setIsLoading(false);
     }
-
-    loadConsentState();
   }, [router]);
 
+  useEffect(() => { void loadConsentState(); }, [loadConsentState]);
+
   const handleAcceptConsent = async () => {
-    if (!agreed) {
-      setErrorMsg("Please tick the agreement box before continuing.");
+    if (submitting.current || loadFailed) return;
+    if (!agreed || !password.length) {
+      setErrorMsg("Confirm your agreement and enter your parent account password.");
       return;
     }
 
-    if (!parentId) {
-      router.replace("/auth/login");
-      return;
-    }
-
+    submitting.current = true;
     setIsSubmitting(true);
     setErrorMsg(null);
-
     try {
-      const supabase = createClient();
-      const { error } = await supabase.from("consents").insert({
-        parent_id: parentId,
-        consent_version: CURRENT_CONSENT_VERSION,
-        agreed_at: new Date().toISOString(),
+      const response = await fetch("/api/family/consent", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agreed, password }),
       });
-
-      if (error) {
-        setErrorMsg(error.message);
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.recorded !== true || result.version !== CURRENT_CONSENT_VERSION) {
+        setErrorMsg(result?.error || "Unable to record consent right now. Please try again.");
         return;
       }
-
       router.push("/family");
       router.refresh();
     } catch {
       setErrorMsg("Unable to record consent right now. Please try again.");
     } finally {
+      setPassword("");
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
@@ -121,7 +116,13 @@ export default function ConsentPage() {
           pilot.
         </div>
 
-        {alreadyConsented ? (
+        {loadFailed ? (
+          <Card variant="paper" isParentMode className="space-y-4">
+            <FeedbackBanner variant="try_again" title="Consent status unavailable"
+              message={errorMsg ?? "Please try again to check your consent."} />
+            <Button type="button" variant="secondary" onClick={() => void loadConsentState()}>Try Again</Button>
+          </Card>
+        ) : alreadyConsented ? (
           <Card variant="paper" isParentMode className={styles.card}>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-leaf border-2 border-ink flex items-center justify-center shrink-0">
@@ -156,8 +157,7 @@ export default function ConsentPage() {
                 avatar, school grade, subject working levels, and a daily time limit.
               </li>
               <li>
-                <strong>No child email or ads:</strong> Children never have email accounts, and
-                Kidzilla shows no advertisements or third-party trackers.
+                <strong>No child email:</strong> Children do not have their own email accounts in Kidzilla. External video and AI privacy and safety requirements still need review before launch.
               </li>
               <li>
                 <strong>Parent-controlled:</strong> You can edit child settings at any time and exit
@@ -190,13 +190,27 @@ export default function ConsentPage() {
               </span>
             </label>
 
+            <label htmlFor="consent-parent-password" className="block font-body text-body font-bold text-ink">
+              Parent account password
+            </label>
+            <input
+              id="consent-parent-password"
+              type="password"
+              autoComplete="off"
+              maxLength={MAX_PASSWORD_LENGTH}
+              disabled={isSubmitting}
+              value={password}
+              onChange={e => { setPassword(e.target.value); setErrorMsg(null); }}
+              placeholder="Enter your password"
+              className="w-full font-body text-body text-ink py-3 px-4 bg-paper border-2 border-ink rounded-sm min-h-[56px] focus-ring"
+            />
             {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
 
             <Button
               type="button"
               variant="primary"
               size="main"
-              disabled={!agreed || isSubmitting}
+              disabled={!agreed || !password.length || isSubmitting}
               onClick={handleAcceptConsent}
               icon={<CheckIcon size={20} />}
               className="w-full"

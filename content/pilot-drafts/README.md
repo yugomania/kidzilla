@@ -24,7 +24,7 @@ node scripts/export-pilot-review.mjs > Kidzilla-Pilot-Educator-Review.md
 
 4. For each of the 30 lessons, use its original media-selection brief to select a primary and a different backup video. Verify actual playback and embedding, child safety, captions, no advertisements/unsafe recommendations in the pilot environment, grade fit and permission/licence. Do not treat search results or a candidate flag as human approval.
 
-5. While any media, curriculum alignment or educator review is pending, keep the entire pack unpublished. No real links, video IDs, learners, secrets or answer keys belong in the public/client bundle. The JSON is deliberately outside `src` and `public`. This exporter is offline and cannot write to Supabase.
+5. While any media, curriculum alignment or educator review is pending, keep the entire pack unpublished. No real links, video IDs, learners, secrets or answer keys belong in the public/client bundle. The JSON is deliberately outside `src` and `public`. This review draft has answer keys visible to repository readers; final approved assessment keys must be managed as private server-side content, not public source. This exporter is offline and cannot write to Supabase.
 
 ## Verification
 

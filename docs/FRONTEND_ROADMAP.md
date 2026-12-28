@@ -386,3 +386,13 @@ Defined in `docs/DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, and `s
 ### 11J.4 — Offline curriculum pilot draft (not published)
 - Added `content/pilot-drafts/primary-1-3-v1.json`: 30 original English/Math lessons for the Primary 1–3 pilot, 60 objectives and 180 draft questions (90 practice/90 assignment) with explanations and all four MVP formats. Every lesson has proposed sequencing and a video-selection brief; all primary/backup media remain null and unapproved.
 - Educator-only Markdown exporter supports review without Supabase, network access, or paid AI; the bank is outside app/public source and has no runtime import, seed or publication route. Local tests verify structural and answer-scoring compatibility including case-insensitive answer behavior. New NERDC detailed grade mapping remains unverified; the official reference index and subject offerings are linked in the pack. Human educator/media review, approved publication schema and staging verification remain required.
+
+
+### 11J.4 remote acceptance
+- Draft PR #11, [CI #62](https://github.com/yugomania/kidzilla/actions/runs/52358028670): **245/245 tests** (31 content checks, 19 live DB), zero vulnerabilities, production build, authenticated browser journey, and responsive previews all passed. Content is still unapproved and unpublished.
+
+### 11J.5 — Verified parental consent recording and renewal (review candidate)
+- Replaced direct application-browser consent creation with a same-origin server route scoped to the verified, unlocked parent. Initial and renewed consent require affirmative agreement plus fresh parent password reauthentication. Version and identity are server-selected; timestamp comes from the database. A read outage does not masquerade as missing consent, wrong password/unavailable/rate-limited auth does not insert a record, and a sequential repeat returns the confirmed existing consent.
+- Browser flow preserves the checkbox and password semantics, distinguishes a status outage from missing consent, and no longer makes unverified claims about external video/AI privacy. The notice remains explicitly placeholder consent copy for legal review.
+- CI browser harness now checks status outage/retry, password denial before insert, current consent, Child Mode denial, historical outdated test record renewal and duplicate-free sequential retry. No real consent or hosted services used.
+- No schema changes. Current database RLS still allows permitted direct parent writes; persisted revocation, durable uniqueness under concurrent renewal, separate learner identity, RLS-level consent enforcement and production legal text require separately approved design/migrations. Do not claim legal or production compliance.
