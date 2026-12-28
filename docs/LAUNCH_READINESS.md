@@ -2,19 +2,19 @@
 
 **Status:** Development review candidates only. No branch merged, no deployment, and no hosted database changes. The approved 11F checkpoint is preserved. This document describes verified development evidence and unresolved launch gates, not a production-readiness claim.
 
-## Current candidate status (post 12C; earlier history below)
+## Current candidate status (13E verified; 14A review candidate)
 
-- [11K.1 consent lifecycle](https://github.com/yugomania/kidzilla/pull/13), [11K.2 durable reconciliation](https://github.com/yugomania/kidzilla/pull/14), and [11K.3 curriculum publication](https://github.com/yugomania/kidzilla/pull/15) were independently verified in disposable CI. No hosted migration was applied.
-- [12A RAG](https://github.com/yugomania/kidzilla/pull/16), [12B offline retrieval benchmark](https://github.com/yugomania/kidzilla/pull/17) and [12C private draft import](https://github.com/yugomania/kidzilla/pull/18) passed CI; at 12C there were 320 tests including 22 database tests and a real authenticated browser journey. The separate private educator pack contains 300 proposed questions for 30 lessons. No actual curriculum approval, official mapping, video approval, real model evaluation, or training has occurred.
-- 12D prepares exact-model approvals, fail-closed usage checks, bounded provider transport and conservative atomic provider budget reservation; 13A adds a default-closed consent rollout gate. Verify each latest draft and exact CI before using it. All work stays in draft branches; main and the hosted environment are unchanged.
-- **Before real child enrollment:** approve the legal consent/guardian verification and privacy design, implement genuinely restricted learner credentials independent of parent JWT, review the exact proposed curriculum, media and child-directed embedding obligations, confirm full isolation and deletion, approve staging with synthetic test accounts, and complete adult-only model evaluation plus provider-level billing and privacy controls. Do not enable production AI or background reconciliation until expressly approved.
+- [13E restricted Child Mode](https://github.com/yugomania/kidzilla/pull/24) passed [CI #82](https://github.com/yugomania/kidzilla/actions/runs/52388697922): 361 tests including 25 database tests, two authenticated browser journeys, production and responsive checks, and 48 offline RAG evaluations. Separate opaque learner credentials, copied parent access/refresh denial, password exit, closed enrollment safety and scoped learner navigation are verified in disposable CI. Hosted flags remain closed.
+- The previous [curriculum publication](https://github.com/yugomania/kidzilla/pull/15), [offline RAG](https://github.com/yugomania/kidzilla/pull/16), [retrieval comparison](https://github.com/yugomania/kidzilla/pull/17), [private educator import](https://github.com/yugomania/kidzilla/pull/18) and [provider budget safeguards](https://github.com/yugomania/kidzilla/pull/19) checkpoints remain integrated. The private 30-lesson/300-question pack is not in Git; exact approval and video review records must be preserved privately and tied to each published revision.
+- [14A staging and adult evaluation](14A_STAGING_AND_ADULT_EVALUATION.md) prepares synthetic-only staging checks and a manual evaluation packet. It does not grant permission to provision hosted staging, apply migrations, publish lessons, call models or train a model.
+- **Before real child enrollment:** complete consent/guardian verification and privacy review, reviewed media and exact curriculum revision publication, hosted synthetic staging and real adult-only model evaluation, plus provider-level billing/data-processing controls. No production enrollment or AI activation yet.
 
 ## Review in a separate checkout
 
 Use Node.js 22 and a new folder rather than overwriting the existing local Kidzilla workspaces or backups:
 
 ```powershell
-git clone --branch feat/12c-private-draft-import --single-branch https://github.com/yugomania/kidzilla.git kidzilla-review
+git clone --branch feat/13e-restricted-child-mode-integration --single-branch https://github.com/yugomania/kidzilla.git kidzilla-review
 cd kidzilla-review
 npm ci
 npm run dev -- --port 3002
@@ -52,7 +52,7 @@ Inspect the visuals and use keyboard Tab/Shift+Tab/Escape. Select a learner or p
 5. Verify admin workflows with synthetic approved/rejected questions and video candidates; confirm manually reviewed video and backup playback. No unreviewed or sample content should be treated as launch-ready.
 6. Capture repeatable tests, not just screenshots, and independently verify the exact candidate SHA in GitHub CI.
 
-## Explicit launch blockers (require separate decisions)
+## Historical launch blockers (11J snapshot; see current candidate status above)
 
 - **Parent Gate authorization:** 11J.2 replaces arithmetic with the current parent’s password verified through an ephemeral Supabase Auth session, also required for the permanent-delete application endpoint. Failed, unavailable or rate-limited verification preserves Child Mode / learner data. Verify this candidate in isolated CI and confirm hosted Auth rate limits before rollout. The active-child cookie and shared parent JWT are still an application-level boundary, not a separate restricted learner identity; direct database authorization, durable per-account attempt controls, password-manager/device policy, and fresh authentication for other sensitive operations remain launch gates.
 - **Consent and data protections:** 11J.5 requires verified parent password for application-level consent recording/renewal, but database-level current-consent enforcement, durable revocation/uniqueness and account deletion remain separate decisions; complete privacy/child-safety/legal review for the pilot.

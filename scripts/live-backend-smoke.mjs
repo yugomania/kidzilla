@@ -120,7 +120,13 @@ try {
   const serverLog = createWriteStream(output+"/11j-local-backend-server.log");
   server = spawn(process.execPath, ["node_modules/next/dist/bin/next","dev","--hostname","127.0.0.1","--port",String(port)], {
     env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL:apiUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY:anonKey,
-      SUPABASE_SERVICE_ROLE_KEY:serviceKey, TUTOR_FREE_TEXT_ENABLED:"false",LEARNER_SESSION_V2_ENABLED:restricted?"true":"false" },
+      SUPABASE_SERVICE_ROLE_KEY:serviceKey, NEXT_PUBLIC_APP_URL:base,
+      TUTOR_FREE_TEXT_ENABLED:"false", TUTOR_CHILD_UI_ENABLED:"false", TUTOR_RAG_ENABLED:"false",
+      TUTOR_PROVIDER:"stub", SCORING_PROVIDER:"stub", GENERATION_PROVIDER:"stub",
+      TUTOR_APPROVED_PROVIDER:"", TUTOR_APPROVED_MODEL:"", TUTOR_PROVIDER_BILLING_APPROVED:"false",
+      TUTOR_REAL_MODEL_EVAL_APPROVED:"false", TUTOR_DAILY_SPEND_CAP_USD:"0", TUTOR_MAX_COST_PER_REQUEST_USD:"0",
+      GEMINI_API_KEY:"", OPENAI_API_KEY:"", HUGGINGFACE_API_KEY:"", YOUTUBE_API_KEY:"", LOCAL_LLM_BASE_URL:"",
+      CRON_SECRET:"", LEARNER_SESSION_V2_ENABLED:restricted?"true":"false" },
     stdio:["ignore","pipe","pipe"],
   });
   server.stdout.pipe(serverLog,{end:false}); server.stderr.pipe(serverLog,{end:false});
@@ -309,6 +315,23 @@ try {
   await page.getByText("Lessons Completed",{exact:true}).first().waitFor({timeout:30_000});
   assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
   if(restricted)assert.ok((await parentContext.cookies()).some(c=>/^sb-.+-auth-token(?:\.\d+)?$/.test(c.name)),"fresh parent Auth cookie after verified exit");
+  if(restricted){
+    // Replay the exact earlier learner bearer from an independent HTTP client.
+    // A successful parent exit must revoke it server-side, not only delete the
+    // browser cookie. The old parent session must still be locked.
+    const staleHeaders={cookie:activeCookieName+"="+cookie.value};
+    const staleNav=await fetch(base+"/api/child/navigation?view=home",{headers:staleHeaders,redirect:"manual"});
+    assert.ok([401,403].includes(staleNav.status),"consumed learner credential denies navigation in another client");
+    const staleExit=await fetch(base+"/api/family/exit-child-mode",{
+      method:"POST",headers:{...staleHeaders,origin:base,host:"127.0.0.1:"+port,"content-type":"application/json"},
+      body:JSON.stringify({password}),redirect:"manual",
+    });
+    assert.ok([401,403].includes(staleExit.status),"consumed learner credential denies repeated exit");
+    assert.ok(!/sb-.+-auth-token/i.test(staleExit.headers.get("set-cookie")??""),"stale exit must not release fresh parent credentials");
+    const oldParentReplay=await fetch(apiUrl+"/rest/v1/parents?select=id",{headers:{apikey:anonKey,authorization:"Bearer "+oldSession.access_token}});
+    assert.ok(!oldParentReplay.ok||(await oldParentReplay.json()).length===0,"parent unlock never releases the old Auth lock");
+    console.log("PASS consumed learner token cannot be replayed or unlock another client; old parent Auth lock persists");
+  }
   console.log("PASS canonical Sticker Book; wrong-password gate denied and valid password unlocks Parent Mode");
   // Exercise actual password-protected withdrawal and renewal through the
   // parent UI, preserving historical consent instead of deleting it.
