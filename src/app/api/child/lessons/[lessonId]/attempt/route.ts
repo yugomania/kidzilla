@@ -1,3 +1,4 @@
+import { isSameOriginMutation } from "@/lib/request-origin";
 import { type NextRequest } from "next/server";
 import { noStoreJson, requireEligibleChildLesson } from "@/lib/supabase/child-access";
 import {
@@ -11,7 +12,7 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ lessonId: string }> }
 ) {
-  if (request.headers.get("origin") !== request.nextUrl.origin) {
+  if (!isSameOriginMutation(request)) {
     return noStoreJson({ error: "Invalid request origin.", code: "INVALID_ORIGIN" }, 403);
   }
 

@@ -164,7 +164,12 @@ try {
   assert.equal(bundle.status,200);
   assert.ok([...bundle.data.lesson.practiceQuestions,...bundle.data.lesson.assignmentQuestions].every(q=>q.correctAnswer===""&&q.explanation===""));
   await page.goto(base+`/child/lesson/${lesson1}`,{waitUntil:"networkidle"});
+  const startResponse = page.waitForResponse(r => r.url().endsWith("/transition") && r.request().method() === "POST");
   await button(page,"Start & Watch Video").click();
+  const started = await startResponse;
+  const startedData = await started.json();
+  assert.equal(started.status(),200,"start lesson response: "+String(startedData.code || "ok"));
+  assert.equal(startedData.nextStep,"watching");
   // The external video is intentionally blocked. This verifies the state
   // transition and completion path only, not actual playback or media quality.
   await button(page,"I Finished Watching").click();

@@ -1,3 +1,4 @@
+import { isSameOriginMutation } from "@/lib/request-origin";
 import { type NextRequest } from "next/server";
 import { createServiceRoleClient } from "@/lib/supabase/admin-auth";
 import { noStoreJson, requireEligibleChildLesson } from "@/lib/supabase/child-access";
@@ -6,7 +7,7 @@ import { processTutorHintRequest, ProviderConfigurationError } from "@/modules/t
 
 export async function POST(request: NextRequest) {
   try {
-    if (request.headers.get("origin") !== request.nextUrl.origin) {
+    if (!isSameOriginMutation(request)) {
       return noStoreJson({ error: "Invalid request origin." }, 403);
     }
 
