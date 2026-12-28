@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Card, EmptyState, FeedbackBanner } from "@/components/design";
+import { ButtonLink, Button, Card, EmptyState, FeedbackBanner } from "@/components/design";
 import { ArrowLeftIcon, CheckIcon, CloseIcon, PlayIcon, PlusIcon } from "@/components/icons";
 import { parseTapToMatchPairs, type QuestionType } from "@/modules/assessment";
 import type { QuestionRow } from "@/types/database.types";
@@ -345,16 +344,12 @@ export default function AdminQuestionsPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Link href="/admin/content">
-            <Button type="button" variant="secondary">
-              Content Queue
-            </Button>
-          </Link>
-          <Link href="/family">
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
-              Family Hub
-            </Button>
-          </Link>
+          <ButtonLink href="/admin/content" variant="secondary">
+            Content Queue
+          </ButtonLink>
+          <ButtonLink href="/family" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
+            Family Hub
+          </ButtonLink>
         </div>
       </header>
 

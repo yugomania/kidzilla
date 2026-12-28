@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Card, EmptyState, FeedbackBanner } from "@/components/design";
+import { ButtonLink, Button, Card, EmptyState, FeedbackBanner } from "@/components/design";
 import { ArrowLeftIcon, RefreshIcon } from "@/components/icons";
 import type {
   AIProviderId,
@@ -139,21 +138,15 @@ export default function AdminTutorPage() {
           >
             Run 90-Day Purge
           </Button>
-          <Link href="/admin/questions">
-            <Button type="button" variant="secondary">
-              Questions Queue
-            </Button>
-          </Link>
-          <Link href="/admin/content">
-            <Button type="button" variant="secondary">
-              Content Queue
-            </Button>
-          </Link>
-          <Link href="/family">
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
-              Family Hub
-            </Button>
-          </Link>
+          <ButtonLink href="/admin/questions" variant="secondary">
+            Questions Queue
+          </ButtonLink>
+          <ButtonLink href="/admin/content" variant="secondary">
+            Content Queue
+          </ButtonLink>
+          <ButtonLink href="/family" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
+            Family Hub
+          </ButtonLink>
         </div>
       </header>
 

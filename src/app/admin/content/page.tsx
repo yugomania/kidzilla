@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Card, EmptyState, FeedbackBanner } from "@/components/design";
+import { ButtonLink, Button, Card, EmptyState, FeedbackBanner } from "@/components/design";
 import {
   ArrowLeftIcon,
   CheckIcon,
@@ -394,16 +393,12 @@ export default function AdminContentQueuePage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Link href="/admin/questions">
-            <Button type="button" variant="secondary">
-              Question Queue
-            </Button>
-          </Link>
-          <Link href="/family">
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
-              Family Hub
-            </Button>
-          </Link>
+          <ButtonLink href="/admin/questions" variant="secondary">
+            Question Queue
+          </ButtonLink>
+          <ButtonLink href="/family" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
+            Family Hub
+          </ButtonLink>
         </div>
       </header>
 

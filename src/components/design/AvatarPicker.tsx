@@ -132,8 +132,8 @@ export interface AvatarPickerProps {
 
 export function AvatarPicker({ selectedId, onSelect, className = "" }: AvatarPickerProps) {
   return (
-    <div className={`grid grid-cols-4 gap-3 w-full ${className}`} role="radiogroup" aria-label="Choose your avatar">
-      {AVATAR_PALETTE_OPTIONS.map((av) => {
+    <div className={`grid grid-cols-2 sm:grid-cols-4 gap-3 w-full ${className}`} role="radiogroup" aria-label="Choose your avatar">
+      {AVATAR_PALETTE_OPTIONS.map((av, index) => {
         const isSelected = selectedId === av.id;
         return (
           <button
@@ -141,6 +141,19 @@ export function AvatarPicker({ selectedId, onSelect, className = "" }: AvatarPic
             type="button"
             role="radio"
             aria-checked={isSelected}
+            tabIndex={isSelected || (index === 0 && !AVATAR_PALETTE_OPTIONS.some(item => item.id === selectedId)) ? 0 : -1}
+            onKeyDown={(event) => {
+              const total = AVATAR_PALETTE_OPTIONS.length;
+              let next: number | null = null;
+              if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % total;
+              if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index + total - 1) % total;
+              if (event.key === "Home") next = 0;
+              if (event.key === "End") next = total - 1;
+              if (next === null) return;
+              event.preventDefault();
+              onSelect(AVATAR_PALETTE_OPTIONS[next].id);
+              event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+            }}
             onClick={() => onSelect(av.id)}
             className={`min-h-[64px] min-w-[48px] p-2.5 rounded-md border-3 border-ink flex flex-col items-center justify-center gap-1 transition-all focus-ring select-none cursor-pointer ${
               isSelected

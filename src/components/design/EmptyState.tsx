@@ -1,7 +1,6 @@
 import React from "react";
-import Link from "next/link";
 import { Card } from "./Card";
-import { Button } from "./Button";
+import { Button, ButtonLink } from "./Button";
 
 export interface EmptyStateProps {
   title: string;
@@ -37,9 +36,7 @@ export function EmptyState({
         <p className="font-body text-body text-ink-soft text-center">{description}</p>
       </div>
       {actionLabel && actionHref && (
-        <Link href={actionHref}>
-          <Button variant="primary">{actionLabel}</Button>
-        </Link>
+        <ButtonLink href={actionHref} variant="primary">{actionLabel}</ButtonLink>
       )}
       {actionLabel && !actionHref && onAction && (
         <Button variant="primary" onClick={onAction}>

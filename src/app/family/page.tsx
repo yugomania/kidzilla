@@ -2,9 +2,9 @@
 
 import styles from "@/app/onboarding/onboarding.module.css";
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ButtonLink,
   AVATAR_PALETTE_OPTIONS,
   Button,
   Card,
@@ -259,31 +259,21 @@ export default function FamilyDashboardPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Link href="/dashboard">
-              <Button type="button" variant="primary">
-                Parent Dashboard
-              </Button>
-            </Link>
+            <ButtonLink href="/dashboard" variant="primary">
+              Parent Dashboard
+            </ButtonLink>
             {isAdmin && (
               <>
-                <Link href="/admin/curriculum">
-                  <Button type="button" variant="secondary">Admin Curriculum</Button>
-                </Link>
-                <Link href="/admin/content">
-                  <Button type="button" variant="secondary">
-                    Admin Content Queue
-                  </Button>
-                </Link>
-                <Link href="/admin/questions">
-                  <Button type="button" variant="secondary">
-                    Admin Questions
-                  </Button>
-                </Link>
-                <Link href="/admin/tutor">
-                  <Button type="button" variant="secondary">
-                    Admin Tutor Monitor
-                  </Button>
-                </Link>
+                <ButtonLink href="/admin/curriculum" variant="secondary">Admin Curriculum</ButtonLink>
+                <ButtonLink href="/admin/content" variant="secondary">
+                  Admin Content Queue
+                </ButtonLink>
+                <ButtonLink href="/admin/questions" variant="secondary">
+                  Admin Questions
+                </ButtonLink>
+                <ButtonLink href="/admin/tutor" variant="secondary">
+                  Admin Tutor Monitor
+                </ButtonLink>
               </>
             )}
             <Button type="button" variant="secondary" onClick={handleSignOut}>
@@ -305,11 +295,14 @@ export default function FamilyDashboardPage() {
               Adding children is locked until you accept the parental consent form (
               {CURRENT_CONSENT_VERSION}).
             </p>
-            <Link href="/onboarding/consent" className="block">
-              <Button type="button" variant="primary" size="main" className={styles.action}>
-                Review &amp; Accept Consent
-              </Button>
-            </Link>
+            <ButtonLink
+              href="/onboarding/consent"
+              variant="primary"
+              size="main"
+              className={["block", styles.action].filter(Boolean).join(" ")}
+            >
+              Review &amp; Accept Consent
+            </ButtonLink>
           </Card>
         )}
 

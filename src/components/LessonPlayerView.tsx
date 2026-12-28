@@ -2,7 +2,6 @@
 
 import React from "react";
 import Image from "next/image";
-import Link from "next/link";
 import Mascot from "@/components/Mascot";
 import OwlTutor, { type OwlTutorMode, type OwlTutorReply } from "@/components/OwlTutor";
 import YouTubePlayer from "@/components/YouTubePlayer";
@@ -10,6 +9,7 @@ import QuestionCard, { type AnswerSubmissionResult } from "@/components/Question
 import DailyLimitScreen from "@/components/DailyLimitScreen";
 import ConsentRenewalRequiredScreen from "@/components/ConsentRenewalRequiredScreen";
 import {
+  ButtonLink,
   Button,
   Card,
   FeedbackBanner,
@@ -169,11 +169,9 @@ export default function LessonPlayerView({
     return (
       <div data-density={density} className={`${styles.shell} bg-treehouse-pattern`}>
         <main className={styles.content}>
-          <Link href={backToSubjectsHref}>
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
-              Back to Subjects
-            </Button>
-          </Link>
+          <ButtonLink href={backToSubjectsHref} variant="secondary" icon={<ArrowLeftIcon size={20} />}>
+            Back to Subjects
+          </ButtonLink>
           <Card variant="cream" className={styles.panel}>
             <div className="space-y-2">
               <h1 className="font-heading text-h1 text-ink">Connection hiccup</h1>
@@ -204,11 +202,9 @@ export default function LessonPlayerView({
     return (
       <div data-density={density} className={`${styles.shell} bg-treehouse-pattern`}>
         <main className={styles.content}>
-          <Link href={backToSubjectsHref}>
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
-              Back to Subjects
-            </Button>
-          </Link>
+          <ButtonLink href={backToSubjectsHref} variant="secondary" icon={<ArrowLeftIcon size={20} />}>
+            Back to Subjects
+          </ButtonLink>
           <Card variant="sun-tint" className={styles.panel}>
             <div className={styles.welcomeStrip}>
               <Mascot variant="owl" className={styles.character} sizes="96px" />
@@ -242,11 +238,9 @@ export default function LessonPlayerView({
     return (
       <div data-density={density} className={`${styles.shell} bg-treehouse-pattern`}>
         <main className={styles.content}>
-          <Link href={backToSubjectsHref}>
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
-              Back to Subjects
-            </Button>
-          </Link>
+          <ButtonLink href={backToSubjectsHref} variant="secondary" icon={<ArrowLeftIcon size={20} />}>
+            Back to Subjects
+          </ButtonLink>
           <Card variant="sun-tint" className={styles.panel}>
             <div className={styles.welcomeStrip}>
               <Mascot variant="dinosaur" className={styles.character} sizes="96px" />
@@ -258,17 +252,15 @@ export default function LessonPlayerView({
                 </p>
               </div>
             </div>
-            <Link href={backToSubjectsHref}>
-              <Button
-                type="button"
-                variant="primary"
-                size="main"
-                icon={<ArrowRightIcon size={22} />}
-                className={styles.primaryAction}
-              >
-                Go to Subject Rooms
-              </Button>
-            </Link>
+            <ButtonLink
+              href={backToSubjectsHref}
+              variant="primary"
+              size="main"
+              icon={<ArrowRightIcon size={22} />}
+              className={styles.primaryAction}
+            >
+              Go to Subject Rooms
+            </ButtonLink>
           </Card>
         </main>
       </div>
@@ -298,11 +290,9 @@ export default function LessonPlayerView({
       <main className={styles.content}>
         {/* Top Navigation & Stage Status */}
         <header className={styles.header}>
-          <Link href={resolvedBackToLessons}>
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
-              Lessons
-            </Button>
-          </Link>
+          <ButtonLink href={resolvedBackToLessons} variant="secondary" icon={<ArrowLeftIcon size={20} />}>
+            Lessons
+          </ButtonLink>
 
           <div className={styles.stepStatus}>
             <span className={styles.stepPill}>
@@ -788,16 +778,9 @@ export default function LessonPlayerView({
                     {nextRecommendedLesson.title}
                   </h2>
                 </div>
-                <Link href={nextRecommendedLesson.href}>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="main"
-                    icon={<ArrowRightIcon size={22} />}
-                  >
-                    Start Next Lesson
-                  </Button>
-                </Link>
+                <ButtonLink href={nextRecommendedLesson.href} variant="primary" size="main" icon={<ArrowRightIcon size={22} />}>
+                  Start Next Lesson
+                </ButtonLink>
               </div>
             ) : (
               <div className={styles.nextLessonCard}>
@@ -813,28 +796,24 @@ export default function LessonPlayerView({
             )}
 
             <div className={styles.completeActions}>
-              <Link href={stickersHref}>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="main"
-                  icon={<StarIcon size={22} />}
-                  className={styles.primaryAction}
-                >
-                  Open Sticker Book
-                </Button>
-              </Link>
-              <Link href={resolvedBackToLessons}>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="main"
-                  icon={<ArrowLeftIcon size={22} />}
-                  className="w-full min-h-[60px]"
-                >
-                  Back to Lessons
-                </Button>
-              </Link>
+              <ButtonLink
+                href={stickersHref}
+                variant="primary"
+                size="main"
+                icon={<StarIcon size={22} />}
+                className={styles.primaryAction}
+              >
+                Open Sticker Book
+              </ButtonLink>
+              <ButtonLink
+                href={resolvedBackToLessons}
+                variant="secondary"
+                size="main"
+                icon={<ArrowLeftIcon size={22} />}
+                className="w-full min-h-[60px]"
+              >
+                Back to Lessons
+              </ButtonLink>
             </div>
           </section>
         )}

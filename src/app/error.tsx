@@ -1,9 +1,8 @@
 "use client";
 
 import React from "react";
-import Link from "next/link";
 import Mascot from "@/components/Mascot";
-import { Button, Card } from "@/components/design";
+import { ButtonLink, Button, Card } from "@/components/design";
 import { ArrowLeftIcon, RefreshIcon } from "@/components/icons";
 
 export default function GlobalError({
@@ -28,11 +27,9 @@ export default function GlobalError({
           <Button variant="primary" icon={<RefreshIcon size={20} />} onClick={() => reset()}>
             Try Again
           </Button>
-          <Link href="/">
-            <Button variant="secondary" icon={<ArrowLeftIcon size={20} />}>
-              Go Home
-            </Button>
-          </Link>
+          <ButtonLink href="/" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
+            Go Home
+          </ButtonLink>
         </div>
       </Card>
     </main>

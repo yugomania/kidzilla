@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { useModalFocus } from "@/components/accessibility/useModalFocus";
 import { Button, Card, FeedbackBanner } from "@/components/design";
 import { CloseIcon, LockIcon, RefreshIcon } from "@/components/icons";
 import {
@@ -30,6 +31,10 @@ export default function ParentGateModal({
   const [errorMsg, setErrorMsg] = useState("");
   const pending = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { dialogRef, onDialogKeyDown } = useModalFocus({
+    open: isOpen && Boolean(challenge), onClose: onCancel,
+    busy: isSubmitting, initialFocusSelector: "#parent-gate-answer",
+  });
 
   const refreshChallenge = () => {
     setChallenge(generateParentGateChallenge());
@@ -85,11 +90,15 @@ export default function ParentGateModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/60"
+      ref={dialogRef}
+      onKeyDown={onDialogKeyDown}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="parent-gate-title"
+      aria-busy={isSubmitting}
     >
-      <Card variant="paper" isParentMode className="w-full max-w-md space-y-4">
+      <Card variant="paper" isParentMode className="w-full max-w-md max-h-[92vh] overflow-y-auto space-y-4">
         <div className="flex items-center justify-between pb-3 border-b-2 border-ink/20">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-sm bg-sun-tint border-2 border-ink flex items-center justify-center shrink-0">
@@ -146,8 +155,7 @@ export default function ParentGateModal({
                 setErrorMsg("");
               }}
               placeholder="Enter answer"
-              autoFocus
-              className="w-full text-center font-body text-math text-ink py-3 px-4 bg-cream border-2 border-ink rounded-sm min-h-[56px] focus-ring"
+                className="w-full text-center font-body text-math text-ink py-3 px-4 bg-cream border-2 border-ink rounded-sm min-h-[56px] focus-ring"
             />
           </div>
 

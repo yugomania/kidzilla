@@ -29,7 +29,7 @@ try {
     // an authenticated browser happens to open the preview.
     await page.route("**/api/child/**", route => route.abort());
     await page.route("**/api/family/**", route => route.abort());
-    const response = await page.goto(base + "/preview/rewards", { waitUntil: "domcontentloaded" });
+    const response = await page.goto(base + "/preview/rewards", { waitUntil: "networkidle" });
     assert.equal(response.status(), 200);
     await waitForTitle(page, "Zainab's Sticker Book");
     assert.equal(await page.locator("li[data-earned=true]").count(), 2);

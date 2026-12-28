@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import QuestionCard from "@/components/QuestionCard";
-import { Button } from "@/components/design";
+import { ButtonLink, Button } from "@/components/design";
 import { ArrowLeftIcon } from "@/components/icons";
 import { evaluateAnswer } from "@/modules/assessment";
 import { PREVIEW_QUESTIONS } from "../fixtures";
@@ -17,11 +16,9 @@ export default function PreviewAssessmentPage() {
     <main className="min-h-screen w-full bg-cream px-4 sm:px-6 py-8">
       <div className="w-full max-w-[780px] mx-auto space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <Link href="/preview">
-            <Button variant="secondary" icon={<ArrowLeftIcon size={20} />}>
-              Preview Index
-            </Button>
-          </Link>
+          <ButtonLink href="/preview" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
+            Preview Index
+          </ButtonLink>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"

@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
-import { Button, Card } from "@/components/design";
+import { ButtonLink, Button, Card } from "@/components/design";
 import { ArrowLeftIcon, CheckIcon } from "@/components/icons";
 import { PREVIEW_ADMIN_QUEUE } from "../fixtures";
 
@@ -24,11 +23,9 @@ export default function PreviewAdminPage() {
             Synthetic read-only preview of Content Queue, Question Bank Review, and Tutor Monitor.
           </p>
         </div>
-        <Link href="/preview">
-          <Button variant="secondary" icon={<ArrowLeftIcon size={18} />}>
-            Preview Index
-          </Button>
-        </Link>
+        <ButtonLink href="/preview" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
+          Preview Index
+        </ButtonLink>
       </header>
 
       <div className="flex flex-wrap gap-2" role="group" aria-label="Admin consoles">

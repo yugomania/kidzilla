@@ -16,7 +16,7 @@ try {
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (new URL(request.url()).pathname.startsWith("/api/admin/")) liveRequests.push(request.url()); });
     await page.route("**/api/admin/**", route => route.abort());
-    const response = await page.goto(base + "/preview/curriculum", { waitUntil: "domcontentloaded" });
+    const response = await page.goto(base + "/preview/curriculum", { waitUntil: "networkidle" });
     assert.equal(response.status(), 200);
     await page.getByRole("heading", { name: "Pilot Curriculum Readiness", exact: true }).waitFor();
     const cards = page.locator("li[data-checklist-complete]");

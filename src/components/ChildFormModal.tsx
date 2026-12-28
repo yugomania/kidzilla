@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { useModalFocus } from "@/components/accessibility/useModalFocus";
 import { AvatarPicker, Button, Card, FeedbackBanner } from "@/components/design";
 import { CheckIcon, CloseIcon } from "@/components/icons";
 import {
@@ -45,6 +46,11 @@ export default function ChildFormModal({
   const [dailyTimeLimitMinutes, setDailyTimeLimitMinutes] = useState(20);
   const [errorMsg, setErrorMsg] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const saveInFlight = useRef(false);
+  const { dialogRef, onDialogKeyDown } = useModalFocus({
+    open: isOpen, onClose, busy: isSaving,
+    initialFocusSelector: "#child-first-name",
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -86,6 +92,7 @@ export default function ChildFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saveInFlight.current) return;
     setErrorMsg("");
 
     try {
@@ -99,6 +106,7 @@ export default function ChildFormModal({
         dailyTimeLimitMinutes,
       });
 
+      saveInFlight.current = true;
       setIsSaving(true);
       await onSave({
         firstName: firstName.trim(),
@@ -112,6 +120,7 @@ export default function ChildFormModal({
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to save child profile.");
     } finally {
+      saveInFlight.current = false;
       setIsSaving(false);
     }
   };
@@ -119,9 +128,13 @@ export default function ChildFormModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/60"
+      ref={dialogRef}
+      onKeyDown={onDialogKeyDown}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="child-modal-title"
+      aria-busy={isSaving}
     >
       <Card
         variant="paper"
@@ -136,6 +149,7 @@ export default function ChildFormModal({
             type="button"
             variant="quiet"
             onClick={onClose}
+            disabled={isSaving}
             aria-label="Close child profile modal"
             className="min-h-[48px] px-3"
           >
@@ -177,7 +191,7 @@ export default function ChildFormModal({
             <span className="block font-heading text-caption uppercase tracking-wider text-ink">
               School Grade
             </span>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="School grade">
               {GRADE_OPTIONS.map((g) => {
                 const isSelected = gradeLevel === g.code;
                 return (
@@ -185,6 +199,7 @@ export default function ChildFormModal({
                     key={g.code}
                     type="button"
                     onClick={() => handleGradeChange(g.code)}
+                    aria-pressed={isSelected}
                     className={`min-h-[56px] p-2.5 rounded-sm border-2 border-ink text-center focus-ring cursor-pointer ${
                       isSelected ? "bg-sun shadow-sm" : "bg-cream hover:bg-sun-tint"
                     }`}
@@ -213,13 +228,14 @@ export default function ChildFormModal({
 
             <div className="space-y-2">
               <span className="block font-heading text-caption text-ink">English Level</span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2" role="group" aria-label="English working level">
                 {GRADE_OPTIONS.map((g) => {
                   const isSelected = englishLevel === g.code;
                   return (
                     <button
                       key={`eng-${g.code}`}
                       type="button"
+                      aria-pressed={isSelected}
                       onClick={() => {
                         setEnglishLevel(g.code);
                         setEnglishCustomized(true);
@@ -237,13 +253,14 @@ export default function ChildFormModal({
 
             <div className="space-y-2">
               <span className="block font-heading text-caption text-ink">Mathematics Level</span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2" role="group" aria-label="Mathematics working level">
                 {GRADE_OPTIONS.map((g) => {
                   const isSelected = mathLevel === g.code;
                   return (
                     <button
                       key={`math-${g.code}`}
                       type="button"
+                      aria-pressed={isSelected}
                       onClick={() => {
                         setMathLevel(g.code);
                         setMathCustomized(true);
@@ -265,7 +282,7 @@ export default function ChildFormModal({
             <span className="block font-heading text-caption uppercase tracking-wider text-ink">
               Daily Time Limit
             </span>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="group" aria-label="Daily time limit">
               {[15, 20, 30, 45].map((mins) => {
                 const isSelected = dailyTimeLimitMinutes === mins;
                 return (
@@ -273,6 +290,7 @@ export default function ChildFormModal({
                     key={mins}
                     type="button"
                     onClick={() => setDailyTimeLimitMinutes(mins)}
+                    aria-pressed={isSelected}
                     className={`min-h-[48px] px-2 py-2 rounded-sm border-2 border-ink font-heading text-caption text-ink focus-ring cursor-pointer ${
                       isSelected ? "bg-sun shadow-sm" : "bg-cream hover:bg-sun-tint"
                     }`}
@@ -287,7 +305,7 @@ export default function ChildFormModal({
           {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
 
           <div className="flex gap-3 pt-1">
-            <Button type="button" variant="secondary" onClick={onClose} className="flex-1">
+            <Button type="button" variant="secondary" onClick={onClose} disabled={isSaving} className="flex-1">
               Cancel
             </Button>
             <Button

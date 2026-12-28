@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import Mascot from "@/components/Mascot";
 import ChildNavBar from "@/components/ChildNavBar";
 import ParentGateModal from "@/components/ParentGateModal";
 import DailyLimitScreen from "@/components/DailyLimitScreen";
 import {
+  ButtonLink,
   Button,
   Card,
   EmptyState,
@@ -209,11 +209,9 @@ export default function ChildSubjectView({
 
         {/* Room Top Bar */}
         <div className={styles.topBar}>
-          <Link href={routes.home}>
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
-              Back to Home
-            </Button>
-          </Link>
+          <ButtonLink href={routes.home} variant="secondary" icon={<ArrowLeftIcon size={20} />}>
+            Back to Home
+          </ButtonLink>
 
           <StatusBadge tone="warning">Working Level: {levelLabel}</StatusBadge>
         </div>
@@ -417,17 +415,15 @@ export default function ChildSubjectView({
                                 </Button>
                               </>
                             ) : (
-                              <Link href={routes.lessonHref(lesson.id)} className="block">
-                                <Button
-                                  type="button"
-                                  variant={isAvailable ? "primary" : "secondary"}
-                                  size="main"
-                                  icon={<PlayIcon size={20} />}
-                                  className={styles.lessonAction}
-                                >
-                                  {isDone ? "Play Lesson Again" : "Start Lesson"}
-                                </Button>
-                              </Link>
+                              <ButtonLink
+                                href={routes.lessonHref(lesson.id)}
+                                variant={isAvailable ? "primary" : "secondary"}
+                                size="main"
+                                icon={<PlayIcon size={20} />}
+                                className={styles.lessonAction}
+                              >
+                                {isDone ? "Play Lesson Again" : "Start Lesson"}
+                              </ButtonLink>
                             )}
                           </div>
                         </article>

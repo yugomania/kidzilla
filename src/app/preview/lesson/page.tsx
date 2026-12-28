@@ -196,13 +196,13 @@ export default function PreviewLessonPage() {
             <div className="flex flex-wrap items-center gap-2">
               <Link
                 href="/preview/assessment"
-                className="underline font-heading text-caption text-ink"
+                className="inline-flex items-center min-h-[48px] px-2 rounded-sm underline font-heading text-caption text-ink focus-ring"
               >
                 Assessment Preview
               </Link>
               <Link
                 href="/preview"
-                className="underline font-heading text-caption text-ink"
+                className="inline-flex items-center min-h-[48px] px-2 rounded-sm underline font-heading text-caption text-ink focus-ring"
               >
                 All Previews
               </Link>

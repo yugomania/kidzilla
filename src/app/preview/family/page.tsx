@@ -1,11 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import styles from "@/app/onboarding/onboarding.module.css";
 import ChildFormModal from "@/components/ChildFormModal";
 import ParentGateModal from "@/components/ParentGateModal";
-import { AVATAR_PALETTE_OPTIONS, Button, Card, FeedbackBanner } from "@/components/design";
+import { ButtonLink, AVATAR_PALETTE_OPTIONS, Button, Card, FeedbackBanner } from "@/components/design";
 import { LockIcon, PlayIcon, PlusIcon } from "@/components/icons";
 import type { ChildProfile } from "@/modules/identity";
 import { PREVIEW_CHILDREN, PREVIEW_PARENT } from "../fixtures";
@@ -29,9 +28,7 @@ export default function PreviewFamilyPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link href="/preview/parent-dashboard">
-              <Button variant="secondary">Parent Dashboard</Button>
-            </Link>
+            <ButtonLink href="/preview/parent-dashboard" variant="secondary">Parent Dashboard</ButtonLink>
             <Button
               variant="secondary"
               icon={<LockIcon size={18} />}
@@ -106,11 +103,14 @@ export default function PreviewFamilyPage() {
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Link href="/preview/child-home" className="flex-1">
-                      <Button variant="primary" icon={<PlayIcon size={18} />} className="w-full">
-                        Enter Child Mode
-                      </Button>
-                    </Link>
+                    <ButtonLink
+                      href="/preview/child-home"
+                      variant="primary"
+                      icon={<PlayIcon size={18} />}
+                      className={["flex-1", "w-full"].filter(Boolean).join(" ")}
+                    >
+                      Enter Child Mode
+                    </ButtonLink>
                     <Button
                       variant="secondary"
                       onClick={() => {

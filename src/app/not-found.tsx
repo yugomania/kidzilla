@@ -1,7 +1,6 @@
 import React from "react";
-import Link from "next/link";
 import Mascot from "@/components/Mascot";
-import { Button, Card } from "@/components/design";
+import { ButtonLink, Card } from "@/components/design";
 import { ArrowLeftIcon } from "@/components/icons";
 
 export default function NotFound() {
@@ -20,11 +19,9 @@ export default function NotFound() {
             Let&apos;s head back to the Kidzilla treehouse so you can keep exploring.
           </p>
         </div>
-        <Link href="/">
-          <Button variant="primary" size="main" icon={<ArrowLeftIcon size={20} />}>
-            Back to Kidzilla Home
-          </Button>
-        </Link>
+        <ButtonLink href="/" variant="primary" size="main" icon={<ArrowLeftIcon size={20} />}>
+          Back to Kidzilla Home
+        </ButtonLink>
       </Card>
     </main>
   );

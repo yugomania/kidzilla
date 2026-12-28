@@ -8,6 +8,7 @@ import ChildNavBar from "@/components/ChildNavBar";
 import ParentGateModal from "@/components/ParentGateModal";
 import DailyLimitScreen from "@/components/DailyLimitScreen";
 import {
+  ButtonLink,
   AVATAR_PALETTE_OPTIONS,
   Button,
   Card,
@@ -296,11 +297,9 @@ export default function ChildHomeView({
               Visit My Achievements to admire your stickers, or ask a grown-up to adjust your time.
             </p>
             <div className="flex flex-wrap gap-3">
-              <Link href={routes.achievements}>
-                <Button type="button" variant="primary" icon={<StarIcon size={20} />}>
-                  Open My Achievements
-                </Button>
-              </Link>
+              <ButtonLink href={routes.achievements} variant="primary" icon={<StarIcon size={20} />}>
+                Open My Achievements
+              </ButtonLink>
               <Button
                 type="button"
                 variant="secondary"
@@ -377,16 +376,14 @@ export default function ChildHomeView({
                     Come Back Tomorrow
                   </Button>
                 ) : (
-                  <Link href={routes.lessonHref(continueTarget.lesson.id)}>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="main"
-                      icon={<PlayIcon size={20} />}
-                    >
-                      Start Next Lesson
-                    </Button>
-                  </Link>
+                  <ButtonLink
+                    href={routes.lessonHref(continueTarget.lesson.id)}
+                    variant="primary"
+                    size="main"
+                    icon={<PlayIcon size={20} />}
+                  >
+                    Start Next Lesson
+                  </ButtonLink>
                 )}
               </div>
             </div>
@@ -403,11 +400,9 @@ export default function ChildHomeView({
                     below to replay a favourite lesson or visit My Achievements.
                   </p>
                 </div>
-                <Link href={routes.achievements}>
-                  <Button type="button" variant="primary" size="main" icon={<StarIcon size={20} />}>
-                    See My Stickers
-                  </Button>
-                </Link>
+                <ButtonLink href={routes.achievements} variant="primary" size="main" icon={<StarIcon size={20} />}>
+                  See My Stickers
+                </ButtonLink>
               </div>
             </div>
           )}

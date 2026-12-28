@@ -2,7 +2,9 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useModalFocus } from "@/components/accessibility/useModalFocus";
 import {
+  ButtonLink,
   AVATAR_PALETTE_OPTIONS,
   Button,
   Card,
@@ -142,6 +144,14 @@ export default function ParentDashboardView({
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
   const deleteInFlightRef = useRef(false);
+  const closeDeleteDialog = () => {
+    setDeleteTargetChild(null);
+    setDeleteConfirmText("");
+  };
+  const { dialogRef: deleteDialogRef, onDialogKeyDown: onDeleteDialogKeyDown } = useModalFocus({
+    open: Boolean(deleteTargetChild), onClose: closeDeleteDialog,
+    busy: isDeleting, initialFocusSelector: "[data-dialog-cancel]",
+  });
 
   const selectedChild = useMemo(
     () => childrenData.find((c) => c.childId === selectedChildId) ?? childrenData[0] ?? null,
@@ -371,11 +381,9 @@ export default function ParentDashboardView({
                   Add Child
                 </Button>
               ) : (
-                <Link href="/onboarding/consent">
-                  <Button type="button" variant="primary" icon={<LockIcon size={18} />}>
-                    Complete Consent
-                  </Button>
-                </Link>
+                <ButtonLink href="/onboarding/consent" variant="primary" icon={<LockIcon size={18} />}>
+                  Complete Consent
+                </ButtonLink>
               )}
             </div>
           </header>
@@ -962,11 +970,9 @@ export default function ParentDashboardView({
                   ? `Parental consent is recorded (version ${consentVersion ?? "current"}). Child profiles require active consent before creation.`
                   : "Consent has not been recorded yet. Complete consent to add child profiles."}
               </p>
-              <Link href="/onboarding/consent">
-                <Button type="button" variant="secondary" icon={<LockIcon size={18} />}>
-                  {hasConsent ? "Review Consent Terms" : "Complete Consent"}
-                </Button>
-              </Link>
+              <ButtonLink href="/onboarding/consent" variant="secondary" icon={<LockIcon size={18} />}>
+                {hasConsent ? "Review Consent Terms" : "Complete Consent"}
+              </ButtonLink>
             </div>
 
             {/* Account & Child Limit Settings */}
@@ -1066,9 +1072,13 @@ export default function ParentDashboardView({
       {deleteTargetChild && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/60"
+          ref={deleteDialogRef}
+          onKeyDown={onDeleteDialogKeyDown}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-child-title"
+          aria-busy={isDeleting}
         >
           <Card variant="paper" isParentMode className="w-full max-w-md space-y-4">
             <h2 id="delete-child-title" className="font-heading text-h2 text-deep-purple">
@@ -1112,10 +1122,8 @@ export default function ParentDashboardView({
                   type="button"
                   variant="secondary"
                   disabled={isDeleting}
-                  onClick={() => {
-                    setDeleteTargetChild(null);
-                    setDeleteConfirmText("");
-                  }}
+                  data-dialog-cancel
+                  onClick={closeDeleteDialog}
                 >
                   Cancel
                 </Button>
