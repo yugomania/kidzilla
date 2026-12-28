@@ -35,8 +35,10 @@ const password = `Kidzilla synthetic ${randomUUID()}`;
 const lesson1 = "00000001-0000-0000-0000-000000000001";
 const lesson2 = "00000001-0000-0000-0000-000000000002";
 const childAName = "Amina";
+const restricted=process.env.KIDZILLA_TEST_RESTRICTED_LEARNER==="1";
+const activeCookieName=restricted?"kidzilla_learner_session":"kidhubby_active_child_id";
 let browser, server, cleanupFailed = false;
-const output = process.env.BROWSER_RESULTS_DIR || "browser-results";
+const output = process.env.BROWSER_RESULTS_DIR || (restricted?"browser-results/restricted":"browser-results");
 mkdirSync(output, { recursive: true });
 
 function requireResult(result, description) {
@@ -112,12 +114,13 @@ async function answerNumber(page, value, next) {
 }
 
 try {
+  if(restricted)requireResult(await service.from("curriculum_runtime_policy").update({enforce_learner_session_locks:true}).eq("singleton",true),"enable disposable strict learner mode");
   // Only the runner-local keys are passed to Next; service role is never exposed
   // to the browser or a NEXT_PUBLIC variable.
   const serverLog = createWriteStream(output+"/11j-local-backend-server.log");
   server = spawn(process.execPath, ["node_modules/next/dist/bin/next","dev","--hostname","127.0.0.1","--port",String(port)], {
     env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL:apiUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY:anonKey,
-      SUPABASE_SERVICE_ROLE_KEY:serviceKey, TUTOR_FREE_TEXT_ENABLED:"false" },
+      SUPABASE_SERVICE_ROLE_KEY:serviceKey, TUTOR_FREE_TEXT_ENABLED:"false",LEARNER_SESSION_V2_ENABLED:restricted?"true":"false" },
     stdio:["ignore","pipe","pipe"],
   });
   server.stdout.pipe(serverLog,{end:false}); server.stderr.pipe(serverLog,{end:false});
@@ -194,6 +197,15 @@ try {
   const childA = requireResult(await service.from("children").select("id").eq("parent_id",parentA.id).eq("first_name",childAName).single(),"verify UI-created child");
   const consent = requireResult(await service.from("consents").select("consent_version").eq("parent_id",parentA.id).single(),"verify real recorded consent");
   assert.equal(consent.consent_version,"placeholder-0.1");
+  let oldSession=null;
+  if(restricted){
+    const authCookies=(await parentContext.cookies()).filter(c=>/^sb-.+-auth-token(?:\.\d+)?$/.test(c.name)).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+    assert.ok(authCookies.length>0,"test parent Auth cookies exist");
+    let raw=authCookies.map(c=>c.value).join("");
+    if(raw.startsWith("base64-"))raw=Buffer.from(raw.slice(7),"base64url").toString("utf8");
+    try{oldSession=JSON.parse(raw);}catch{throw Error("Could not decode the synthetic Auth-cookie fixture without exposing its contents.");}
+    assert.ok(oldSession.access_token&&oldSession.refresh_token,"synthetic parent credential available for replay verification");
+  }
   await button(page,`Start learning as ${childAName}`).click();
   await page.waitForURL(base+"/child/home");
   // Navigation consumes only a server projection, not the parent browser's
@@ -212,8 +224,18 @@ try {
   assert.equal(directSupabaseReads,0,"Child navigation pages must not call Supabase from browser");
   page.off("request",observeBrowser);
   console.log("PASS child home and subject navigation use scoped server projection without browser Supabase reads");
-  const cookie = (await parentContext.cookies()).find(c=>c.name==="kidhubby_active_child_id");
-  assert.equal(cookie?.value,childA.id); assert.equal(cookie?.httpOnly,true);
+  const cookie = (await parentContext.cookies()).find(c=>c.name===activeCookieName);
+  assert.equal(cookie?.httpOnly,true);
+  if(restricted){
+    assert.ok(/^[a-zA-Z0-9_-]{43}$/.test(cookie?.value??""),"opaque learner cookie");
+    assert.equal(cookie?.sameSite,"Strict");
+    assert.ok(!(await parentContext.cookies()).some(c=>/^sb-.+-auth-token(?:\.\d+)?$/.test(c.name)),"old parent Auth cookies removed");
+    const replay=await fetch(apiUrl+"/rest/v1/parents?select=id",{headers:{apikey:anonKey,authorization:"Bearer "+oldSession.access_token}});
+    assert.ok(!replay.ok||(await replay.json()).length===0,"copied parent access token cannot read parent table");
+    const refresh=await fetch(apiUrl+"/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{apikey:anonKey,"content-type":"application/json"},body:JSON.stringify({refresh_token:oldSession.refresh_token})});
+    assert.equal(refresh.ok,false,"old parent refresh credential revoked");
+    console.log("PASS learner cookie is opaque; old parent Auth cookies cleared and copied access/refresh credentials denied");
+  }else assert.equal(cookie?.value,childA.id);
   const empty = await sameOriginJson(page,`/api/child/rewards?childId=${childB.id}`);
   assert.equal(empty.status,200); assert.equal(empty.data.child.id,childA.id); assert.equal(empty.data.rewards.stars,0);
   assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
@@ -276,16 +298,17 @@ try {
   await gate.getByLabel("Parent account password").fill("deliberately-wrong-synthetic-password");
   await gate.getByRole("button",{name:"Unlock",exact:true}).click();
   await gate.getByText("That password did not match. Please try again.").waitFor();
-  assert.ok((await parentContext.cookies()).some(c=>c.name==="kidhubby_active_child_id"&&c.value===childA.id));
+  assert.ok((await parentContext.cookies()).some(c=>c.name===activeCookieName&&c.value));
   assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
   await gate.getByLabel("Parent account password").fill(password);
   await gate.getByRole("button",{name:"Unlock",exact:true}).click();
   await page.waitForURL(base+"/family");
-  assert.ok(!(await parentContext.cookies()).some(c=>c.name==="kidhubby_active_child_id"&&c.value));
+  assert.ok(!(await parentContext.cookies()).some(c=>c.name===activeCookieName&&c.value));
   await page.getByRole("link",{name:"Parent Dashboard",exact:true}).click();
   await page.getByText("Lessons Completed",{exact:true}).first().waitFor({timeout:30_000});
   assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
-  console.log("PASS canonical Sticker Book; legacy and wrong-password gate denied, valid password clears cookie without ending the parent session");
+  if(restricted)assert.ok((await parentContext.cookies()).some(c=>/^sb-.+-auth-token(?:\.\d+)?$/.test(c.name)),"fresh parent Auth cookie after verified exit");
+  console.log("PASS canonical Sticker Book; wrong-password gate denied and valid password unlocks Parent Mode");
   // Exercise actual password-protected withdrawal and renewal through the
   // parent UI, preserving historical consent instead of deleting it.
   await page.goto(base+"/onboarding/consent",{waitUntil:"networkidle"});
@@ -390,6 +413,10 @@ try {
     server.kill("SIGTERM");
     await Promise.race([stopped,delay(5000)]);
     if (server.exitCode===null) server.kill("SIGKILL");
+  }
+  if(restricted){
+    const reset=await service.from("curriculum_runtime_policy").update({enforce_learner_session_locks:false}).eq("singleton",true);
+    if(reset.error)cleanupFailed=true;
   }
   for (const id of createdUsers.reverse()) {
     const result = await service.auth.admin.deleteUser(id);

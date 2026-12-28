@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import {LEARNER_SESSION_COOKIE,learnerCookieOptions,restrictedLearnerModeEnabled,restrictedLearnerDbLockEnabled,restrictedLearnerDbLockState,resolveLearnerCredential,resolveLearnerExitIdentity} from "@/lib/supabase/learner-credential";
 import {
   ACTIVE_CHILD_COOKIE,
   createServiceRoleClient,
@@ -72,6 +73,32 @@ export async function requireAuthorizedChildSession(
   request: NextRequest,
   deps?: { supabase?: SupabaseClient }
 ): Promise<AuthorizedChildSessionResult> {
+  const opaque=request.cookies.get(LEARNER_SESSION_COOKIE)?.value;
+  if(opaque){
+    const service=createServiceRoleClient();
+    if(!service)return {ok:false,response:noStoreJson({error:"Learner service unavailable."},503)};
+    const resolved=await resolveLearnerCredential(service,opaque);
+    if(!resolved){
+      if(await resolveLearnerExitIdentity(service,opaque)){
+        return {ok:false,response:noStoreJson({error:"Parental consent must be renewed before learning can continue.",code:"CONSENT_REQUIRED",requiredVersion:CONSENT_REVIEW_PENDING_DISPLAY},403)};
+      }
+      const response=noStoreJson({error:"The learner session expired. Ask a grown-up to sign in.",code:"UNAUTHORIZED"},401);
+      response.cookies.set(LEARNER_SESSION_COOKIE,"",learnerCookieOptions(0));
+      return {ok:false,response};
+    }
+    if(!restrictedLearnerModeEnabled()||!await restrictedLearnerDbLockEnabled(service)||!consentVersionAllowedForEndpoint(process.env.NEXT_PUBLIC_SUPABASE_URL)){
+      return {ok:false,response:noStoreJson({error:"Learning is paused pending review.",code:"CONSENT_REQUIRED",requiredVersion:CONSENT_REVIEW_PENDING_DISPLAY},403)};
+    }
+    const {data:child,error}=await service.from("children").select("*").eq("id",resolved.childId).eq("parent_id",resolved.parentId).maybeSingle();
+    if(error||!child)return {ok:false,response:noStoreJson({error:"Learner profile unavailable."},503)};
+    const consent=await checkParentCurrentConsent(service,resolved.parentId);
+    if(!consent.hasCurrentConsent)return {ok:false,response:noStoreJson({error:"Parental consent must be renewed.",code:"CONSENT_REQUIRED",requiredVersion:consent.requiredVersion},403)};
+    return {ok:true,supabase:service,userId:resolved.parentId,child:child as AuthorizedChildRow,consent};
+  }
+  if(restrictedLearnerModeEnabled()){
+    if(request.cookies.get(ACTIVE_CHILD_COOKIE)?.value)return {ok:false,response:noStoreJson({error:"Return to Family Hub and start a new learner session.",code:"CONSENT_REQUIRED",requiredVersion:CONSENT_REVIEW_PENDING_DISPLAY},403)};
+    return {ok:false,response:noStoreJson({error:"Ask a grown-up to sign in and choose a learner.",code:"UNAUTHORIZED"},401)};
+  }
   const supabase = deps?.supabase ?? (await createClient(request));
   const {
     data: { user },
@@ -86,6 +113,9 @@ export async function requireAuthorizedChildSession(
       ),
     };
   }
+
+  if(await restrictedLearnerDbLockState(supabase)!==false)
+    return {ok:false,response:noStoreJson({error:"Learner mode configuration is paused.",code:"CONSENT_REQUIRED",requiredVersion:CONSENT_REVIEW_PENDING_DISPLAY},403)};
 
   if(!consentVersionAllowedForEndpoint(process.env.NEXT_PUBLIC_SUPABASE_URL)){
     return {ok:false,response:noStoreJson({error:"Child enrollment is not open while consent review is pending.",code:"CONSENT_REQUIRED",consentStatus:"review_pending",requiredVersion:CONSENT_REVIEW_PENDING_DISPLAY},403)};

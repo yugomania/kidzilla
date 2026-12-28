@@ -76,6 +76,9 @@ jobs:
         # It creates and cleans up synthetic test families, with no hosted secrets.
         run: node scripts/live-backend-smoke.mjs
 
+      - name: Run restricted learner full-stack browser smoke
+        run: KIDZILLA_TEST_RESTRICTED_LEARNER=1 node scripts/live-backend-smoke.mjs
+
       - name: Run synthetic development preview checks
         run: |
           node_modules/.bin/next dev --hostname 127.0.0.1 --port 3001 > /tmp/kidzilla-preview-server.log 2>&1 &

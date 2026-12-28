@@ -4050,7 +4050,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
 
   it("issues opaque learner credentials bound to an authenticated parent session, rotates and revokes safely",async()=>{
-    const {createLearnerToken,learnerTokenHash,issueLearnerCredential,resolveLearnerCredential,revokeLearnerCredential}=await import("../src/lib/supabase/learner-credential");
+    const {createLearnerToken,learnerTokenHash,issueLearnerCredential,resolveLearnerCredential,revokeLearnerCredential,resolveLearnerExitIdentity,consumeLearnerExit}=await import("../src/lib/supabase/learner-credential");
     const a=await createTestUserClient(config,serviceClient,`learner_a_${Date.now()}@test.local`,"parent",cleanupUserIds);
     const b=await createTestUserClient(config,serviceClient,`learner_b_${Date.now()}@test.local`,"parent",cleanupUserIds);
     for(const p of [a,b])expect((await serviceClient.rpc("record_parent_consent",{p_parent_id:p.userId})).error).toBeNull();
@@ -4082,12 +4082,15 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     // Revoke and renew consent: old bound token must never reactivate.
     expect((await serviceClient.rpc("revoke_parent_consent",{p_parent_id:a.userId})).error).toBeNull();
     expect(await resolveLearnerCredential(serviceClient,second!.token)).toBeNull();
+    expect(await resolveLearnerExitIdentity(serviceClient,second!.token)).toMatchObject({parentId:a.userId});
+    expect((await a.client.rpc("resolve_learner_exit_identity",{p_token_hash:learnerTokenHash(second!.token)})).error).not.toBeNull();
     expect((await serviceClient.rpc("record_parent_consent",{p_parent_id:a.userId})).error).toBeNull();
     expect(await resolveLearnerCredential(serviceClient,second!.token)).toBeNull();
     const third=await issueLearnerCredential(serviceClient,{parentId:a.userId,childId:childA.data!.id,verifiedAuthSessionId:idA});
     expect(third).not.toBeNull();
-    expect(await revokeLearnerCredential(serviceClient,third!.token)).toBe(true);
-    expect(await revokeLearnerCredential(serviceClient,third!.token)).toBe(true);
+    expect(await consumeLearnerExit(serviceClient,third!.token)).toBe(true);
+    expect(await consumeLearnerExit(serviceClient,third!.token)).toBe(false);
+    expect(await resolveLearnerExitIdentity(serviceClient,third!.token)).toBeNull();
     expect(await resolveLearnerCredential(serviceClient,third!.token)).toBeNull();
     const expired=await issueLearnerCredential(serviceClient,{parentId:a.userId,childId:childA.data!.id,verifiedAuthSessionId:idA});
     expect(expired).not.toBeNull();

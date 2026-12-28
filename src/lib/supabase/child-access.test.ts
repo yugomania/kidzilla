@@ -384,6 +384,7 @@ function createMockSupabase(opts: MockOptions = {}) {
     },
     from: (table: string) => buildChain(tables[table] ?? []),
     rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === "learner_session_lock_mode_enabled") return {data:false,error:null};
       if (name === "consent_runtime_is_approved") return {data:true,error:null};
       if (name === "learner_legacy_curriculum_enabled") return {data:true,error:null};
       if (name === "ensure_learning_revision") return {data:1,error:null};

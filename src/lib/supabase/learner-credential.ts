@@ -43,3 +43,39 @@ export async function revokeLearnerCredential(supabase:SupabaseClient,token:unkn
   const hash=learnerTokenHash(token);if(!hash)return false;
   try{const {data,error}=await supabase.rpc("revoke_learner_credential",{p_token_hash:hash});return !error&&data===true;}catch{return false;}
 }
+
+export function restrictedLearnerModeEnabled():boolean {
+  return process.env.LEARNER_SESSION_V2_ENABLED==="true";
+}
+export async function restrictedLearnerDbLockState(supabase:SupabaseClient):Promise<boolean|null>{
+  try{
+    const {data,error}=await supabase.rpc("learner_session_lock_mode_enabled");
+    return !error&&typeof data==="boolean"?data:null;
+  }catch{return null;}
+}
+export async function restrictedLearnerDbLockEnabled(supabase:SupabaseClient):Promise<boolean>{
+  return await restrictedLearnerDbLockState(supabase)===true;
+}
+export async function resolveLearnerExitIdentity(supabase:SupabaseClient,token:unknown):Promise<{parentId:string}|null>{
+  const hash=learnerTokenHash(token);if(!hash)return null;
+  try{
+    const {data,error}=await supabase.rpc("resolve_learner_exit_identity",{p_token_hash:hash});
+    if(error||!Array.isArray(data)||data.length!==1||typeof data[0].out_parent_id!=="string")return null;
+    return {parentId:data[0].out_parent_id};
+  }catch{return null;}
+}
+export async function consumeLearnerExit(supabase:SupabaseClient,token:unknown):Promise<boolean>{
+  const hash=learnerTokenHash(token);if(!hash)return false;
+  try{const{data,error}=await supabase.rpc("consume_learner_exit",{p_token_hash:hash});return !error&&data===true;}catch{return false;}
+}
+/** Derive the current session ID only from the exact JWT verified by Auth. */
+export async function verifiedParentAuthSessionId(supabase:SupabaseClient,parentId:string):Promise<string|null>{
+  try{
+    const {data:{session},error}=await supabase.auth.getSession();
+    if(error||!session||session.user.id!==parentId)return null;
+    const verified=await supabase.auth.getUser(session.access_token);
+    if(verified.error||verified.data.user?.id!==parentId)return null;
+    const payload=JSON.parse(Buffer.from(session.access_token.split(".")[1],"base64url").toString("utf8"));
+    return payload.sub===parentId&&typeof payload.session_id==="string"&&/^[a-f0-9-]{36}$/i.test(payload.session_id)?payload.session_id:null;
+  }catch{return null;}
+}
