@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button, Card } from "@/components/design";
 import { LockIcon } from "@/components/icons";
 import ParentGateModal from "@/components/ParentGateModal";
-import { CURRENT_CONSENT_VERSION } from "@/modules/identity";
+import { CURRENT_CONSENT_VERSION,CONSENT_REVIEW_PENDING_DISPLAY } from "@/modules/identity";
 
 export interface ConsentRenewalRequiredScreenProps {
   requiredVersion?: string;
@@ -22,6 +22,8 @@ export default function ConsentRenewalRequiredScreen({
   isPreview = false,
 }: ConsentRenewalRequiredScreenProps) {
   const router = useRouter();
+  const reviewPending=requiredVersion===CONSENT_REVIEW_PENDING_DISPLAY;
+  const gateTitle=reviewPending?"Parent Unlock for Family Hub":"Parent Unlock to Renew Consent";
   const [isGateOpen, setIsGateOpen] = useState(false);
   const [previewUnlocked, setPreviewUnlocked] = useState(false);
 
@@ -31,7 +33,7 @@ export default function ConsentRenewalRequiredScreen({
       setPreviewUnlocked(true);
       return;
     }
-    router.push("/onboarding/consent");
+    router.push(reviewPending?"/family":"/onboarding/consent");
     router.refresh();
   };
 
@@ -44,11 +46,10 @@ export default function ConsentRenewalRequiredScreen({
 
         <div className="space-y-2">
           <h1 className="font-heading text-h1 text-deep-purple leading-tight">
-            Ask a grown-up to renew permission
+            {reviewPending?"Learning is paused":"Ask a grown-up to renew permission"}
           </h1>
           <p className="font-body text-lesson text-ink max-w-[54ch]">
-            Before learning can continue, a parent or guardian needs to review and accept the
-            latest Kidzilla parental consent ({requiredVersion}).
+            {reviewPending?"Kidzilla is still completing its learning safety review. Ask a grown-up to return to Family Hub.":"Before learning can continue, a parent or guardian needs to review and accept the latest Kidzilla parental consent ("+requiredVersion+")."}
           </p>
         </div>
 
@@ -60,7 +61,7 @@ export default function ConsentRenewalRequiredScreen({
           icon={<LockIcon size={20} />}
           onClick={() => setIsGateOpen(true)}
         >
-          Parent Unlock to Renew Consent
+          {gateTitle}
         </Button>
       </Card>
 
@@ -69,7 +70,7 @@ export default function ConsentRenewalRequiredScreen({
         previewOnly={isPreview}
         onSuccess={handleUnlockSuccess}
         onCancel={() => setIsGateOpen(false)}
-        title="Parent Unlock to Renew Consent"
+        title={gateTitle}
       />
     </div>
   );

@@ -2,12 +2,19 @@
 
 **Status:** Development review candidates only. No branch merged, no deployment, and no hosted database changes. The approved 11F checkpoint is preserved. This document describes verified development evidence and unresolved launch gates, not a production-readiness claim.
 
+## Current candidate status (post 12C; earlier history below)
+
+- [11K.1 consent lifecycle](https://github.com/yugomania/kidzilla/pull/13), [11K.2 durable reconciliation](https://github.com/yugomania/kidzilla/pull/14), and [11K.3 curriculum publication](https://github.com/yugomania/kidzilla/pull/15) were independently verified in disposable CI. No hosted migration was applied.
+- [12A RAG](https://github.com/yugomania/kidzilla/pull/16), [12B offline retrieval benchmark](https://github.com/yugomania/kidzilla/pull/17) and [12C private draft import](https://github.com/yugomania/kidzilla/pull/18) passed CI; at 12C there were 320 tests including 22 database tests and a real authenticated browser journey. The separate private educator pack contains 300 proposed questions for 30 lessons. No actual curriculum approval, official mapping, video approval, real model evaluation, or training has occurred.
+- 12D prepares exact-model approvals, fail-closed usage checks, bounded provider transport and conservative atomic provider budget reservation; 13A adds a default-closed consent rollout gate. Verify each latest draft and exact CI before using it. All work stays in draft branches; main and the hosted environment are unchanged.
+- **Before real child enrollment:** approve the legal consent/guardian verification and privacy design, implement genuinely restricted learner credentials independent of parent JWT, review the exact proposed curriculum, media and child-directed embedding obligations, confirm full isolation and deletion, approve staging with synthetic test accounts, and complete adult-only model evaluation plus provider-level billing and privacy controls. Do not enable production AI or background reconciliation until expressly approved.
+
 ## Review in a separate checkout
 
 Use Node.js 22 and a new folder rather than overwriting the existing local Kidzilla workspaces or backups:
 
 ```powershell
-git clone --branch fix/11j-reconciliation --single-branch https://github.com/yugomania/kidzilla.git kidzilla-review
+git clone --branch feat/12c-private-draft-import --single-branch https://github.com/yugomania/kidzilla.git kidzilla-review
 cd kidzilla-review
 npm ci
 npm run dev -- --port 3002

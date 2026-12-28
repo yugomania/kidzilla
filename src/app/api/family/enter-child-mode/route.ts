@@ -1,3 +1,4 @@
+import { isSameOriginMutation } from "@/lib/request-origin";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   ACTIVE_CHILD_COOKIE,
@@ -5,7 +6,7 @@ import {
   requireUnlockedParentClient,
   sanitizeServerError,
 } from "@/lib/supabase/admin-auth";
-import { canAccessChildProfile, checkParentCurrentConsent } from "@/modules/identity";
+import { canAccessChildProfile, checkParentCurrentConsent,consentVersionAllowedForEndpoint } from "@/modules/identity";
 
 /**
  * Sets the active Child Mode cookie (`kidhubby_active_child_id`) strictly server-side
@@ -13,10 +14,12 @@ import { canAccessChildProfile, checkParentCurrentConsent } from "@/modules/iden
  * active, current-version parental consent.
  */
 export async function POST(request: NextRequest) {
+  if(!isSameOriginMutation(request))return NextResponse.json({error:"Invalid request origin."},{status:403,headers:{"Cache-Control":"no-store"}});
   const auth = await requireUnlockedParentClient(request);
   if (!auth.ok) return auth.response;
 
   try {
+    if(!consentVersionAllowedForEndpoint(process.env.NEXT_PUBLIC_SUPABASE_URL))return NextResponse.json({error:"Child enrollment is not open while consent review is pending.",code:"CONSENT_REVIEW_REQUIRED"},{status:503,headers:{"Cache-Control":"no-store"}});
     const consent = await checkParentCurrentConsent(auth.supabase, auth.userId);
     if (!consent.hasCurrentConsent) {
       return NextResponse.json(

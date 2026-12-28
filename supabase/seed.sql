@@ -4,7 +4,7 @@
 -- Clearly marked SAMPLE data for Grades 1 to 3 (English and Mathematics)
 
 -- Disposable local/CI seed only: explicitly enable sample/legacy visibility.
-UPDATE public.curriculum_runtime_policy SET allow_legacy_preview=true WHERE singleton;
+UPDATE public.curriculum_runtime_policy SET allow_legacy_preview=true,allow_placeholder_consent=true WHERE singleton;
 
 -- Clean up existing curriculum seed data if re-running
 DELETE FROM public.levels;

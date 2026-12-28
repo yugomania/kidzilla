@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServiceRoleClient, requireUnlockedParentClient } from "@/lib/supabase/admin-auth";
 import { reauthenticateParent } from "@/lib/supabase/parent-reauth";
 import { isSameOriginMutation } from "@/lib/request-origin";
-import { CURRENT_CONSENT_VERSION, MAX_PASSWORD_LENGTH } from "@/modules/identity";
+import { CURRENT_CONSENT_VERSION, MAX_PASSWORD_LENGTH, consentRuntimeApproved,consentVersionAllowedForEndpoint } from "@/modules/identity";
 
 function reply(body: object, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -27,7 +27,8 @@ export async function GET(request: NextRequest) {
       auth.response.headers.set("Cache-Control", "no-store");
       return auth.response;
     }
-    return reply({ recorded: await readCurrentConsent(auth), version: CURRENT_CONSENT_VERSION });
+    return reply({ recorded: await readCurrentConsent(auth), version: CURRENT_CONSENT_VERSION,
+      enrollmentAllowed:consentVersionAllowedForEndpoint(process.env.NEXT_PUBLIC_SUPABASE_URL)&&await consentRuntimeApproved(auth.supabase) });
   } catch {
     return reply({ error: "Consent status is temporarily unavailable." }, 503);
   }
@@ -51,6 +52,8 @@ async function changeConsent(request: NextRequest, withdraw: boolean) {
       auth.response.headers.set("Cache-Control", "no-store");
       return auth.response;
     }
+    if(!withdraw&&(!consentVersionAllowedForEndpoint(process.env.NEXT_PUBLIC_SUPABASE_URL)||!await consentRuntimeApproved(auth.supabase)))
+      return reply({error:"Child enrollment is not open while consent review is pending."},503);
     const { data: { user }, error } = await auth.supabase.auth.getUser();
     if (error || !user?.email || user.id !== auth.userId) return reply({ error: "Please log in again." }, 401);
     const result = await reauthenticateParent({ id: user.id, email: user.email }, password);

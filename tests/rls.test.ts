@@ -2719,7 +2719,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       const enterChildRes = await enterChildModePostRoute(
         new NextRequest("http://127.0.0.1:3000/api/family/enter-child-mode", {
           method: "POST",
-          headers: { cookie: pACookieHeader, "content-type": "application/json" },
+          headers: { cookie: pACookieHeader, "content-type": "application/json",origin:"http://127.0.0.1:3000" },
           body: JSON.stringify({ childId: childA!.id }),
         })
       );
@@ -3939,6 +3939,30 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(removed.data?.id).toBe(child!.id);
   });
 
+
+  it("blocks placeholder enrollment and learning when unapproved, while retaining parent withdrawal and erasure",async()=>{
+    const parent=await createTestUserClient(config,serviceClient,`launchgate_${Date.now()}@test.local`,"parent",cleanupUserIds);
+    expect((await serviceClient.rpc("record_parent_consent",{p_parent_id:parent.userId})).error).toBeNull();
+    const input={parent_id:parent.userId,first_name:"LaunchFixture",grade_level:"grade_1"};
+    const child=await parent.client.from("children").insert(input).select("id").single();
+    expect(child.error).toBeNull();
+    expect((await parent.client.from("curriculum_runtime_policy").update({allow_placeholder_consent:true}).eq("singleton",true)).error).not.toBeNull();
+    expect((await serviceClient.from("curriculum_runtime_policy").update({allow_placeholder_consent:false}).eq("singleton",true)).error).toBeNull();
+    try{
+      expect((await parent.client.rpc("consent_runtime_is_approved")).data).toBe(false);
+      expect((await parent.client.rpc("has_current_parent_consent",{p_parent_id:parent.userId})).data).toBe(false);
+      expect((await serviceClient.rpc("record_parent_consent",{p_parent_id:parent.userId})).error).not.toBeNull();
+      expect((await serviceClient.from("consents").insert({parent_id:parent.userId,consent_version:"another-legal-draft"})).error).not.toBeNull();
+      expect((await parent.client.from("children").insert(input)).error).not.toBeNull();
+      expect((await serviceClient.from("children").update({first_name:"NotAllowed"}).eq("id",child.data!.id)).error).not.toBeNull();
+      expect((await serviceClient.rpc("start_lesson_run",{p_child_id:child.data!.id,p_lesson_id:"00000001-0000-0000-0000-000000000001"})).error).not.toBeNull();
+      expect((await parent.client.from("children").select("id").eq("id",child.data!.id).single()).error).toBeNull();
+      expect((await serviceClient.rpc("revoke_parent_consent",{p_parent_id:parent.userId})).data).toBe(1);
+      expect((await parent.client.from("children").delete().eq("id",child.data!.id)).error).toBeNull();
+    }finally{
+      expect((await serviceClient.from("curriculum_runtime_policy").update({allow_placeholder_consent:true}).eq("singleton",true)).error).toBeNull();
+    }
+  });
 
   it("recovers a completed verified lesson after browser exit, expires leases, and updates both projections atomically", async () => {
     const parent = await createTestUserClient(config, serviceClient, `durable_reconcile_${Date.now()}@test.local`, "parent", cleanupUserIds);

@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 import { CURRENT_CONSENT_VERSION } from "@/modules/identity";
 import { GET, POST, DELETE } from "./route";
 
-const mocks = vi.hoisted(() => ({ requireParent: vi.fn(), reauth: vi.fn(), getUser: vi.fn(), lookup: vi.fn(), rpc: vi.fn(), service: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireParent: vi.fn(), reauth: vi.fn(), getUser: vi.fn(), lookup: vi.fn(), policy:vi.fn(), rpc: vi.fn(), service: vi.fn() }));
 vi.mock("@/lib/supabase/admin-auth", () => ({ requireUnlockedParentClient: mocks.requireParent, createServiceRoleClient: mocks.service }));
 vi.mock("@/lib/supabase/parent-reauth", () => ({ reauthenticateParent: mocks.reauth }));
 
@@ -16,7 +16,10 @@ function req(body?: unknown, origin = base, method = "POST") {
     method, headers: { "content-type": "application/json", origin }, body: JSON.stringify(body),
   });
 }
+afterEach(()=>vi.unstubAllEnvs());
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL","http://127.0.0.1:54321");
+  mocks.policy.mockReset().mockResolvedValue({data:true,error:null});
   mocks.getUser.mockReset().mockResolvedValue({ data: { user }, error: null });
   mocks.reauth.mockReset().mockResolvedValue("verified");
   mocks.lookup.mockReset().mockResolvedValue({ data: null, error: null });
@@ -26,17 +29,32 @@ beforeEach(() => {
     select: () => lookup, eq: () => lookup, is: () => lookup, maybeSingle: mocks.lookup,
   };
   mocks.requireParent.mockReset().mockResolvedValue({
-    ok: true, userId: user.id, supabase: { auth: { getUser: mocks.getUser }, from: () => lookup },
+    ok: true, userId: user.id, supabase: { auth: { getUser: mocks.getUser },rpc:mocks.policy, from: () => lookup },
   });
 });
 describe("parent consent recording and renewal", () => {
   it("gets confirmed consent state with no caching or mutation", async () => {
     mocks.lookup.mockResolvedValueOnce({ data: consentRow, error: null });
     const response = await GET(req());
-    expect(await response.json()).toEqual({ recorded: true, version: CURRENT_CONSENT_VERSION });
+    expect(await response.json()).toEqual({ recorded: true, version: CURRENT_CONSENT_VERSION,enrollmentAllowed:true });
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(mocks.reauth).not.toHaveBeenCalled();
+  });
+  it("blocks new consent in a hosted placeholder environment and still permits withdrawal",async()=>{
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL","https://synthetic-project.supabase.co");
+    mocks.lookup.mockResolvedValue({data:consentRow,error:null});
+    expect(await (await GET(req())).json()).toMatchObject({recorded:true,enrollmentAllowed:false});
+    expect((await POST(req({agreed:true,password:passphrase}))).status).toBe(503);
+    expect(mocks.reauth).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    mocks.rpc.mockResolvedValueOnce({data:1,error:null});
+    expect((await DELETE(req({withdraw:true,password:passphrase},base,"DELETE"))).status).toBe(200);
+  });
+  it("fails closed when the approved rollout policy is missing or denied",async()=>{
+    mocks.policy.mockResolvedValue({data:false,error:null});
+    expect((await POST(req({agreed:true,password:passphrase}))).status).toBe(503);
+    expect(mocks.reauth).not.toHaveBeenCalled();expect(mocks.rpc).not.toHaveBeenCalled();
   });
   it("distinguishes lookup outage from confirmed missing consent", async () => {
     mocks.lookup.mockResolvedValueOnce({ data: null, error: { message: "private" } });

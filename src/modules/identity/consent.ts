@@ -1,8 +1,26 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const CURRENT_CONSENT_VERSION = "placeholder-0.1";
+export const CONSENT_REVIEW_PENDING_DISPLAY = "review-pending";
 
-export type ConsentDenialReason = "missing" | "outdated" | "revoked";
+/** Placeholder copy is never accepted against a non-loopback runtime.
+ * This is a second application guard; the database policy is authoritative.
+ */
+export function consentVersionAllowedForEndpoint(url:string|undefined,version=CURRENT_CONSENT_VERSION):boolean {
+  if(!version.toLowerCase().startsWith("placeholder"))return Boolean(version.trim());
+  try {
+    const parsed=new URL(url??"");
+    return ["http:","https:"].includes(parsed.protocol)&&["127.0.0.1","localhost","[::1]"].includes(parsed.hostname)
+      &&!parsed.username&&!parsed.password&&!parsed.search&&!parsed.hash;
+  }catch{return false;}
+}
+export async function consentRuntimeApproved(supabase:SupabaseClient):Promise<boolean>{
+  try{
+    const {data,error}=await supabase.rpc("consent_runtime_is_approved");
+    return !error&&data===true;
+  }catch{return false;}
+}
+export type ConsentDenialReason = "missing" | "outdated" | "revoked" | "review_pending";
 
 export interface ConsentRecord {
   id: string;
@@ -135,5 +153,7 @@ export async function checkParentCurrentConsent(
     };
   }
 
-  return evaluateParentalConsent((data ?? []) as ConsentRowInput[], requiredVersion);
+  const evaluated=evaluateParentalConsent((data ?? []) as ConsentRowInput[], requiredVersion);
+  if(evaluated.hasCurrentConsent&&!await consentRuntimeApproved(supabase))return {...evaluated,hasCurrentConsent:false,status:"review_pending"};
+  return evaluated;
 }

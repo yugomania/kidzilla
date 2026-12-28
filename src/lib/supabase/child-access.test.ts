@@ -11,7 +11,7 @@
  * and `20261226000002_events_rewards_mastery_access.sql`) are verified via
  * `tests/rls.test.ts` in GitHub Actions CI.
  */
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach,afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ACTIVE_CHILD_COOKIE } from "@/lib/supabase/admin-auth";
@@ -384,6 +384,7 @@ function createMockSupabase(opts: MockOptions = {}) {
     },
     from: (table: string) => buildChain(tables[table] ?? []),
     rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === "consent_runtime_is_approved") return {data:true,error:null};
       if (name === "learner_legacy_curriculum_enabled") return {data:true,error:null};
       if (name === "ensure_learning_revision") return {data:1,error:null};
       if (name === "acknowledge_rewards_revision") return {data:true,error:null};
@@ -638,7 +639,9 @@ function createMockSupabase(opts: MockOptions = {}) {
   return { client, tables, lessonRuns };
 }
 
+afterEach(()=>vi.unstubAllEnvs());
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL","http://127.0.0.1:54321");
   mockAuthSupabase = null;
   mockServiceSupabase = null;
 });
@@ -720,6 +723,17 @@ describe("Unified child-access guards & verified lesson run API routes (mocked â
     }
   });
 
+  it("refuses child requests using placeholder consent against a non-loopback endpoint",async()=>{
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL","https://synthetic-project.supabase.co");
+    const {client}=createMockSupabase();
+    const response=await requireAuthorizedChildSession(makeRequest("/api/child/active-child",{cookieChildId:CHILD_A}),{supabase:client});
+    expect(response.ok).toBe(false);
+    if(!response.ok){
+      expect(response.response.status).toBe(403);
+      expect(await response.response.json()).toMatchObject({code:"CONSENT_REQUIRED",consentStatus:"review_pending",requiredVersion:"review-pending"});
+      expect(response.response.headers.get("set-cookie")).toBeNull();
+    }
+  });
   it("denies cross-child access (clears cookie) and preserves cookie when consent needs renewal", async () => {
     const cross = createMockSupabase({ userId: PARENT_B, childOwnerId: PARENT_A }).client;
     const crossRes = await requireAuthorizedChildSession(

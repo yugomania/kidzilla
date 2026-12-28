@@ -19,6 +19,8 @@ import {
 import {
   canAccessChildProfile,
   checkParentCurrentConsent,
+  consentVersionAllowedForEndpoint,
+  CONSENT_REVIEW_PENDING_DISPLAY,
   type ConsentEvaluation,
 } from "@/modules/identity";
 import {
@@ -85,6 +87,9 @@ export async function requireAuthorizedChildSession(
     };
   }
 
+  if(!consentVersionAllowedForEndpoint(process.env.NEXT_PUBLIC_SUPABASE_URL)){
+    return {ok:false,response:noStoreJson({error:"Child enrollment is not open while consent review is pending.",code:"CONSENT_REQUIRED",consentStatus:"review_pending",requiredVersion:CONSENT_REVIEW_PENDING_DISPLAY},403)};
+  }
   const activeChildId = request.cookies.get(ACTIVE_CHILD_COOKIE)?.value?.trim();
   if (!activeChildId || !LESSON_UUID_REGEX.test(activeChildId)) {
     return {
@@ -126,7 +131,7 @@ export async function requireAuthorizedChildSession(
           error: "Parental consent must be renewed before learning can continue.",
           code: "CONSENT_REQUIRED",
           consentStatus: consent.status,
-          requiredVersion: consent.requiredVersion,
+          requiredVersion: consent.status==="review_pending"?CONSENT_REVIEW_PENDING_DISPLAY:consent.requiredVersion,
         },
         403
       ),

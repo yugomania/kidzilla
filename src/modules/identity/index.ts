@@ -3,6 +3,9 @@
 
 export {
   CURRENT_CONSENT_VERSION,
+  CONSENT_REVIEW_PENDING_DISPLAY,
+  consentRuntimeApproved,
+  consentVersionAllowedForEndpoint,
   evaluateParentalConsent,
   checkParentCurrentConsent,
   type ConsentDenialReason,

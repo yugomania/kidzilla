@@ -300,6 +300,26 @@ try {
   const recordsAfterRetry = requireResult(await service.from("consents").select("id").eq("parent_id",parentA.id),"verify no duplicate sequential consent");
   assert.equal(recordsAfterRetry.length,2);
   console.log("PASS persisted consent withdrawal blocks learner entry; new password renewal preserves history and retry adds no duplicate");
+  // Simulate closed hosted rollout in this disposable database only. A stale
+  // active Child Mode session must show a safe exit, never a redirect loop.
+  assert.equal((await sameOriginJson(page,"/api/family/enter-child-mode",{childId:childA.id})).status,200);
+  requireResult(await service.from("curriculum_runtime_policy").update({allow_placeholder_consent:false}).eq("singleton",true),"close local test consent rollout");
+  try{
+    await page.goto(base+"/child/home",{waitUntil:"networkidle"});
+    await page.getByRole("heading",{name:"Learning is paused",exact:true}).waitFor();
+    await button(page,"Parent Unlock for Family Hub").click();
+    const pauseGate=page.getByRole("dialog",{name:"Parent Unlock for Family Hub"});
+    await pauseGate.getByLabel("Parent account password").fill(password);
+    await pauseGate.getByRole("button",{name:"Unlock",exact:true}).click();
+    await page.waitForURL(base+"/family");
+    const status=await sameOriginJson(page,"/api/family/consent");
+    assert.equal(status.data.recorded,true);assert.equal(status.data.enrollmentAllowed,false);
+    assert.equal((await sameOriginJson(page,"/api/family/consent",{agreed:true,password})).status,503);
+    assert.equal((await sameOriginJson(page,"/api/family/enter-child-mode",{childId:childA.id})).status,403);
+  }finally{
+    requireResult(await service.from("curriculum_runtime_policy").update({allow_placeholder_consent:true}).eq("singleton",true),"restore disposable local consent rollout");
+  }
+  console.log("PASS closed consent rollout blocks learning and enrollment, preserves safe parent exit");
   await parentContext.close();
 
   const adminContext = await context();

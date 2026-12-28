@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/client";
 
 export default function ConsentPage() {
   const router = useRouter();
+  const [enrollmentAllowed,setEnrollmentAllowed]=useState(false);
   const [alreadyConsented, setAlreadyConsented] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [password, setPassword] = useState("");
@@ -33,10 +34,10 @@ export default function ConsentPage() {
         return;
       }
       const data = await response.json().catch(() => null);
-      if (!response.ok || typeof data?.recorded !== "boolean" || data.version !== CURRENT_CONSENT_VERSION) {
+      if (!response.ok || typeof data?.recorded !== "boolean" || typeof data.enrollmentAllowed!=="boolean" || data.version !== CURRENT_CONSENT_VERSION) {
         throw new Error("Consent status unavailable");
       }
-      setAlreadyConsented(data.recorded);
+      setAlreadyConsented(data.recorded);setEnrollmentAllowed(data.enrollmentAllowed);
     } catch {
       setLoadFailed(true);
       setErrorMsg("Consent status is temporarily unavailable. Please try again.");
@@ -48,7 +49,7 @@ export default function ConsentPage() {
   useEffect(() => { void loadConsentState(); }, [loadConsentState]);
 
   const handleAcceptConsent = async () => {
-    if (submitting.current || loadFailed) return;
+    if (submitting.current || loadFailed || !enrollmentAllowed) return;
     if (!agreed || !password.length) {
       setErrorMsg("Confirm your agreement and enter your parent account password.");
       return;
@@ -168,8 +169,7 @@ export default function ConsentPage() {
               <h2 className="font-heading text-h2 text-ink">Consent Already Recorded</h2>
             </div>
             <p className="font-body text-body text-ink-soft">
-              Your parental consent is on file. You can now add and manage child profiles in Family
-              Hub.
+              {enrollmentAllowed?"Your parental consent is on file. You can now add and manage child profiles in Family Hub.":"Your consent record is on file, but learner enrollment is paused pending review. You can still manage existing records or withdraw consent."}
             </p>
             <Button
               type="button"
@@ -203,6 +203,11 @@ export default function ConsentPage() {
             ) : (
               <Button type="button" variant="secondary" disabled={isSubmitting} onClick={()=>{setWithdrawing(true);setPassword("");setErrorMsg(null);}}>Withdraw Consent</Button>
             )}
+          </Card>
+        ) : !enrollmentAllowed ? (
+          <Card variant="paper" isParentMode className="space-y-4">
+            <FeedbackBanner variant="try_again" title="Child enrollment is not open" message="The consent and child privacy review must be completed before enrolling learners."/>
+            <Button type="button" variant="secondary" onClick={()=>router.push("/family")}>Return to Family Hub</Button>
           </Card>
         ) : (
           <Card variant="paper" isParentMode className="space-y-4">
