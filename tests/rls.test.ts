@@ -40,6 +40,8 @@ import { GET as adminCurriculumGetRoute } from "../src/app/api/admin/curriculum/
 import { POST as adminTutorPurgeRoute } from "../src/app/api/admin/tutor/purge/route";
 import {
   batchGenerateDraftQuestions,
+  loadPublishedTutorGrounding,
+  runDryTutorEvalCase,
   processTutorHintRequest,
   purgeExpiredTutorMessageContent,
 } from "../src/modules/tutor";
@@ -4059,6 +4061,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(directDraft.error).toBeNull();
     expect((await parent.client.from("lessons").select("id").eq("id",directDraft.data!.id)).data).toHaveLength(0);
     expect(await fetchLessonBundle(serviceClient,directDraft.data!.id)).toBeNull();
+    expect(await loadPublishedTutorGrounding({supabase:serviceClient,lessonId:directDraft.data!.id,topicId,mode:"example"})).toBeNull();
     expect((await serviceClient.rpc("start_lesson_run",{p_child_id:child.data!.id,p_lesson_id:directDraft.data!.id})).error).not.toBeNull();
     expect((await admin.client.from("lessons").insert({topic_id:topicId,title:"Forged publication",short_explanation:"Not reviewed.",publication_state:"published"})).error).not.toBeNull();
 
@@ -4083,6 +4086,16 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(bundle?.practiceQuestions).toHaveLength(5);
     expect(bundle?.assignmentQuestions).toHaveLength(5);
     expect(bundle?.objectives).toHaveLength(2);
+    const context=await loadPublishedTutorGrounding({supabase:serviceClient,lessonId,topicId,mode:"explain_simply"});
+    expect(context).not.toBeNull();
+    const dry=await runDryTutorEvalCase({id:"synthetic-grounding",label:"Published synthetic source",mode:"explain_simply",hintLevel:0,provider:"stub",
+      lessonContext:{gradeBand:"grade_1",subject:"mathematics",lessonTitle:context!.title,lessonExplanation:context!.explanation,
+        objectiveDescriptions:context!.objectives,currentQuestionText:null,grounding:context!.grounding}});
+    expect(dry.provider).toBe("stub");
+    expect(dry.promptVersion).toBe("tutor-rag-v1");
+    expect(dry.sanitizedPayload?.approvedExcerpts?.length).toBeGreaterThan(0);
+    expect(JSON.stringify(dry.sanitizedPayload)).not.toContain("Synthetic question 1:");
+    expect(JSON.stringify(dry.sanitizedPayload)).not.toContain(lessonId);
     expect((await parent.client.from("questions").select("correct_answer").eq("lesson_id",lessonId)).data??[]).toHaveLength(0);
     expect((await admin.client.from("questions").update({correct_answer:"999"}).eq("lesson_id",lessonId)).error).not.toBeNull();
     expect((await serviceClient.from("lessons").delete().eq("id",lessonId)).error).not.toBeNull();
@@ -4105,6 +4118,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect((await serviceClient.from("lesson_runs").update({status:"abandoned"}).eq("id",runId)).error).toBeNull();
     expect((await serviceClient.rpc("retire_curriculum_draft",retireArgs)).error).toBeNull();
     expect(await fetchLessonBundle(serviceClient,lessonId)).toBeNull();
+    expect(await loadPublishedTutorGrounding({supabase:serviceClient,lessonId,topicId,mode:"example"})).toBeNull();
     expect((await serviceClient.rpc("start_lesson_run",{p_child_id:child.data!.id,p_lesson_id:lessonId})).error).not.toBeNull();
     expect((await parent.client.from("lesson_runs").select("id").eq("id",runId).single()).data?.id).toBe(runId);
     expect((await serviceClient.from("questions").select("id",{count:"exact",head:true}).eq("lesson_id",lessonId)).count).toBe(10);

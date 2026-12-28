@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AIProviderId, TutorFlagSource, TutorPresetMode } from "@/types/database.types";
 import { TUTOR_PROVIDER_TIMEOUT_MS } from "./constants";
 import { TUTOR_PROMPT_VERSION, buildTutorSystemPromptV1 } from "./tutor-prompt-v1";
+import { TUTOR_RAG_PROMPT_VERSION } from "./retrieval";
 import {
   buildTutorCacheKey,
   createSupabaseTutorCacheStore,
@@ -196,6 +197,7 @@ export async function processTutorHintRequest(
 ): Promise<TutorGatewayResponse> {
   const env = params.env ?? process.env;
   const now = params.now ?? new Date();
+  const promptVersion = params.lessonContext.grounding ? TUTOR_RAG_PROMPT_VERSION : TUTOR_PROMPT_VERSION;
 
   const runtime = resolveTaskProviderConfig("tutor", params.providerOverride, env);
   // Production refuses every provider unless TUTOR_APPROVED_PROVIDER names it (and never stub/local/free-tier)
@@ -203,8 +205,14 @@ export async function processTutorHintRequest(
 
   const normalized = normalizePresetRequest(params.request, env);
   const pseudonymousSessionId = createPseudonymousSessionId();
+  // Validate grounded requests before cache lookup, not only before a model
+  // call. No question/free text or unsafe source can obtain a cached reply.
+  const validatedGroundingPayload = params.lessonContext.grounding
+    ? buildSanitizedModelPayload({request:normalized,lessonContext:params.lessonContext,pseudonymousSessionId,sanitizedFreeText:normalized.trimmedFreeText}) : null;
 
-  const cannedHint = buildCannedLessonHint({
+  const cannedHint = params.lessonContext.grounding
+    ? params.lessonContext.lessonExplanation.split(/\s+/).filter(Boolean).slice(0,58).join(" ")
+    : buildCannedLessonHint({
     lessonTitle: params.lessonContext.lessonTitle,
     lessonExplanation: params.lessonContext.lessonExplanation,
     objectiveDescriptions: params.lessonContext.objectiveDescriptions,
@@ -238,7 +246,7 @@ export async function processTutorHintRequest(
         pseudonymousSessionId,
         provider: runtime.provider,
         model: runtime.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         childContent: childLogSummary,
         tutorReply: inputCheck.fixedReply,
         flagged: true,
@@ -261,7 +269,7 @@ export async function processTutorHintRequest(
         cached: false,
         provider: runtime.provider,
         model: runtime.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         sessionId,
         tokensIn: 0,
         tokensOut: 0,
@@ -299,7 +307,7 @@ export async function processTutorHintRequest(
         pseudonymousSessionId,
         provider: runtime.provider,
         model: runtime.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         childContent: childLogSummary,
         tutorReply: safeReply,
         flagged: true,
@@ -322,7 +330,7 @@ export async function processTutorHintRequest(
         cached: false,
         provider: runtime.provider,
         model: runtime.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         sessionId,
         tokensIn: 0,
         tokensOut: 0,
@@ -341,7 +349,8 @@ export async function processTutorHintRequest(
         mode: normalized.mode,
         hintLevel: normalized.hintLevel,
         questionId: normalized.questionId,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
+        groundingFingerprint: params.lessonContext.grounding?.fingerprint,
       })
     : null;
 
@@ -355,7 +364,7 @@ export async function processTutorHintRequest(
         pseudonymousSessionId,
         provider: cached.provider,
         model: cached.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         childContent: childLogSummary,
         tutorReply: cached.replyText,
         flagged: false,
@@ -378,7 +387,7 @@ export async function processTutorHintRequest(
         cached: true,
         provider: cached.provider,
         model: cached.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         sessionId,
         tokensIn: 0,
         tokensOut: 0,
@@ -390,7 +399,7 @@ export async function processTutorHintRequest(
   }
 
   // 4. Build strict privacy-stripped outbound model payload
-  const sanitizedPayload = buildSanitizedModelPayload({
+  const sanitizedPayload = validatedGroundingPayload ?? buildSanitizedModelPayload({
     request: normalized,
     lessonContext: params.lessonContext,
     pseudonymousSessionId,
@@ -402,6 +411,7 @@ export async function processTutorHintRequest(
     mode: normalized.mode,
     hintLevel: normalized.hintLevel,
     hasAnsweredQuestion: Boolean(normalized.hasAnsweredQuestion),
+    grounded: Boolean(params.lessonContext.grounding),
   });
   const userPrompt = formatSanitizedUserMessage(sanitizedPayload);
 
@@ -445,7 +455,7 @@ export async function processTutorHintRequest(
         mode: normalized.mode,
         hintLevel: normalized.hintLevel,
         questionId: normalized.questionId,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         replyText: outMod.finalReply,
         provider: modelResponse.provider,
         model: modelResponse.model,
@@ -461,7 +471,7 @@ export async function processTutorHintRequest(
       pseudonymousSessionId,
       provider: modelResponse.provider,
       model: modelResponse.model,
-      promptVersion: TUTOR_PROMPT_VERSION,
+      promptVersion,
       childContent: childLogSummary,
       tutorReply: outMod.finalReply,
       flagged: !outMod.passed,
@@ -484,7 +494,7 @@ export async function processTutorHintRequest(
       cached: false,
       provider: modelResponse.provider,
       model: modelResponse.model,
-      promptVersion: TUTOR_PROMPT_VERSION,
+      promptVersion,
       sessionId,
       tokensIn: modelResponse.tokensIn,
       tokensOut: modelResponse.tokensOut,
@@ -509,7 +519,7 @@ export async function processTutorHintRequest(
       pseudonymousSessionId,
       provider: runtime.provider,
       model: runtime.model,
-      promptVersion: TUTOR_PROMPT_VERSION,
+      promptVersion,
       childContent: childLogSummary,
       tutorReply: cannedHint,
       flagged: true,
@@ -532,7 +542,7 @@ export async function processTutorHintRequest(
       cached: false,
       provider: runtime.provider,
       model: runtime.model,
-      promptVersion: TUTOR_PROMPT_VERSION,
+      promptVersion,
       sessionId,
       tokensIn: 0,
       tokensOut: 0,

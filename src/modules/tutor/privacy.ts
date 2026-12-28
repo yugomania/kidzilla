@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { TutorPresetMode } from "@/types/database.types";
 import { TUTOR_MAX_FREE_TEXT_CHARS, TUTOR_MODES } from "./constants";
+import {cleanGroundingText,type GroundingExcerpt,type TutorGrounding} from "./retrieval";
 
 export class FreeTextDisabledError extends Error {
   constructor() {
@@ -36,6 +37,7 @@ export interface TutorLessonContextInput {
   objectiveDescriptions: string[];
   currentQuestionText: string | null;
   correctAnswer?: string | null;
+  grounding?: TutorGrounding;
 }
 
 export interface SanitizedTutorModelPayload {
@@ -50,6 +52,7 @@ export interface SanitizedTutorModelPayload {
   hintLevel: number;
   pseudonymousSessionId: string;
   sanitizedFreeText?: string;
+  approvedExcerpts?: GroundingExcerpt[];
 }
 
 export const FORBIDDEN_TUTOR_PAYLOAD_KEYS = new Set([
@@ -148,6 +151,22 @@ export function buildSanitizedModelPayload(params: {
     payload.sanitizedFreeText = params.sanitizedFreeText.trim().slice(0, TUTOR_MAX_FREE_TEXT_CHARS);
   }
 
+  if (params.lessonContext.grounding) {
+    const excerpts=params.lessonContext.grounding.excerpts;
+    if (params.sanitizedFreeText || params.request.freeText || params.request.questionId ||
+      !["explain_simply","example"].includes(params.request.mode) || params.lessonContext.currentQuestionText ||
+      !/^[a-f0-9]{32}$/.test(params.lessonContext.grounding.fingerprint) ||
+      !cleanGroundingText(params.lessonContext.lessonTitle,120) || !cleanGroundingText(params.lessonContext.lessonExplanation,960) ||
+      params.lessonContext.objectiveDescriptions.some(o=>!cleanGroundingText(o,320)) ||
+      params.lessonContext.correctAnswer || !Array.isArray(excerpts) || excerpts.length<1 || excerpts.length>3 ||
+      excerpts.some(e=>!["Lesson explanation","Learning objective"].includes(e.label)||!cleanGroundingText(e.text,320))) {
+      throw new PrivacyBoundaryError("Grounded tutor requires a bounded explanation-only preset and approved excerpts.");
+    }
+    // Explicit shape: internal lesson ids, content revisions, and retrieval
+    // fingerprint are never part of the provider payload.
+    payload.approvedExcerpts=excerpts.map(e=>({label:e.label,text:e.text}));
+  }
+
   for (const key of Object.keys(payload)) {
     if (FORBIDDEN_TUTOR_PAYLOAD_KEYS.has(key)) {
       throw new PrivacyBoundaryError(`Forbidden privacy key '${key}' in outbound tutor payload.`);
@@ -167,6 +186,7 @@ export function formatSanitizedUserMessage(payload: SanitizedTutorModelPayload):
     `Objectives: ${payload.objectiveDescriptions.join(" | ")}`,
     payload.currentQuestionText ? `Current Question: ${payload.currentQuestionText}` : "Current Question: (none)",
     "</lesson_data>",
+    payload.approvedExcerpts ? "<approved_excerpts>"+JSON.stringify(payload.approvedExcerpts)+"</approved_excerpts>" : "",
     "<child_input>",
     `Preset Mode: ${payload.mode} (preset=${payload.presetId}, hintLevel=${payload.hintLevel})`,
     `Pseudonymous Session: ${payload.pseudonymousSessionId}`,

@@ -480,3 +480,5 @@ export async function batchGenerateDraftQuestions(params: {
 }
 
 export const TUTOR_MODULE = "tutor";
+
+export { loadPublishedTutorGrounding, selectPublishedTutorGrounding, TUTOR_RAG_PROMPT_VERSION, type TutorGrounding } from "./retrieval";

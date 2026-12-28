@@ -3,7 +3,7 @@ import { type NextRequest } from "next/server";
 import { createServiceRoleClient } from "@/lib/supabase/admin-auth";
 import { noStoreJson, requireEligibleChildLesson } from "@/lib/supabase/child-access";
 import { LESSON_UUID_REGEX } from "@/modules/curriculum";
-import { processTutorHintRequest, ProviderConfigurationError } from "@/modules/tutor";
+import { processTutorHintRequest, ProviderConfigurationError, loadPublishedTutorGrounding } from "@/modules/tutor";
 
 export async function POST(request: NextRequest) {
   try {
@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
     // Live child traffic remains opt-in; placeholder consent is not sufficient for launch.
     if (
       process.env.NODE_ENV === "production" &&
-      process.env.TUTOR_CHILD_UI_ENABLED !== "true"
+      (process.env.TUTOR_CHILD_UI_ENABLED !== "true" || process.env.TUTOR_RAG_ENABLED !== "true")
     ) {
       return noStoreJson(
         { error: "AI help is not enabled. Read the lesson explanation above." },
@@ -63,6 +63,14 @@ export async function POST(request: NextRequest) {
     const service = createServiceRoleClient();
     if (!service) {
       return noStoreJson({ error: "Owl help is unavailable right now." }, 503);
+    }
+
+    const ragEnabled=process.env.TUTOR_RAG_ENABLED==="true";
+    const retrieved=ragEnabled?await loadPublishedTutorGrounding({
+      supabase:service,lessonId:auth.lesson.id,topicId:auth.lesson.topicId,mode:input.mode,
+    }):null;
+    if(ragEnabled&&!retrieved) {
+      return noStoreJson({error:"Owl help has no reviewed source for this lesson. Read the lesson explanation above."},503);
     }
 
     const result = await processTutorHintRequest({
@@ -76,9 +84,10 @@ export async function POST(request: NextRequest) {
       lessonContext: {
         gradeBand: auth.lesson.gradeLevel,
         subject: auth.lesson.subjectCode,
-        lessonTitle: auth.lesson.title,
-        lessonExplanation: auth.lesson.shortExplanation,
-        objectiveDescriptions: auth.lesson.objectives,
+        lessonTitle: retrieved?.title ?? auth.lesson.title,
+        lessonExplanation: retrieved?.explanation ?? auth.lesson.shortExplanation,
+        objectiveDescriptions: retrieved?.objectives ?? auth.lesson.objectives,
+        ...(retrieved?{grounding:retrieved.grounding}:{}),
         currentQuestionText: null,
       },
       serviceSupabase: service,
@@ -87,6 +96,7 @@ export async function POST(request: NextRequest) {
     return noStoreJson({
       reply: result.reply,
       source: auth.lesson.title,
+      grounded: Boolean(retrieved),
       generated: result.provider !== "stub" && !result.usedFallback,
     });
   } catch (error) {
