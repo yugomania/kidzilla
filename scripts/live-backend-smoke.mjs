@@ -139,24 +139,36 @@ try {
   await login(page,parentA.email,"/onboarding/consent");
   await page.getByRole("heading",{name:"Parental Consent",exact:true}).waitFor({timeout:45_000});
   await page.locator("#consent-checkbox").waitFor({timeout:45_000});
-  // First verify the real authenticated page is ready, then simulate an
-  // isolated read outage on a full reload (avoid login router-refresh races).
+  // First verify the real authenticated page. Simulate only the browser's
+  // GET transport failure on a reload, keeping actual POSTs and subsequent
+  // recovery requests on the real local Next/Supabase backend.
   const consentUrl = base+"/api/family/consent";
-  let injectedFailure = false;
-  const outage = route => {
-    if (route.request().method() !== "GET") return route.continue();
-    injectedFailure = true;
-    return route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:"fixture unavailable"})});
-  };
-  await page.route(consentUrl,outage);
-  const outageResponse = page.waitForResponse(r=>r.url()===consentUrl && r.request().method()==="GET");
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      const method = init?.method || (input instanceof Request ? input.method : "GET");
+      if (sessionStorage.getItem("kidzilla-synthetic-consent-outage") === "1" &&
+          method.toUpperCase() === "GET" && url.origin === location.origin &&
+          url.pathname === "/api/family/consent") {
+        sessionStorage.setItem("kidzilla-synthetic-consent-observed", "1");
+        return Promise.resolve(new Response(JSON.stringify({error:"fixture unavailable"}), {
+          status:503, headers:{"Content-Type":"application/json"},
+        }));
+      }
+      return originalFetch(input, init);
+    };
+  });
+  await page.evaluate(()=>sessionStorage.setItem("kidzilla-synthetic-consent-outage","1"));
   await page.reload({waitUntil:"networkidle"});
-  assert.equal((await outageResponse).status(),503);
-  assert.equal(injectedFailure,true);
   await page.getByText("Consent status unavailable",{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem("kidzilla-synthetic-consent-observed")),"1");
   assert.equal(await page.locator("#consent-checkbox").count(),0);
-  await page.unroute(consentUrl,outage);
-  const recoveredResponse = page.waitForResponse(r=>r.url()===consentUrl && r.request().method()==="GET");
+  await page.evaluate(()=>{
+    sessionStorage.removeItem("kidzilla-synthetic-consent-outage");
+    sessionStorage.removeItem("kidzilla-synthetic-consent-observed");
+  });
+  const recoveredResponse = page.waitForResponse(r=>r.url()===consentUrl && r.request().method()==="GET" && r.status()===200);
   await button(page,"Try Again").click();
   assert.equal((await recoveredResponse).status(),200);
   const consentButton = button(page,"Accept & Continue to Family Hub");
