@@ -28,6 +28,7 @@ import {
   fetchParentDashboardData,
 } from "../src/modules/analytics";
 import { runLearningReconciliation } from "../src/modules/reconciliation";
+import {retrieveReviewedAnswer} from "../src/modules/tutor/reviewed-bank";
 import { POST as proposalPostRoute } from "../src/app/api/family/proposals/[id]/route";
 import { POST as workingLevelPostRoute } from "../src/app/api/family/working-level/route";
 import { PATCH as settingsPatchRoute } from "../src/app/api/family/settings/route";
@@ -4207,6 +4208,30 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(bundle?.objectives).toHaveLength(2);
     const context=await loadPublishedTutorGrounding({supabase:serviceClient,lessonId,topicId,mode:"explain_simply"});
     expect(context).not.toBeNull();
+    // Real disposable DB answer-bank lifecycle: unapproved, stale, revoked,
+    // and legacy/retired content cannot cross the learner boundary.
+    const bankArgs={p_admin_id:admin.userId,p_lesson_id:lessonId,p_lesson_version:context!.version,
+      p_mode:"explain_simply",p_expected_revision:0,p_source_fingerprint:context!.grounding.fingerprint,
+      p_action:"save",p_reply:"Identify a synthetic number.",p_note:null};
+    expect((await admin.client.rpc("mutate_reviewed_tutor_answer",bankArgs)).error).not.toBeNull();
+    expect((await parent.client.from("reviewed_tutor_answers").select("*")).error).not.toBeNull();
+    expect((await admin.client.from("reviewed_tutor_answers").select("*")).error).not.toBeNull();
+    expect((await serviceClient.rpc("mutate_reviewed_tutor_answer",{...bankArgs,p_admin_id:parent.userId})).error).not.toBeNull();
+    expect((await serviceClient.rpc("mutate_reviewed_tutor_answer",{...bankArgs,p_lesson_id:directDraft.data!.id})).error).not.toBeNull();
+    expect((await serviceClient.rpc("mutate_reviewed_tutor_answer",bankArgs)).error).toBeNull();
+    expect(await retrieveReviewedAnswer({supabase:serviceClient,lessonId,mode:"explain_simply",source:context!})).toBeNull();
+    const approve={...bankArgs,p_action:"approve",p_expected_revision:1,p_reply:null,p_note:"Synthetic educator fixture review only."};
+    expect((await serviceClient.rpc("mutate_reviewed_tutor_answer",{...approve,p_expected_revision:0})).error).not.toBeNull();
+    expect((await serviceClient.rpc("mutate_reviewed_tutor_answer",{...approve,p_source_fingerprint:"b".repeat(32)})).error).not.toBeNull();
+    expect((await serviceClient.rpc("mutate_reviewed_tutor_answer",approve)).error).toBeNull();
+    expect(await retrieveReviewedAnswer({supabase:serviceClient,lessonId,mode:"explain_simply",source:context!})).toBe(bankArgs.p_reply);
+    expect((await serviceClient.rpc("mutate_reviewed_tutor_answer",{...bankArgs,p_expected_revision:1})).error).not.toBeNull();
+    expect((await serviceClient.rpc("mutate_reviewed_tutor_answer",{...approve,p_action:"revoke",p_note:"Synthetic answer withdrawal."})).error).toBeNull();
+    expect(await retrieveReviewedAnswer({supabase:serviceClient,lessonId,mode:"explain_simply",source:context!})).toBeNull();
+    expect((await serviceClient.rpc("mutate_reviewed_tutor_answer",{...bankArgs,p_expected_revision:1})).error).toBeNull();
+    expect(await retrieveReviewedAnswer({supabase:serviceClient,lessonId,mode:"explain_simply",source:context!})).toBeNull();
+    expect((await serviceClient.rpc("mutate_reviewed_tutor_answer",{...approve,p_expected_revision:2})).error).toBeNull();
+    expect(await retrieveReviewedAnswer({supabase:serviceClient,lessonId,mode:"explain_simply",source:context!})).toBe(bankArgs.p_reply);
     const dry=await runDryTutorEvalCase({id:"synthetic-grounding",label:"Published synthetic source",mode:"explain_simply",hintLevel:0,provider:"stub",
       lessonContext:{gradeBand:"grade_1",subject:"mathematics",lessonTitle:context!.title,lessonExplanation:context!.explanation,
         objectiveDescriptions:context!.objectives,currentQuestionText:null,grounding:context!.grounding}});

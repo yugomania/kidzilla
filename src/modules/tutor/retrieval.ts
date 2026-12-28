@@ -114,7 +114,7 @@ export function selectPublishedTutorGrounding(source:PublishedTutorSource,mode:R
 /** Fetch only approved student-facing fields. No draft, question, key, child, or tutor-log table is read. */
 export async function loadPublishedTutorGrounding(params:{
   supabase:SupabaseClient; lessonId:string; topicId:string; mode:RAGMode;
-}):Promise<{title:string;grounding:TutorGrounding;explanation:string;objectives:string[]}|null>{
+}):Promise<{title:string;version:number;grounding:TutorGrounding;explanation:string;objectives:string[]}|null>{
   const {data:lesson,error}=await params.supabase.from("lessons")
     .select("id,topic_id,title,short_explanation,publication_state,publication_version,is_sample")
     .eq("id",params.lessonId).eq("topic_id",params.topicId).eq("publication_state","published").maybeSingle();
@@ -130,6 +130,7 @@ export async function loadPublishedTutorGrounding(params:{
   if(!grounding)return null;
   return {
     title:cleanGroundingText(source.title,120)!,
+    version:source.version,
     grounding,
     explanation:grounding.excerpts.filter(e=>e.label==="Lesson explanation").map(e=>e.text).join(" "),
     objectives:grounding.excerpts.filter(e=>e.label==="Learning objective").map(e=>e.text),

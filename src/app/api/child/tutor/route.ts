@@ -3,7 +3,7 @@ import { type NextRequest } from "next/server";
 import { createServiceRoleClient } from "@/lib/supabase/admin-auth";
 import { noStoreJson, requireEligibleChildLesson } from "@/lib/supabase/child-access";
 import { LESSON_UUID_REGEX } from "@/modules/curriculum";
-import { processTutorHintRequest, ProviderConfigurationError, loadPublishedTutorGrounding } from "@/modules/tutor";
+import { processTutorHintRequest, ProviderConfigurationError, loadPublishedTutorGrounding, retrieveReviewedAnswer } from "@/modules/tutor";
 
 export async function POST(request: NextRequest) {
   try {
@@ -47,6 +47,17 @@ export async function POST(request: NextRequest) {
         { error: "Owl help is available during the lesson explanation." },
         403
       );
+    }
+
+    // Reviewed-bank mode never falls through to a provider, including on
+    // missing, revoked, stale, invalid or unavailable answers.
+    if(process.env.TUTOR_REVIEWED_BANK_ENABLED==="true"){
+      const service=createServiceRoleClient();
+      if(!service)return noStoreJson({error:"Owl help is unavailable right now."},503);
+      const source=await loadPublishedTutorGrounding({supabase:service,lessonId:auth.lesson.id,topicId:auth.lesson.topicId,mode:input.mode});
+      const reply=source&&await retrieveReviewedAnswer({supabase:service,lessonId:auth.lesson.id,mode:input.mode,source});
+      if(!reply)return noStoreJson({error:"No reviewed Owl answer is available. Read the lesson explanation above."},503);
+      return noStoreJson({reply,source:auth.lesson.title,grounded:true,generated:false,reviewed:true});
     }
 
     // Live child traffic remains opt-in; placeholder consent is not sufficient for launch.

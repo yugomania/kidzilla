@@ -121,7 +121,7 @@ try {
   server = spawn(process.execPath, ["node_modules/next/dist/bin/next","dev","--hostname","127.0.0.1","--port",String(port)], {
     env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL:apiUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY:anonKey,
       SUPABASE_SERVICE_ROLE_KEY:serviceKey, NEXT_PUBLIC_APP_URL:base,
-      TUTOR_FREE_TEXT_ENABLED:"false", TUTOR_CHILD_UI_ENABLED:"false", TUTOR_RAG_ENABLED:"false",
+      TUTOR_FREE_TEXT_ENABLED:"false", TUTOR_CHILD_UI_ENABLED:"false", TUTOR_RAG_ENABLED:"false", TUTOR_REVIEWED_BANK_ENABLED:"false",
       TUTOR_PROVIDER:"stub", SCORING_PROVIDER:"stub", GENERATION_PROVIDER:"stub",
       TUTOR_APPROVED_PROVIDER:"", TUTOR_APPROVED_MODEL:"", TUTOR_PROVIDER_BILLING_APPROVED:"false",
       TUTOR_REAL_MODEL_EVAL_APPROVED:"false", TUTOR_DAILY_SPEND_CAP_USD:"0", TUTOR_MAX_COST_PER_REQUEST_USD:"0",
@@ -430,6 +430,48 @@ try {
   assert.equal(importedWrites,1,"Only explicit draft save may send one POST");
   adminPage.off("request",detectWrite);
   console.log("PASS local educator pack load, grade/subject mapping, explicit draft save and no automatic publishing");
+  // Published synthetic fixture only; no external media is accessed.
+  // Then verify the actual answer-bank browser save, password review and revoke.
+  const bankPayload={title:"Synthetic Owl review fixture",shortExplanation:"Count each object one time.",orderIndex:97,
+    objectives:[{key:"count-objects",description:"Count objects one by one"}],
+    questions:Array.from({length:10},(_,i)=>({objectiveKey:"count-objects",isAssignment:i>=5,orderIndex:i%5+1,
+      prompt:`Synthetic count fixture ${i+1}.`,type:"number_entry",options:[],correctAnswer:String(i+1),explanation:"Synthetic test answer."})),
+    videos:[
+      {youtubeId:"CI-test0001",channelId:"UC0000000000000000000000",channelTitle:"Synthetic channel",title:"Synthetic primary fixture",durationSeconds:120,madeForKids:true,embeddable:true,hasCaptions:true,humanReviewed:true,reviewEvidence:"Synthetic CI evidence only; no live playback."},
+      {youtubeId:"CI-test0002",channelId:"UC0000000000000000000000",channelTitle:"Synthetic channel",title:"Synthetic backup fixture",durationSeconds:120,madeForKids:true,embeddable:true,hasCaptions:true,humanReviewed:true,reviewEvidence:"Synthetic CI evidence only; no live playback."}
+    ]};
+  const bankDraftData=requireResult(await service.rpc("save_curriculum_draft",{p_admin_id:admin.id,p_draft_id:null,
+    p_content_key:"ci-bank-"+runTag.slice(0,12),p_version:1,p_topic_id:"d0000000-0000-0000-0000-000000000001",p_expected_revision:0,p_payload:bankPayload}),"save synthetic answer bank curriculum");
+  const bankDraft=Array.isArray(bankDraftData)?bankDraftData[0]:bankDraftData;
+  const bankProof={p_admin_id:admin.id,p_draft_id:bankDraft.id,p_expected_revision:1};
+  requireResult(await service.rpc("review_curriculum_draft",{...bankProof,p_review_note:"Synthetic educator and media fixture only."}),"review synthetic curriculum");
+  const bankLessonId=requireResult(await service.rpc("publish_curriculum_draft",bankProof),"publish synthetic curriculum");
+  try{
+    await adminPage.getByRole("link",{name:"Owl Answer Bank",exact:true}).click();
+    await adminPage.getByRole("heading",{name:"Owl Tutor Answer Bank",exact:true}).waitFor();
+    await adminPage.getByLabel("Published lesson",{exact:true}).selectOption(bankLessonId);
+    await adminPage.getByRole("heading",{name:"Reviewed source: Synthetic Owl review fixture",exact:true}).waitFor();
+    await adminPage.getByLabel("Answer (maximum 60 words)",{exact:true}).fill("Count each object only one time.");
+    await button(adminPage,"Save new draft").click();
+    await adminPage.getByText("New draft saved. It cannot be shown to children.",{exact:true}).waitFor();
+    assert.equal(await button(adminPage,"Approve exact revision").isDisabled(),true);
+    await adminPage.getByLabel(/An educator reviewed this exact reply/).check();
+    await adminPage.getByLabel("Review or revocation reason").fill("Synthetic educator review only.");
+    await adminPage.getByLabel("Admin password",{exact:true}).fill(password);
+    await button(adminPage,"Approve exact revision").click();
+    await adminPage.getByText("Exact answer revision approved. Runtime activation remains separate.",{exact:true}).waitFor();
+    assert.equal(await adminPage.getByLabel("Answer (maximum 60 words)",{exact:true}).isDisabled(),true);
+    await adminPage.getByLabel(/I confirm this answer must no longer be served/).check();
+    await adminPage.getByLabel("Review or revocation reason").fill("Synthetic withdrawal test.");
+    await adminPage.getByLabel("Admin password",{exact:true}).fill(password);
+    await button(adminPage,"Revoke answer").click();
+    await adminPage.getByText("Answer revoked. Children cannot retrieve it.",{exact:true}).waitFor();
+    const stored=requireResult(await service.from("reviewed_tutor_answers").select("status,revision").eq("lesson_id",bankLessonId).single(),"verify synthetic bank revocation");
+    assert.equal(stored.status,"revoked");assert.equal(stored.revision,1);
+    console.log("PASS real Owl Answer Bank browser save, exact educator approval and revocation; no provider traffic");
+  }finally{
+    requireResult(await service.rpc("retire_curriculum_draft",{...bankProof,p_note:"Retire isolated synthetic browser fixture."}),"retire synthetic bank fixture");
+  }
   await adminContext.close();
   console.log("PASS real admin readiness and scoped review queue navigation; no live content changes");
 } finally {

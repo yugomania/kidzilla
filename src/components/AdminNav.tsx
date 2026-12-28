@@ -9,6 +9,7 @@ const ITEMS = [
   { href: "/admin/curriculum/drafts", label: "Draft & Publish", Icon: BookCheck },
   { href: "/admin/content", label: "Content Queue", Icon: Film },
   { href: "/admin/questions", label: "Question Review", Icon: ClipboardList },
+  { href: "/admin/tutor-bank", label: "Owl Answer Bank", Icon: BookCheck },
   { href: "/admin/tutor", label: "Tutor Monitor", Icon: ShieldCheck },
   { href: "/dashboard", label: "Parent Dashboard", Icon: Users },
 ];
