@@ -14,6 +14,6 @@ export function createStagedParentAuth(){
     setAll:(items:{name:string;value:string;options:CookieOptions}[])=>{for(const item of items)jar.set(item.name,item);},
   }});
   return {supabase,commit(response:NextResponse){
-    for(const item of jar.values())response.cookies.set(item.name,item.value,item.options);
+    for(const item of jar.values())response.cookies.set(item.name,item.value,{...item.options,...(item.options.maxAge===0?{expires:new Date(0)}:{})});
   }};
 }

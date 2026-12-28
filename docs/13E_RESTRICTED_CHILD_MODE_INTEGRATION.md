@@ -46,3 +46,10 @@ reviewed media and actual adult-only model evaluation remain mandatory.
 Test multi-device session recovery, logout and token lifetime configuration
 in approved staging before real enrollment; Auth lock retention cleanup
 remains a further operational design decision.
+
+Cookie-removal regression: an isolated local Next.js/Chromium reproduction
+confirmed that a route combining cookie-store mutations with a response cookie
+using only Max-Age=0 can leave an **empty** HttpOnly session cookie; adding
+an explicit past Expires timestamp removes it. The strict browser check
+continues to require complete absence, not merely an empty value. The old
+access/refresh replay assertions are unchanged.

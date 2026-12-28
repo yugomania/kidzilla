@@ -12,6 +12,7 @@ describe("restricted learner credential foundation",()=>{
     expect(learnerTokenHash("bad token")).toBeNull();
     expect(learnerCookieOptions(99_999,"production")).toEqual({httpOnly:true,secure:true,sameSite:"strict",path:"/",maxAge:7200});
     expect(learnerCookieOptions(-1).maxAge).toBe(0);
+    expect(learnerCookieOptions(0).expires).toEqual(new Date(0));
   });
   it("never sends the raw token to the database and fails closed on RPC errors",async()=>{
     const rpc=vi.fn().mockResolvedValueOnce({data:future(),error:null});

@@ -230,7 +230,7 @@ try {
     assert.ok(/^[a-zA-Z0-9_-]{43}$/.test(cookie?.value??""),"opaque learner cookie");
     assert.equal(cookie?.sameSite,"Strict");
     const residual=(await parentContext.cookies()).filter(c=>/^sb-.+-auth-token(?:\.\d+)?$/.test(c.name));
-    assert.ok(residual.length===0,"old parent Auth cookies removed (remaining cookie metadata: "+JSON.stringify(residual.map(({name,httpOnly,path,expires})=>({name,httpOnly,path,expires})))+")");
+    assert.ok(residual.length===0,"old parent Auth cookies removed (remaining cookie metadata: "+JSON.stringify(residual.map(({name,httpOnly,path,expires,value})=>({name,httpOnly,path,expires,hasValue:value.length>0})))+")");
     const replay=await fetch(apiUrl+"/rest/v1/parents?select=id",{headers:{apikey:anonKey,authorization:"Bearer "+oldSession.access_token}});
     assert.ok(!replay.ok||(await replay.json()).length===0,"copied parent access token cannot read parent table");
     const refresh=await fetch(apiUrl+"/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{apikey:anonKey,"content-type":"application/json"},body:JSON.stringify({refresh_token:oldSession.refresh_token})});

@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
       // Explicitly expire the incoming Supabase Auth chunk cookies as well as
       // the SSR client's signOut cookie changes, avoiding stale browser copies.
       for(const c of request.cookies.getAll())if(/^sb-.+-auth-token(?:\.\d+)?$/.test(c.name))
-        response.cookies.set(c.name,"",{path:"/",maxAge:0,httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax"});
+        response.cookies.set(c.name,"",{path:"/",maxAge:0,expires:new Date(0),httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax"});
       return response;
     }
     const response = NextResponse.json({ activeChildId: childRow.id });

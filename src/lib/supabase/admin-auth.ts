@@ -15,6 +15,7 @@ export function getActiveChildCookieOptions(maxAge?: number) {
     sameSite: "lax" as const,
     path: "/",
     ...(maxAge !== undefined ? { maxAge } : {}),
+    ...(maxAge===0?{expires:new Date(0)}:{}),
   };
 }
 

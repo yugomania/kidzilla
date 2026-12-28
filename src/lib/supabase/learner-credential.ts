@@ -15,7 +15,8 @@ export function learnerTokenHash(token:unknown):string|null{
   return createHash("sha256").update(bytes).digest("hex");
 }
 export function learnerCookieOptions(maxAge=LEARNER_SESSION_MAX_AGE_SECONDS,nodeEnv=process.env.NODE_ENV){
-  return {httpOnly:true,secure:nodeEnv==="production",sameSite:"strict" as const,path:"/",maxAge:Number.isFinite(maxAge)?Math.min(LEARNER_SESSION_MAX_AGE_SECONDS,Math.max(0,Math.floor(maxAge))):0};
+  const seconds=Number.isFinite(maxAge)?Math.min(LEARNER_SESSION_MAX_AGE_SECONDS,Math.max(0,Math.floor(maxAge))):0;
+  return {httpOnly:true,secure:nodeEnv==="production",sameSite:"strict" as const,path:"/",maxAge:seconds,...(seconds===0?{expires:new Date(0)}:{})};
 }
 export interface ResolvedLearnerCredential{parentId:string;childId:string;expiresAt:string}
 /** Server credential foundation only; no production route invokes issue yet. */
