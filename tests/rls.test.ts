@@ -2439,7 +2439,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         deleteChildRoute(
           new NextRequest(`http://127.0.0.1:3000/api/family/children/${child!.id}`, {
             method: "DELETE",
-            headers: { cookie: childModeCookies, "content-type": "application/json", origin: "http://127.0.0.1:3000" },
+            headers: { cookie: childModeCookies, "content-type": "application/json", origin: "http://127.0.0.1:3000", host: "127.0.0.1:3000" },
             body: JSON.stringify({ confirmName: "Ngozi", password }),
           }),
           { params: Promise.resolve({ id: child!.id }) }
@@ -2478,7 +2478,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
       // 4. Parent Gate rejects legacy arithmetic and wrong passwords, then
       // reauthenticates the current parent and clears only Child Mode.
-      const gateHeaders = { cookie: childModeCookies, "content-type": "application/json", origin: "http://127.0.0.1:3000" };
+      const gateHeaders = { cookie: childModeCookies, "content-type": "application/json", origin: "http://127.0.0.1:3000", host: "127.0.0.1:3000" };
       const legacyGateRes = await exitChildModePostRoute(new NextRequest("http://127.0.0.1:3000/api/family/exit-child-mode", {
         method: "POST", headers: gateHeaders,
         body: JSON.stringify({ question: "What is 24 + 17?", answer: 41 }),
@@ -2565,7 +2565,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       );
       expect(unlockedProposal.status).toBe(200);
 
-      const deleteHeaders = { cookie: unlockedCookies, "content-type": "application/json", origin: "http://127.0.0.1:3000" };
+      const deleteHeaders = { cookie: unlockedCookies, "content-type": "application/json", origin: "http://127.0.0.1:3000", host: "127.0.0.1:3000" };
       const invokeDelete = (body: object) => deleteChildRoute(
         new NextRequest(`http://127.0.0.1:3000/api/family/children/${child!.id}`, {
           method: "DELETE", headers: deleteHeaders, body: JSON.stringify(body),
