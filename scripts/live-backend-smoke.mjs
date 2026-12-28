@@ -270,23 +270,36 @@ try {
   await page.getByText("Lessons Completed",{exact:true}).first().waitFor({timeout:30_000});
   assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
   console.log("PASS canonical Sticker Book; legacy and wrong-password gate denied, valid password clears cookie without ending the parent session");
-  // Exercise renewal with a synthetic obsolete prior record. No hosted data;
-  // the initial and renewal flows both require the verified parent's password.
-  requireResult(await service.from("consents").update({consent_version:"obsolete-test-fixture"}).eq("parent_id",parentA.id),"mark isolated consent fixture obsolete");
+  // Exercise actual password-protected withdrawal and renewal through the
+  // parent UI, preserving historical consent instead of deleting it.
   await page.goto(base+"/onboarding/consent",{waitUntil:"networkidle"});
+  await button(page,"Withdraw Consent").click();
+  await page.getByLabel("I confirm I want to withdraw consent and pause learning.").check();
+  const withdraw = button(page,"Confirm Consent Withdrawal");
+  assert.equal(await withdraw.isDisabled(),true);
+  await page.getByLabel("Parent account password").fill(password);
+  await withdraw.click();
+  await page.getByText("Consent withdrawn",{exact:true}).waitFor();
+  const withdrawnRows = requireResult(await service.from("consents").select("revoked_at").eq("parent_id",parentA.id),"verify persisted withdrawal");
+  assert.equal(withdrawnRows.length,1);assert.ok(withdrawnRows[0].revoked_at);
+  const blockedEntry = await sameOriginJson(page,"/api/family/enter-child-mode",{childId:childA.id});
+  assert.equal(blockedEntry.status,403);
+  await button(page,"Review and renew consent").click();
   await page.locator("#consent-checkbox").check();
   const renew = button(page,"Accept & Continue to Family Hub");
   assert.equal(await renew.isDisabled(),true);
   await page.getByLabel("Parent account password").fill(password);
   await renew.click();
   await page.waitForURL(base+"/family");
-  const consentVersions = requireResult(await service.from("consents").select("consent_version").eq("parent_id",parentA.id),"verify historical consent and renewed current consent");
-  assert.deepEqual(consentVersions.map(c=>c.consent_version).sort(),["obsolete-test-fixture","placeholder-0.1"]);
+  const consentRecords = requireResult(await service.from("consents").select("consent_version,revoked_at").eq("parent_id",parentA.id),"verify historical and renewed consent");
+  assert.equal(consentRecords.length,2);
+  assert.ok(consentRecords.every(row=>row.consent_version==="placeholder-0.1"));
+  assert.equal(consentRecords.filter(row=>row.revoked_at===null).length,1);
   const repeatedConsent = await sameOriginJson(page,"/api/family/consent",{agreed:true,password});
   assert.equal(repeatedConsent.status,200); assert.equal(repeatedConsent.data.alreadyRecorded,true);
   const recordsAfterRetry = requireResult(await service.from("consents").select("id").eq("parent_id",parentA.id),"verify no duplicate sequential consent");
   assert.equal(recordsAfterRetry.length,2);
-  console.log("PASS consent renewal retains historical version and sequential retry adds no duplicate");
+  console.log("PASS persisted consent withdrawal blocks learner entry; new password renewal preserves history and retry adds no duplicate");
   await parentContext.close();
 
   const adminContext = await context();

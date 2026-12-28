@@ -312,7 +312,7 @@ export default function ParentDashboardPage() {
       if (!res.ok) {
         setErrorMsg(json.error ?? "Failed to update settings.");
       } else {
-        setNoticeMsg("Settings saved and daily summaries updated for your time zone.");
+        setNoticeMsg(json.projectionsRebuilt ? "Settings saved and daily summaries updated for your time zone." : "Settings saved.");
         await loadDashboard();
       }
     } catch {

@@ -13,6 +13,9 @@ export default function ConsentPage() {
   const [alreadyConsented, setAlreadyConsented] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [password, setPassword] = useState("");
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawConfirmed, setWithdrawConfirmed] = useState(false);
+  const [withdrawn, setWithdrawn] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const submitting = useRef(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -75,6 +78,34 @@ export default function ConsentPage() {
     }
   };
 
+  const handleWithdrawConsent = async () => {
+    if (submitting.current || !withdrawConfirmed || !password.length) return;
+    submitting.current = true;
+    setIsSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const response = await fetch("/api/family/consent", {
+        method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ withdraw: true, password }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.recorded !== false || result?.withdrawn !== true) {
+        setErrorMsg(result?.error || "Unable to confirm consent withdrawal. Please try again.");
+        return;
+      }
+      setAlreadyConsented(false);
+      setWithdrawing(false);
+      setWithdrawConfirmed(false);
+      setWithdrawn(true);
+    } catch {
+      setErrorMsg("Unable to confirm consent withdrawal. Please try again.");
+    } finally {
+      setPassword("");
+      submitting.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSignOut = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -122,6 +153,12 @@ export default function ConsentPage() {
               message={errorMsg ?? "Please try again to check your consent."} />
             <Button type="button" variant="secondary" onClick={() => void loadConsentState()}>Try Again</Button>
           </Card>
+        ) : withdrawn ? (
+          <Card variant="paper" isParentMode className="space-y-4">
+            <FeedbackBanner variant="correct" title="Consent withdrawn" message="Learning is now paused. Existing records are retained so you can review or delete them from the Parent Dashboard." />
+            <Button type="button" variant="primary" onClick={() => router.push("/dashboard")}>Return to Parent Dashboard</Button>
+            <Button type="button" variant="secondary" onClick={() => { setWithdrawn(false); setAgreed(false); }}>Review and renew consent</Button>
+          </Card>
         ) : alreadyConsented ? (
           <Card variant="paper" isParentMode className={styles.card}>
             <div className="flex items-center gap-3">
@@ -144,6 +181,28 @@ export default function ConsentPage() {
             >
               Continue to Family Hub
             </Button>
+            {withdrawing ? (
+              <div className="space-y-3 border-t-2 border-ink pt-4">
+                <h3 className="font-heading text-h2 text-ink">Withdraw parental consent?</h3>
+                <p className="font-body text-body text-ink-soft">
+                  This pauses learning for all your child profiles, including existing sessions.
+                  It does not delete your saved records; you can still review or delete them.
+                </p>
+                <label className="flex items-start gap-3 min-h-[48px] p-3 border-2 border-ink rounded-sm">
+                  <input type="checkbox" checked={withdrawConfirmed} disabled={isSubmitting} onChange={e=>setWithdrawConfirmed(e.target.checked)} className="w-6 h-6 shrink-0 accent-ink" />
+                  <span>I confirm I want to withdraw consent and pause learning.</span>
+                </label>
+                <label htmlFor="withdraw-parent-password" className="block font-body text-body font-bold text-ink">Parent account password</label>
+                <input id="withdraw-parent-password" type="password" autoComplete="off" maxLength={MAX_PASSWORD_LENGTH} disabled={isSubmitting} value={password} onChange={e=>{setPassword(e.target.value); setErrorMsg(null);}} className="w-full font-body text-body py-3 px-4 bg-paper border-2 border-ink rounded-sm min-h-[56px] focus-ring" />
+                {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
+                <Button type="button" variant="secondary" disabled={isSubmitting} onClick={()=>{setWithdrawing(false); setWithdrawConfirmed(false); setPassword("");setErrorMsg(null);}}>Cancel withdrawal</Button>
+                <Button type="button" variant="primary" disabled={isSubmitting || !withdrawConfirmed || !password.length} onClick={handleWithdrawConsent}>
+                  {isSubmitting ? "Withdrawing…" : "Confirm Consent Withdrawal"}
+                </Button>
+              </div>
+            ) : (
+              <Button type="button" variant="secondary" disabled={isSubmitting} onClick={()=>{setWithdrawing(true);setPassword("");setErrorMsg(null);}}>Withdraw Consent</Button>
+            )}
           </Card>
         ) : (
           <Card variant="paper" isParentMode className="space-y-4">

@@ -52,10 +52,8 @@ describe("current-version consent enforcement (matches live public.consents sche
   });
 });
 
-describe("forward-compatible pure evaluator — future persisted revocation (not yet in public.consents schema)", () => {
-  it("returns revoked when a future revocation flag (revoked_at) is present on the current consent record", () => {
-    // NOTE: public.consents does NOT currently have a revoked_at column;
-    // checkParentCurrentConsent does not query it. Persisted revocation requires an approved migration.
+describe("persisted consent revocation and renewal", () => {
+  it("returns revoked when revoked_at is present on current consent", () => {
     const result = evaluateParentalConsent([
       {
         consent_version: CURRENT_CONSENT_VERSION,
@@ -70,4 +68,17 @@ describe("forward-compatible pure evaluator — future persisted revocation (not
       requiredVersion: CURRENT_CONSENT_VERSION,
     });
   });
+  it("does not resurrect a superseded legacy record after withdrawal", () => {
+    expect(evaluateParentalConsent([
+      {consent_version:CURRENT_CONSENT_VERSION, agreed_at:"2026-12-25T12:00:00Z", revoked_at:"2026-12-26T12:00:00Z"},
+      {consent_version:CURRENT_CONSENT_VERSION, agreed_at:"2026-12-24T12:00:00Z",superseded_at:"2026-12-25T12:00:00Z"},
+    ])).toMatchObject({hasCurrentConsent:false,status:"revoked"});
+  });
+  it("accepts an active renewal while retaining revoked history", () => {
+    expect(evaluateParentalConsent([
+      {consent_version:CURRENT_CONSENT_VERSION, agreed_at:"2026-12-28T12:00:00Z"},
+      {consent_version:CURRENT_CONSENT_VERSION, agreed_at:"2026-12-25T12:00:00Z", revoked_at:"2026-12-26T12:00:00Z"},
+    ])).toMatchObject({hasCurrentConsent:true,status:"valid"});
+  });
+
 });

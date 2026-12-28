@@ -332,8 +332,13 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       cleanupUserIds
     );
 
-    // Parent A records consent
-    const { data: consentA, error: consentErr } = await parentA.client
+    // An own-parent direct JWT cannot forge consent. Service inserts a
+    // legacy fixture for isolation checks, not a real consent action.
+    const { error: forged } = await parentA.client.from("consents").insert({
+      parent_id: parentA.userId, consent_version: "placeholder-0.1",
+    });
+    expect(forged).not.toBeNull();
+    const { data: consentA, error: consentErr } = await serviceClient
       .from("consents")
       .insert({
         parent_id: parentA.userId,
@@ -345,19 +350,19 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(consentA).toBeDefined();
 
     // Parent A CANNOT update or delete their own consent rows
-    const { data: selfUpdateConsent } = await parentA.client
+    const { error: selfUpdateConsent } = await parentA.client
       .from("consents")
       .update({ consent_version: "tampered" })
       .eq("id", consentA!.id)
       .select();
-    expect(selfUpdateConsent).toHaveLength(0);
+    expect(selfUpdateConsent).not.toBeNull();
 
-    const { data: selfDeleteConsent } = await parentA.client
+    const { error: selfDeleteConsent } = await parentA.client
       .from("consents")
       .delete()
       .eq("id", consentA!.id)
       .select();
-    expect(selfDeleteConsent).toHaveLength(0);
+    expect(selfDeleteConsent).not.toBeNull();
 
     // Parent B cannot read, insert, update, or delete Parent A's consent
     const { data: parentBConsents } = await parentB.client.from("consents").select("*");
@@ -369,19 +374,19 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     });
     expect(crossConsentInsertErr).not.toBeNull();
 
-    const { data: crossConsentUpdate } = await parentB.client
+    const { error: crossConsentUpdate } = await parentB.client
       .from("consents")
       .update({ consent_version: "tampered" })
       .eq("id", consentA!.id)
       .select();
-    expect(crossConsentUpdate).toHaveLength(0);
+    expect(crossConsentUpdate).not.toBeNull();
 
-    const { data: crossConsentDelete } = await parentB.client
+    const { error: crossConsentDelete } = await parentB.client
       .from("consents")
       .delete()
       .eq("id", consentA!.id)
       .select();
-    expect(crossConsentDelete).toHaveLength(0);
+    expect(crossConsentDelete).not.toBeNull();
 
     // Parent A's consent record remains unchanged
     const { data: verifiedConsentA } = await parentA.client
@@ -391,7 +396,14 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       .single();
     expect(verifiedConsentA?.consent_version).toBe("v1.0-pilot");
 
-    // Parent A creates Child A
+    // Historical consent alone no longer permits creating a learner.
+    const { error: outdatedChild } = await parentA.client.from("children").insert({
+      parent_id: parentA.userId, first_name: "Blocked", avatar: "avatar_owl", grade_level: "grade_1",
+    });
+    expect(outdatedChild).not.toBeNull();
+    const current = await serviceClient.rpc("record_parent_consent", { p_parent_id: parentA.userId });
+    expect(current.error).toBeNull();
+    // Parent A creates Child A with current verified consent.
     const { data: childA, error: childInsertErr } = await parentA.client
       .from("children")
       .insert({
@@ -476,11 +488,8 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     });
     expect(blockedChildErr).not.toBeNull();
 
-    // 3. Record placeholder consent
-    const { error: consentErr } = await parentUser.client.from("consents").insert({
-      parent_id: parentUser.userId,
-      consent_version: "placeholder-0.1",
-    });
+    // 3. Record current consent through the service-only lifecycle RPC
+    const { error: consentErr } = await serviceClient.rpc("record_parent_consent", { p_parent_id: parentUser.userId });
     expect(consentErr).toBeNull();
 
     // 4. Child creation now succeeds
@@ -516,11 +525,11 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       cleanupUserIds
     );
 
-    await parentA.client.from("consents").insert({
+    await serviceClient.from("consents").insert({
       parent_id: parentA.userId,
       consent_version: "placeholder-0.1",
     });
-    await parentB.client.from("consents").insert({
+    await serviceClient.from("consents").insert({
       parent_id: parentB.userId,
       consent_version: "placeholder-0.1",
     });
@@ -860,7 +869,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       cleanupUserIds
     );
 
-    await parentA.client.from("consents").insert({
+    await serviceClient.from("consents").insert({
       parent_id: parentA.userId,
       consent_version: "placeholder-0.1",
     });
@@ -1040,7 +1049,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       cleanupUserIds
     );
 
-    await parentUser.client.from("consents").insert({
+    await serviceClient.from("consents").insert({
       parent_id: parentUser.userId,
       consent_version: "placeholder-0.1",
     });
@@ -1100,11 +1109,11 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         cleanupUserIds
       );
 
-      await parentA.client.from("consents").insert({
+      await serviceClient.from("consents").insert({
         parent_id: parentA.userId,
         consent_version: "placeholder-0.1",
       });
-      await parentB.client.from("consents").insert({
+      await serviceClient.from("consents").insert({
         parent_id: parentB.userId,
         consent_version: "placeholder-0.1",
       });
@@ -1218,7 +1227,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       cleanupUserIds
     );
 
-    await parentUser.client.from("consents").insert({
+    await serviceClient.from("consents").insert({
       parent_id: parentUser.userId,
       consent_version: "placeholder-0.1",
     });
@@ -1766,11 +1775,11 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
       // 2. Setup consent + children for Parent A and Parent B
       await Promise.all([
-        parentA.client.from("consents").insert({
+        serviceClient.from("consents").insert({
           parent_id: parentA.userId,
           consent_version: "placeholder-0.1",
         }),
-        parentB.client.from("consents").insert({
+        serviceClient.from("consents").insert({
           parent_id: parentB.userId,
           consent_version: "placeholder-0.1",
         }),
@@ -2041,11 +2050,11 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
     try {
       await Promise.all([
-        parentA.client.from("consents").insert({
+        serviceClient.from("consents").insert({
           parent_id: parentA.userId,
           consent_version: "placeholder-0.1",
         }),
-        parentB.client.from("consents").insert({
+        serviceClient.from("consents").insert({
           parent_id: parentB.userId,
           consent_version: "placeholder-0.1",
         }),
@@ -2333,7 +2342,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       .single();
 
     try {
-      await parent.client.from("consents").insert({
+      await serviceClient.from("consents").insert({
         parent_id: parent.userId,
         consent_version: "placeholder-0.1",
       });
@@ -2640,9 +2649,9 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
     try {
       await Promise.all([
-        pA.client.from("consents").insert({ parent_id: pA.userId, consent_version: "placeholder-0.1" }),
-        pB.client.from("consents").insert({ parent_id: pB.userId, consent_version: "placeholder-0.1" }),
-        adminUser.client
+        serviceClient.from("consents").insert({ parent_id: pA.userId, consent_version: "placeholder-0.1" }),
+        serviceClient.from("consents").insert({ parent_id: pB.userId, consent_version: "placeholder-0.1" }),
+        serviceClient
           .from("consents")
           .insert({ parent_id: adminUser.userId, consent_version: "placeholder-0.1" }),
       ]);
@@ -2992,7 +3001,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     expect(lessonRow).not.toBeNull();
 
     try {
-      const { error: consentErr } = await parent.client.from("consents").insert({
+      const { error: consentErr } = await serviceClient.from("consents").insert({
         parent_id: parent.userId,
         consent_version: "placeholder-0.1",
       });
@@ -3258,8 +3267,8 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
     try {
       await Promise.all([
-        p1.client.from("consents").insert({ parent_id: p1.userId, consent_version: "placeholder-0.1" }),
-        p2.client.from("consents").insert({ parent_id: p2.userId, consent_version: "placeholder-0.1" }),
+        serviceClient.from("consents").insert({ parent_id: p1.userId, consent_version: "placeholder-0.1" }),
+        serviceClient.from("consents").insert({ parent_id: p2.userId, consent_version: "placeholder-0.1" }),
       ]);
 
       const [{ data: child1 }, { data: child2 }] = await Promise.all([
@@ -3863,6 +3872,57 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const dashboard = await fetchParentDashboardData({ supabase: parent.client, parentId: parent.userId });
     expect(dashboard.children).toHaveLength(1);
     expect(dashboard.children[0]).toMatchObject({ pointsTotal: total * 2, starsTotal: total });
+  });
+
+
+  it("serializes service-only consent grant/revocation and blocks new learning after withdrawal while preserving deletion", async () => {
+    const parent = await createTestUserClient(config, serviceClient, `consent_lifecycle_${Date.now()}@test.local`, "parent", cleanupUserIds);
+    const other = await createTestUserClient(config, serviceClient, `consent_other_${Date.now()}@test.local`, "parent", cleanupUserIds);
+    const version = await serviceClient.rpc("current_consent_version");
+    expect(version.error).toBeNull();
+    expect(version.data).toBe("placeholder-0.1");
+    expect((await parent.client.rpc("record_parent_consent",{p_parent_id:parent.userId})).error).not.toBeNull();
+    expect((await parent.client.rpc("revoke_parent_consent",{p_parent_id:parent.userId})).error).not.toBeNull();
+    const old = await serviceClient.from("consents").insert({parent_id:parent.userId,consent_version:"obsolete-fixture"});
+    expect(old.error).toBeNull();
+    const childInput = {parent_id:parent.userId,first_name:"ConsentTest",grade_level:"grade_1",avatar:"avatar_owl"};
+    expect((await parent.client.from("children").insert(childInput)).error).not.toBeNull();
+
+    const concurrent = await Promise.all(Array.from({length:3},()=>serviceClient.rpc("record_parent_consent",{p_parent_id:parent.userId})));
+    expect(concurrent.every(r=>r.error===null)).toBe(true);
+    const rows = concurrent.map(r=>(r.data as Array<{out_consent_id:string;out_already_recorded:boolean}>)[0]);
+    expect(new Set(rows.map(r=>r.out_consent_id)).size).toBe(1);
+    expect(rows.filter(r=>!r.out_already_recorded)).toHaveLength(1);
+    expect((await serviceClient.from("consents").insert({parent_id:parent.userId,consent_version:version.data})).error).not.toBeNull();
+    expect((await other.client.rpc("has_current_parent_consent",{p_parent_id:parent.userId})).data).toBe(false);
+
+    const {data:child,error:childErr}=await parent.client.from("children").insert(childInput).select("id").single();
+    expect(childErr).toBeNull();
+    const lessonId="00000001-0000-0000-0000-000000000001";
+    const run=await serviceClient.rpc("start_lesson_run",{p_child_id:child!.id,p_lesson_id:lessonId});
+    expect(run.error).toBeNull();
+    const withdrawals=await Promise.all([serviceClient.rpc("revoke_parent_consent",{p_parent_id:parent.userId}),serviceClient.rpc("revoke_parent_consent",{p_parent_id:parent.userId})]);
+    expect(withdrawals.every(r=>r.error===null)).toBe(true);
+    expect(withdrawals.map(r=>r.data).sort()).toEqual([0,2]);
+    expect((await parent.client.rpc("has_current_parent_consent",{p_parent_id:parent.userId})).data).toBe(false);
+    const history=await parent.client.from("consents").select("id,revoked_at");
+    expect(history.data).toHaveLength(2);
+    expect(history.data?.every(row=>Boolean(row.revoked_at))).toBe(true);
+    expect((await parent.client.from("children").select("id").eq("id",child!.id).single()).error).toBeNull();
+    expect((await parent.client.from("children").update({first_name:"New"}).eq("id",child!.id)).error).not.toBeNull();
+    expect((await serviceClient.rpc("start_lesson_run",{p_child_id:child!.id,p_lesson_id:lessonId})).error).not.toBeNull();
+    expect((await serviceClient.from("learning_events").insert({child_id:child!.id,lesson_id:lessonId,event_type:"step_transition",payload:{fromStep:"not_started",toStep:"watching"}})).error).not.toBeNull();
+    expect((await serviceClient.from("points_ledger").insert({child_id:child!.id,event_key:"revoked-probe",event_type:"step_completed",points:10,stars:0})).error).not.toBeNull();
+
+    const renewed=await serviceClient.rpc("record_parent_consent",{p_parent_id:parent.userId});
+    expect(renewed.error).toBeNull();
+    expect((renewed.data as Array<{out_consent_id:string}>)[0].out_consent_id).not.toBe(rows[0].out_consent_id);
+    expect((await parent.client.rpc("has_current_parent_consent",{p_parent_id:parent.userId})).data).toBe(true);
+    expect((await serviceClient.rpc("revoke_parent_consent",{p_parent_id:parent.userId})).data).toBe(1);
+    // Withdrawal never blocks the parent's ability to erase their child's data.
+    const removed=await parent.client.from("children").delete().eq("id",child!.id).select("id").single();
+    expect(removed.error).toBeNull();
+    expect(removed.data?.id).toBe(child!.id);
   });
 
 });

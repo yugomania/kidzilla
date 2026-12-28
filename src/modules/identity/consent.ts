@@ -24,6 +24,8 @@ export interface ConsentRowInput {
   agreedAt?: string | null;
   revoked_at?: string | null;
   revokedAt?: string | null;
+  superseded_at?: string | null;
+  supersededAt?: string | null;
   status?: string | null;
 }
 
@@ -56,12 +58,13 @@ export function evaluateParentalConsent(
     version: (row.consent_version ?? row.consentVersion ?? "").trim() || null,
     agreedAt: (row.agreed_at ?? row.agreedAt ?? undefined) || undefined,
     revoked: Boolean(row.revoked_at || row.revokedAt || row.status === "revoked"),
+    superseded: Boolean(row.superseded_at || row.supersededAt),
   }));
 
   const latestRecordedVersion = normalized[0]?.version ?? null;
 
   const validCurrent = normalized.find(
-    (row) => !row.revoked && row.version === requiredVersion
+    (row) => !row.revoked && !row.superseded && row.version === requiredVersion
   );
   if (validCurrent) {
     return {
@@ -99,11 +102,9 @@ export function evaluateParentalConsent(
  * Authoritative Supabase lookup checking whether a parent holds active consent
  * matching CURRENT_CONSENT_VERSION. Fails closed on query error.
  *
- * Schema note: Live `public.consents` currently contains only
- * `(id, parent_id, consent_version, agreed_at, created_at)`. There is NO
- * `revoked_at` column in Postgres yet, so this query intentionally selects only
- * existing columns (`id, consent_version, agreed_at`). Persisted consent
- * revocation requires a future approved database migration.
+ * Schema note: the approved lifecycle migration retains revoked and superseded
+ * consent records for history while granting access only through active current
+ * consent. Read errors still fail closed.
  */
 export async function checkParentCurrentConsent(
   supabase: SupabaseClient,
@@ -121,7 +122,7 @@ export async function checkParentCurrentConsent(
 
   const { data, error } = await supabase
     .from("consents")
-    .select("id, consent_version, agreed_at")
+    .select("id, consent_version, agreed_at, revoked_at, superseded_at")
     .eq("parent_id", parentId)
     .order("agreed_at", { ascending: false });
 
