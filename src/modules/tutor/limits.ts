@@ -1,3 +1,4 @@
+import { readCompleteRows } from "@/lib/supabase/complete-read";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AIProviderId, AITaskType } from "@/types/database.types";
 import {
@@ -49,33 +50,37 @@ export function createSupabaseLimitStore(supabase: SupabaseClient): TutorLimitSt
     async getChildDailyRequestCount(childId: string, utcDateStr: string): Promise<number> {
       const startIso = `${utcDateStr}T00:00:00.000Z`;
       const endIso = `${utcDateStr}T23:59:59.999Z`;
-      const { count } = await supabase
+      const { count,error } = await supabase
         .from("tutor_sessions")
         .select("id", { count: "exact", head: true })
         .eq("child_id", childId)
         .gte("started_at", startIso)
         .lte("started_at", endIso);
-      return count ?? 0;
+      if(error||count===null||!Number.isSafeInteger(count)||count<0)throw Error("Tutor daily count unavailable.");
+      return count;
     },
 
     async getChildRecentMinuteRequestCount(childId: string, cutoffIso: string): Promise<number> {
-      const { data: sessionRows } = await supabase
+      const { count,error } = await supabase
         .from("tutor_sessions")
-        .select("id")
+        .select("id",{count:"exact",head:true})
         .eq("child_id", childId)
         .gte("started_at", cutoffIso);
 
-      return (sessionRows ?? []).length;
+      if(error||count===null||!Number.isSafeInteger(count)||count<0)throw Error("Tutor minute count unavailable.");
+      return count;
     },
 
     async getProviderDailySpendUsd(provider: AIProviderId, utcDateStr: string): Promise<number> {
-      const { data } = await supabase
-        .from("usage_costs")
-        .select("cost")
-        .eq("date", utcDateStr)
-        .eq("provider", provider);
-
-      return (data ?? []).reduce((sum, row) => sum + Number(row.cost ?? 0), 0);
+      const data=await readCompleteRows((from,to)=>supabase.from("usage_costs")
+        .select("id,cost",{count:"exact"}).eq("date",utcDateStr).eq("provider",provider).order("id").range(from,to),
+        "Tutor spend ledger unavailable.");
+      return data.reduce((sum,row)=>{
+        if(row.cost===null||row.cost===undefined||row.cost==="")throw Error("Invalid tutor spend record.");
+        const cost=Number(row.cost);
+        if(!Number.isFinite(cost)||cost<0)throw Error("Invalid tutor spend record.");
+        return sum+cost;
+      },0);
     },
   };
 }
@@ -112,7 +117,7 @@ export async function checkTutorLimits(params: {
   | { ok: true }
   | {
       ok: false;
-      reason: "daily_child_limit" | "rate_limit" | "provider_spend_cap" | "circuit_breaker_open";
+      reason: "daily_child_limit" | "rate_limit" | "provider_spend_cap" | "circuit_breaker_open" | "limit_store_unavailable";
     }
 > {
   const utcDateStr = params.now.toISOString().slice(0, 10);
@@ -121,11 +126,15 @@ export async function checkTutorLimits(params: {
   const minuteLimit = params.rateLimitPerMinute ?? TUTOR_RATE_LIMIT_PER_MINUTE;
   const breaker = params.circuitBreaker ?? defaultProviderCircuitBreaker;
 
-  const [dailyCount, recentMinuteCount, spendToday] = await Promise.all([
+  let dailyCount:number,recentMinuteCount:number,spendToday:number;
+  try{[dailyCount,recentMinuteCount,spendToday]=await Promise.all([
     params.limitStore.getChildDailyRequestCount(params.childId, utcDateStr),
     params.limitStore.getChildRecentMinuteRequestCount(params.childId, minuteCutoff),
     params.limitStore.getProviderDailySpendUsd(params.provider, utcDateStr),
-  ]);
+  ]);}catch{return {ok:false,reason:"limit_store_unavailable"};}
+  if(!Number.isSafeInteger(dailyCount)||dailyCount<0||!Number.isSafeInteger(recentMinuteCount)||recentMinuteCount<0||
+     !Number.isFinite(spendToday)||spendToday<0||!Number.isSafeInteger(dailyLimit)||dailyLimit<1||
+     !Number.isSafeInteger(minuteLimit)||minuteLimit<1)return {ok:false,reason:"limit_store_unavailable"};
 
   if (dailyCount >= dailyLimit) {
     return { ok: false, reason: "daily_child_limit" };
@@ -141,9 +150,23 @@ export async function checkTutorLimits(params: {
 
   const catalog = getProviderPolicyCatalog();
   const cap = params.dailySpendCapOverride ?? catalog[params.provider].dailySpendCapUsd;
-  if (cap > 0 && spendToday >= cap) {
+  const paid=!["stub","local"].includes(params.provider);
+  if(!Number.isFinite(cap)||cap<0)return {ok:false,reason:"limit_store_unavailable"};
+  if (paid && (cap===0||spendToday>=cap)) {
     return { ok: false, reason: "provider_spend_cap" };
   }
 
   return { ok: true };
+}
+
+
+export type TutorBudgetAdmission="admitted"|"daily_child_limit"|"rate_limit"|"provider_spend_cap"|"unavailable";
+export type TutorBudgetReservationParams={childId:string;lessonId:string;provider:AIProviderId;dailyCap:number;reserve:number;dailyLimit:number;minuteLimit:number};
+export async function reserveGroundedTutorBudget(supabase:SupabaseClient,params:TutorBudgetReservationParams):Promise<TutorBudgetAdmission>{
+  try{
+    const {data,error}=await supabase.rpc("reserve_grounded_tutor_budget",{p_child_id:params.childId,p_lesson_id:params.lessonId,
+      p_provider:params.provider,p_daily_cap:params.dailyCap,p_reserve:params.reserve,p_daily_limit:params.dailyLimit,p_minute_limit:params.minuteLimit});
+    if(error||!["admitted","daily_child_limit","rate_limit","provider_spend_cap"].includes(String(data)))return "unavailable";
+    return data as TutorBudgetAdmission;
+  }catch{return "unavailable";}
 }

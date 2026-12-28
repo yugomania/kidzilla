@@ -4113,6 +4113,42 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const run=await serviceClient.rpc("start_lesson_run",{p_child_id:child.data!.id,p_lesson_id:lessonId});
     expect(run.error).toBeNull();
     const runId=(run.data as Array<{out_run_id:string}>)[0].out_run_id;
+    // Synthetic cross-family concurrent admissions. No provider call, API key,
+    // actual model, spend or real child data is used in this database test.
+    const secondParent=await createTestUserClient(config,serviceClient,`budget_parent_${Date.now()}@test.local`,"parent",cleanupUserIds);
+    expect((await serviceClient.rpc("record_parent_consent",{p_parent_id:secondParent.userId})).error).toBeNull();
+    const secondChild=await secondParent.client.from("children").insert({parent_id:secondParent.userId,first_name:"BudgetTest",grade_level:"grade_1"}).select("id").single();
+    expect(secondChild.error).toBeNull();
+    const secondRun=await serviceClient.rpc("start_lesson_run",{p_child_id:secondChild.data!.id,p_lesson_id:lessonId});
+    expect(secondRun.error).toBeNull();
+    const secondRunId=(secondRun.data as Array<{out_run_id:string}>)[0].out_run_id;
+    const firstBudgetArgs={p_child_id:child.data!.id,p_lesson_id:lessonId,p_provider:"gemini",p_daily_cap:0.01,p_reserve:0.01,p_daily_limit:20,p_minute_limit:1};
+    expect((await serviceClient.rpc("reserve_grounded_tutor_budget",firstBudgetArgs)).data).toBe("unavailable");
+    expect((await serviceClient.from("lesson_runs").update({current_step:"explained"}).in("id",[runId,secondRunId])).error).toBeNull();
+    const day=new Date().toISOString().slice(0,10);
+    const used=await serviceClient.from("usage_costs").select("cost").eq("provider","gemini").eq("date",day);
+    const before=await serviceClient.from("tutor_provider_reservations").select("reserved_usd,requests").eq("provider","gemini").eq("quota_date",day).maybeSingle();
+    expect(used.error).toBeNull();expect(before.error).toBeNull();
+    const baseline=(used.data??[]).reduce((sum,row)=>sum+Number(row.cost),0)+Number(before.data?.reserved_usd??0);
+    const oneReservation={...firstBudgetArgs,p_daily_cap:Number((baseline+0.01).toFixed(6))};
+    const otherReservation={...oneReservation,p_child_id:secondChild.data!.id};
+    expect((await parent.client.rpc("reserve_grounded_tutor_budget",oneReservation)).error).not.toBeNull();
+    expect((await admin.client.from("tutor_provider_reservations").select("*")).error).not.toBeNull();
+    const both=await Promise.all([serviceClient.rpc("reserve_grounded_tutor_budget",oneReservation),serviceClient.rpc("reserve_grounded_tutor_budget",otherReservation)]);
+    expect(both.every(r=>!r.error)).toBe(true);
+    expect(both.map(r=>r.data).sort()).toEqual(["admitted","provider_spend_cap"]);
+    const winner=both[0].data==="admitted"?oneReservation:otherReservation;
+    expect((await serviceClient.rpc("reserve_grounded_tutor_budget",winner)).data).toBe("rate_limit");
+    const after=await serviceClient.from("tutor_provider_reservations").select("reserved_usd,requests").eq("provider","gemini").eq("quota_date",day).single();
+    expect(Number(after.data?.reserved_usd)).toBeCloseTo(Number(before.data?.reserved_usd??0)+0.01,6);
+    expect(Number(after.data?.requests)).toBe(Number(before.data?.requests??0)+1);
+    // Reserve with another provider then check withdrawal and erasure.
+    expect((await serviceClient.rpc("reserve_grounded_tutor_budget",{...otherReservation,p_provider:"openai",p_daily_cap:100,p_minute_limit:6})).data).toBe("admitted");
+    expect((await serviceClient.rpc("revoke_parent_consent",{p_parent_id:secondParent.userId})).error).toBeNull();
+    expect((await serviceClient.rpc("reserve_grounded_tutor_budget",{...otherReservation,p_provider:"openai",p_daily_cap:100,p_minute_limit:6})).data).toBe("unavailable");
+    expect((await secondParent.client.from("children").delete().eq("id",secondChild.data!.id)).error).toBeNull();
+    expect((await serviceClient.from("child_tutor_admission").select("child_id").eq("child_id",secondChild.data!.id)).data).toHaveLength(0);
+    expect((await serviceClient.from("tutor_provider_reservations").select("requests").eq("provider","openai").eq("quota_date",day).single()).data?.requests).toBeGreaterThan(0);
     const retireArgs={...args,p_expected_revision:3,p_note:"Synthetic version retirement proof."};
     expect((await serviceClient.rpc("retire_curriculum_draft",retireArgs)).error).not.toBeNull();
     expect((await serviceClient.from("lesson_runs").update({status:"abandoned"}).eq("id",runId)).error).toBeNull();

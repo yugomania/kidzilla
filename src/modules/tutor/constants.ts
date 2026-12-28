@@ -30,7 +30,8 @@ export interface ProviderPolicyConfig {
 export function getProviderPolicyCatalog(
   env: Record<string, string | undefined> = process.env
 ): Record<AIProviderId, ProviderPolicyConfig> {
-  const spendOverride = Number(env.TUTOR_DAILY_SPEND_CAP_USD);
+  const rawCap=env.TUTOR_DAILY_SPEND_CAP_USD?.trim();
+  const spendOverride = rawCap ? Number(rawCap) : NaN;
   const customCap = Number.isFinite(spendOverride) && spendOverride >= 0 ? spendOverride : null;
   const huggingfacePaid = env.HUGGINGFACE_PAID_TIER === "true";
 
