@@ -32,11 +32,11 @@ Inspect the visuals and use keyboard Tab/Shift+Tab/Escape. Select a learner or p
 | 11G rewards | Draft PR #4, CI #53: 154 tests passed, including active-child rewards endpoint ownership/consent checks. |
 | 11H curriculum readiness | Draft PR #5, CI #54: 164 tests passed, including live admin role/Child Mode protections. Readiness checklist is not a publication gate. |
 | Framework security | Draft PR #6, CI #55: 164 tests/build passed; browser dependency installation failed due to unlocked npm re-resolution. The later locked test-runner change must receive fresh CI. |
-| 11I accessible experience | Fresh cloud audit: zero production/dev npm advisories; 148 non-DB tests and 30 offline stub Tutor evaluations passed. Production/preview responsive checks, keyboard modal and local-only speech tests passed. Owner visual acceptance and fresh remote CI still required. |
+| 11I accessible experience | Draft PR #7, CI #56: 166 tests passed (18 live DB), zero npm advisories, production and preview browser checks passed. Owner visual acceptance still required. |
 
-## 11J — Complete backend integration (next gate)
+## 11J — Complete backend integration (isolated browser candidate and remaining staging gates)
 
-Use an isolated staging or CI environment with synthetic test families only. Obtain approved environment access without copying secrets into chat, screenshots, commits or logs. Do not point the existing RLS tests at hosted/production Supabase.
+The 11J.1 regression harness is wired into remote CI using an isolated local Supabase and synthetic accounts; verify its fresh run before claiming the authenticated browser flow passed. Hosted staging remains a separate step. Use an isolated staging or CI environment with synthetic test families only. Obtain approved environment access without copying secrets into chat, screenshots, commits or logs. Do not point the existing RLS tests at hosted/production Supabase.
 
 1. Verify the real authentication loop: parent registration, email verification, login, password reset, current-version consent, create/edit/select child, and secure Child Mode exit.
 2. Verify live server routes and data isolation: parent and admin role restrictions, cross-family access denial, current consent enforcement, daily time limits, verified lesson runs and answer submission idempotency.

@@ -1,0 +1,249 @@
+// Full-stack BROWSER INTEGRATION smoke for an isolated local Supabase stack.
+// Never run against hosted or production Supabase. All test users are synthetic,
+// confirmed without email, and deleted at the end. No external video/AI calls.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { createWriteStream, mkdirSync } from "node:fs";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+import { createClient } from "@supabase/supabase-js";
+
+if (process.env.CI !== "true" && process.env.KIDZILLA_ALLOW_LOCAL_TEST_DB !== "1") {
+  throw new Error("Choose an isolated local test stack explicitly: KIDZILLA_ALLOW_LOCAL_TEST_DB=1. This script never uses hosted credentials.");
+}
+const supabaseCli = process.platform === "win32" ? "node_modules/.bin/supabase.cmd" : "node_modules/.bin/supabase";
+const statusText = execFileSync(supabaseCli, ["status", "-o", "env"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const vars = Object.fromEntries(statusText.split(/\r?\n/).map(line => {
+  const match = line.match(/^([A-Z_]+)=(.*)$/);
+  return match ? [match[1], match[2].trim().replace(/^"|"$/g, "")] : null;
+}).filter(Boolean));
+const apiUrl = vars.API_URL;
+const anonKey = vars.ANON_KEY || vars.PUBLISHABLE_KEY;
+const serviceKey = vars.SERVICE_ROLE_KEY || vars.SECRET_KEY;
+if (!apiUrl || !anonKey || !serviceKey) throw new Error("Could not read isolated local Supabase test configuration.");
+const api = new URL(apiUrl);
+if (api.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(api.hostname)) {
+  throw new Error("Refused non-loopback Supabase test endpoint.");
+}
+const port = 3002, base = `http://127.0.0.1:${port}`;
+const service = createClient(apiUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+const createdUsers = [];
+const runTag = randomUUID().replace(/-/g, "");
+const password = `Kidzilla synthetic ${randomUUID()}`;
+const lesson1 = "00000001-0000-0000-0000-000000000001";
+const lesson2 = "00000001-0000-0000-0000-000000000002";
+const childAName = "Amina";
+let browser, server, cleanupFailed = false;
+const output = process.env.BROWSER_RESULTS_DIR || "browser-results";
+mkdirSync(output, { recursive: true });
+
+function requireResult(result, description) {
+  // No credential, token, response body or account details in failure output.
+  assert.equal(result.error, null, description);
+  return result.data;
+}
+async function createSyntheticParent(suffix, role = "parent") {
+  const email = `kz-e2e-${runTag}-${suffix}@test.local`;
+  const user = requireResult(await service.auth.admin.createUser({ email, password, email_confirm: true }), "create synthetic auth user").user;
+  assert.ok(user?.id);
+  createdUsers.push(user.id);
+  requireResult(await service.from("parents").upsert({ id: user.id, role, email }, { onConflict: "id" }), "create synthetic parent row");
+  return { id: user.id, email };
+}
+async function recordSyntheticConsent(parentId) {
+  requireResult(await service.from("consents").insert({ parent_id: parentId, consent_version: "placeholder-0.1" }), "record test consent");
+}
+async function waitForServer() {
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    if (server.exitCode !== null) throw new Error("Integration dev server exited before readiness.");
+    try { if ((await fetch(base+"/auth/login", { signal: AbortSignal.timeout(20_000) })).ok) return; } catch {}
+    await delay(1000);
+  }
+  throw new Error("Integration app server did not become ready.");
+}
+async function context() {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+  await ctx.route("**/*", route => {
+    const url = new URL(route.request().url());
+    // No external media, analytics, email or model provider traffic.
+    if (url.origin === base || url.origin === api.origin || url.protocol === "data:" || url.protocol === "blob:") return route.continue();
+    return route.abort();
+  });
+  return ctx;
+}
+async function login(page, email, expectedRoute) {
+  await page.goto(base+"/auth/login", { waitUntil: "networkidle" });
+  await page.locator("#login-email").fill(email);
+  await page.locator("#login-password").fill(password);
+  await page.getByRole("button", { name: "Log In to Family Hub", exact: true }).click();
+  await page.waitForURL(base+expectedRoute, { timeout: 45_000 });
+}
+async function sameOriginJson(page, path, body) {
+  return page.evaluate(async ({path,body}) => {
+    const response = await fetch(path, body === undefined ? { cache:"no-store" } :
+      { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+    return { status:response.status, data:await response.json(), cache:response.headers.get("cache-control") };
+  }, {path,body});
+}
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+async function answerChoice(page, value, next, capture = false) {
+  await page.getByRole("button", { name: new RegExp(`^[A-D]\\s+${value}$`, "i") }).click();
+  const responsePromise = capture ? page.waitForResponse(r => r.url().endsWith("/attempt") && r.request().method() === "POST") : null;
+  await button(page,"Check My Answer").click();
+  let attempt = null;
+  if (responsePromise) {
+    const response = await responsePromise;
+    assert.equal(response.status(),200);
+    attempt = response.request().postDataJSON();
+    assert.equal((await response.json()).isCorrect,true);
+  }
+  await button(page,next).waitFor();
+  // Click auto-waits until server-verified answer enables the transition.
+  if (!capture) await button(page,next).click();
+  return attempt;
+}
+async function answerNumber(page, value, next) {
+  await button(page,value).click();
+  await button(page,"Check answer").click();
+  await button(page,next).click();
+}
+
+try {
+  // Only the runner-local keys are passed to Next; service role is never exposed
+  // to the browser or a NEXT_PUBLIC variable.
+  const serverLog = createWriteStream(output+"/11j-local-backend-server.log");
+  server = spawn(process.execPath, ["node_modules/next/dist/bin/next","dev","--hostname","127.0.0.1","--port",String(port)], {
+    env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL:apiUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY:anonKey,
+      SUPABASE_SERVICE_ROLE_KEY:serviceKey, TUTOR_FREE_TEXT_ENABLED:"false" },
+    stdio:["ignore","pipe","pipe"],
+  });
+  server.stdout.pipe(serverLog,{end:false}); server.stderr.pipe(serverLog,{end:false});
+  server.once("exit",()=>serverLog.end());
+  await waitForServer();
+  browser = await chromium.launch({ headless:true,
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? {executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{}),
+  });
+
+  const parentA = await createSyntheticParent("parent-a");
+  const parentB = await createSyntheticParent("parent-b");
+  const admin = await createSyntheticParent("admin","admin");
+  await recordSyntheticConsent(parentB.id);
+  await recordSyntheticConsent(admin.id);
+  const childB = requireResult(await service.from("children").insert({ parent_id:parentB.id, first_name:"Bola", avatar:"avatar_owl", grade_level:"grade_1", daily_time_limit_minutes:20 }).select("id").single(),"create second synthetic family child");
+
+  const parentContext = await context();
+  const page = await parentContext.newPage();
+  await login(page,parentA.email,"/onboarding/consent");
+  await page.getByRole("heading",{name:"Parental Consent",exact:true}).waitFor();
+  const consentButton = button(page,"Accept & Continue to Family Hub");
+  assert.equal(await consentButton.isDisabled(),true);
+  await page.locator("#consent-checkbox").check();
+  await consentButton.click();
+  await page.waitForURL(base+"/family");
+  await button(page,"Add Child").click();
+  await page.locator("#child-first-name").fill(childAName);
+  await page.getByRole("dialog").getByRole("button",{name:"Add Child",exact:true}).click();
+  await button(page,`Start learning as ${childAName}`).waitFor({timeout:30_000});
+  const childA = requireResult(await service.from("children").select("id").eq("parent_id",parentA.id).eq("first_name",childAName).single(),"verify UI-created child");
+  const consent = requireResult(await service.from("consents").select("consent_version").eq("parent_id",parentA.id).single(),"verify real recorded consent");
+  assert.equal(consent.consent_version,"placeholder-0.1");
+  await button(page,`Start learning as ${childAName}`).click();
+  await page.waitForURL(base+"/child/home");
+  const cookie = (await parentContext.cookies()).find(c=>c.name==="kidhubby_active_child_id");
+  assert.equal(cookie?.value,childA.id); assert.equal(cookie?.httpOnly,true);
+  const empty = await sameOriginJson(page,`/api/child/rewards?childId=${childB.id}`);
+  assert.equal(empty.status,200); assert.equal(empty.data.child.id,childA.id); assert.equal(empty.data.rewards.stars,0);
+  assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
+  assert.equal((await sameOriginJson(page,`/api/child/lessons/${lesson2}`)).status,403);
+  console.log("PASS verified login, real consent/profile creation, Child Mode cookie, cross-family reward scope and locked lesson");
+
+  const bundle = await sameOriginJson(page,`/api/child/lessons/${lesson1}`);
+  assert.equal(bundle.status,200);
+  assert.ok([...bundle.data.lesson.practiceQuestions,...bundle.data.lesson.assignmentQuestions].every(q=>q.correctAnswer===""&&q.explanation===""));
+  await page.goto(base+`/child/lesson/${lesson1}`,{waitUntil:"networkidle"});
+  await button(page,"Start & Watch Video").click();
+  // The external video is intentionally blocked. This verifies the state
+  // transition and completion path only, not actual playback or media quality.
+  await button(page,"I Finished Watching").click();
+  await button(page,"Start Practice Questions").click();
+
+  const attempt = await answerChoice(page,"3","Next Practice Question",true);
+  const duplicate = await sameOriginJson(page,`/api/child/lessons/${lesson1}/attempt`,attempt);
+  assert.equal(duplicate.status,200); assert.equal(duplicate.data.isCorrect,true);
+  const repeatedRows = requireResult(await service.from("attempts").select("id").eq("child_id",childA.id).eq("submission_id",attempt.submissionId),"verify exactly one attempt for replayed submission");
+  assert.equal(repeatedRows.length,1);
+  await button(page,"Next Practice Question").click();
+  await answerChoice(page,"True","Next Practice Question");
+  await answerNumber(page,"4","Start Assignment");
+  await answerChoice(page,"8","Next Assignment Question");
+  await answerChoice(page,"False","Next Assignment Question");
+  await answerNumber(page,"6","Finish Lesson");
+
+  await page.getByRole("heading",{name:`Well done, ${childAName}!`,exact:true}).waitFor({timeout:45_000});
+  await page.getByText("3 / 3 Correct",{exact:true}).waitFor();
+  const saved = await sameOriginJson(page,"/api/child/rewards");
+  assert.equal(saved.status,200); assert.equal(saved.data.rewards.stars,3);
+  assert.ok(saved.data.rewards.points>0);
+  assert.ok(saved.data.rewards.badges.some(b=>b.code==="first_lesson"));
+  const run = requireResult(await service.from("lesson_runs").select("id,status,assignment_score").eq("child_id",childA.id).eq("lesson_id",lesson1).eq("status","completed").single(),"verify real finished run");
+  assert.equal(run.assignment_score,3);
+  const retry = await sameOriginJson(page,`/api/child/lessons/${lesson1}/transition`,{runId:run.id,fromStep:"assignment",toStep:"completed"});
+  assert.equal(retry.status,200); assert.equal(retry.data.syncPending,false);
+  assert.equal(retry.data.rewards.stars,saved.data.rewards.stars);
+  assert.equal(retry.data.rewards.points,saved.data.rewards.points);
+  assert.equal((await sameOriginJson(page,`/api/child/lessons/${lesson2}`)).status,200);
+  const projection = requireResult(await service.from("child_daily_summary").select("lessons_completed").eq("child_id",childA.id),"verify parent analytics projection");
+  assert.ok(projection.some(row=>row.lessons_completed>=1));
+  console.log("PASS real browser lesson, server grading, submission idempotency, completion/reward sync, projection and next lesson eligibility");
+
+  await page.getByRole("link",{name:"Open Sticker Book",exact:true}).click();
+  await page.getByRole("heading",{name:`${childAName}'s Sticker Book`,exact:true}).waitFor();
+  assert.equal(await page.locator("li[data-earned=true]").count(),saved.data.rewards.badges.length);
+  await page.screenshot({path:output+"/11j-synthetic-real-rewards.png",fullPage:true});
+  await button(page,"Parents").click();
+  const gate = page.getByRole("dialog"); await gate.waitFor();
+  const question = await gate.getByText(/^What is \d+ [+×−] \d+\?$/).textContent();
+  const [, x, sign, y] = question.match(/What is (\d+) ([+×−]) (\d+)\?/);
+  const a=Number(x),b=Number(y);
+  await gate.getByRole("spinbutton").fill(String(sign==="+"?a+b:sign==="×"?a*b:a-b));
+  await gate.getByRole("button",{name:"Unlock",exact:true}).click();
+  await page.waitForURL(base+"/family");
+  assert.ok(!(await parentContext.cookies()).some(c=>c.name==="kidhubby_active_child_id"&&c.value));
+  await page.getByRole("link",{name:"Parent Dashboard",exact:true}).click();
+  await page.getByText("Lessons Completed",{exact:true}).first().waitFor({timeout:30_000});
+  assert.equal((await sameOriginJson(page,"/api/admin/curriculum")).status,403);
+  console.log("PASS canonical Sticker Book and successful real Parent Gate cookie clearing");
+  await parentContext.close();
+
+  const adminContext = await context();
+  const adminPage = await adminContext.newPage();
+  await login(adminPage,admin.email,"/family");
+  await adminPage.goto(base+"/admin/curriculum",{waitUntil:"networkidle"});
+  await adminPage.getByRole("heading",{name:"Pilot Curriculum Readiness",exact:true}).waitFor();
+  await adminPage.getByRole("heading",{name:"Counting Objects from 1 to 10 (Sample)",exact:true}).waitFor({timeout:30_000});
+  const report = await sameOriginJson(adminPage,"/api/admin/curriculum");
+  assert.equal(report.status,200); assert.ok(report.data.totals.lessons>=1);
+  const row = adminPage.locator("li[data-checklist-complete]").filter({has:adminPage.getByRole("heading",{name:"Counting Objects from 1 to 10 (Sample)",exact:true})});
+  await row.getByRole("link",{name:/Review videos/}).click();
+  await adminPage.waitForURL(base+`/admin/content?lesson=${lesson1}`);
+  await adminPage.getByLabel("Filter candidates by lesson").waitFor();
+  assert.equal(await adminPage.getByLabel("Filter candidates by lesson").inputValue(),lesson1);
+  await adminContext.close();
+  console.log("PASS real admin readiness and scoped review queue navigation; no live content changes");
+} finally {
+  if (browser) await browser.close().catch(()=>{});
+  if (server && server.exitCode===null) {
+    const stopped = once(server,"exit");
+    server.kill("SIGTERM");
+    await Promise.race([stopped,delay(5000)]);
+    if (server.exitCode===null) server.kill("SIGKILL");
+  }
+  for (const id of createdUsers.reverse()) {
+    const result = await service.auth.admin.deleteUser(id);
+    if (result.error) cleanupFailed=true;
+  }
+  if (cleanupFailed) throw new Error("Synthetic local-test account cleanup failed; inspect runner-local database.");
+}
