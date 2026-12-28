@@ -378,3 +378,11 @@ Defined in `docs/DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, and `s
 - Parent dashboard now reads complete scoped summaries and reward totals and shows a dedicated retry state rather than invented zero progress when a fetch fails. Synthetic responsive browser checks cover the failure/recovery UI.
 - Added local and actual CI PostgREST regression coverage beyond the default 1,000-row result cap (synthetic learner only), plus failed source reads, second-page failures, incomplete curriculum, upsert/cleanup failure, and scoped stale cleanup tests.
 - No new schema or hosted operations. The reviewed durable job still needs persistent sync markers, transaction/locking design and a separate approved migration. See `docs/RECONCILIATION_PUBLICATION_DESIGN.md`.
+
+
+### 11J.3 remote acceptance
+- Draft PR #10, [CI #61](https://github.com/yugomania/kidzilla/actions/runs/52356597099): **214/214 tests** (19 live DB tests), including a synthetic learner with 1,234 canonical reward rows whose complete totals were verified in both rewards and parent dashboard. Zero npm vulnerabilities, real browser journey, build and responsive preview suite passed.
+
+### 11J.4 — Offline curriculum pilot draft (not published)
+- Added `content/pilot-drafts/primary-1-3-v1.json`: 30 original English/Math lessons for the Primary 1–3 pilot, 60 objectives and 180 draft questions (90 practice/90 assignment) with explanations and all four MVP formats. Every lesson has proposed sequencing and a video-selection brief; all primary/backup media remain null and unapproved.
+- Educator-only Markdown exporter supports review without Supabase, network access, or paid AI; the bank is outside app/public source and has no runtime import, seed or publication route. Local tests verify structural and answer-scoring compatibility including case-insensitive answer behavior. New NERDC detailed grade mapping remains unverified; the official reference index and subject offerings are linked in the pack. Human educator/media review, approved publication schema and staging verification remain required.
