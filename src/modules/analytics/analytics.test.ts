@@ -167,42 +167,18 @@ describe("Analytics Module - Projections, Revision Suggestions, Dashboard Isolat
   });
 
   it("returns honest empty states when a child has no summaries or fewer than 3 attempts", async () => {
-    const emptyQuery = {
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({ data: { timezone: "Africa/Lagos" }, error: null }),
-          order: async () => ({
-            data: [
-              {
-                id: "child-new",
-                first_name: "Amara",
-                avatar: "avatar_owl",
-                grade_level: "grade_1",
-                daily_time_limit_minutes: 20,
-              },
-            ],
-            error: null,
-          }),
-        }),
-        in: () => ({
-          order: async () => ({ data: [], error: null }),
-          eq: () => ({ order: async () => ({ data: [], error: null }) }),
-          then: (cb: (val: { data: unknown[] }) => unknown) => cb({ data: [] }),
-        }),
-        then: (cb: (val: { data: unknown[] }) => unknown) => cb({ data: [] }),
-      }),
-    };
-
     const mockSupabase = {
       from(table: string) {
-        if (table === "child_objective_summary") {
-          return {
-            select: () => ({
-              in: async () => ({ data: [], error: null }),
-            }),
-          };
-        }
-        return emptyQuery;
+        const rows = table === "children" ? [{
+          id: "child-new", first_name: "Amara", avatar: "avatar_owl",
+          grade_level: "grade_1", daily_time_limit_minutes: 20,
+        }] : [];
+        const query = {
+          select: () => query, eq: () => query, in: () => query, order: () => query,
+          maybeSingle: async () => ({ data: { timezone: "Africa/Lagos" }, error: null }),
+          range: async (start: number, end: number) => ({ data: rows.slice(start, end + 1), count: rows.length, error: null }),
+        };
+        return query;
       },
     } as unknown as SupabaseClient;
 

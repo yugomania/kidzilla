@@ -367,3 +367,14 @@ Defined in `docs/DESIGN.md`, `tailwind.config.ts`, `src/app/globals.css`, and `s
 - Replaced the arithmetic-only gate with current-parent password verification via a fresh, non-persisted Supabase Auth client using the anon configuration and built-in sign-in rate limit. Revoke only the ephemeral verification session; never return authentication tokens or store the password. Both exact-origin rejection and Child Mode cookie retention on failed, missing, rate-limited or unavailable authentication are covered.
 - Permanent child deletion through the parent dashboard now requires both the exact learner-name confirmation and password reauthentication, including conditional ownership/name checks on the deletion and a confirmed deleted row before success. Development previews use a public dummy fixture only.
 - No migration, production database or deployment changes. Application-level Child Mode still shares the parent JWT: stronger database-level learner isolation, direct-RLS authorization for destructive actions, durable per-account limits and hosted Auth configuration require separate review. CI evidence is pending for this branch.
+
+
+### 11J.2 remote acceptance
+- Draft PR #9, [CI #60](https://github.com/yugomania/kidzilla/actions/runs/52355100408): 181/181 tests, 18 live database tests, zero vulnerabilities, authenticated browser password denial and unlock, production build and responsive preview checks passed.
+
+### 11J.3 — Reconciliation and reporting integrity (review candidate)
+- All reward ledgers, completion histories and projection inputs use ordered, exact-count pagination with a bounded safety cap. Any missing/failed page, changing count or repeated row ID fails closed; no silently truncated totals.
+- Both daily and objective projections are fully read and validated before any write. Missing curriculum metadata or input failures preserve existing summaries; upserts run before stale cleanup and each delete is child-scoped and excludes rows from newer refreshes. Write and cleanup errors surface as synchronization failures instead of falsely clearing the retry banner. This is not an atomic transaction or durable worker.
+- Parent dashboard now reads complete scoped summaries and reward totals and shows a dedicated retry state rather than invented zero progress when a fetch fails. Synthetic responsive browser checks cover the failure/recovery UI.
+- Added local and actual CI PostgREST regression coverage beyond the default 1,000-row result cap (synthetic learner only), plus failed source reads, second-page failures, incomplete curriculum, upsert/cleanup failure, and scoped stale cleanup tests.
+- No new schema or hosted operations. The reviewed durable job still needs persistent sync markers, transaction/locking design and a separate approved migration. See `docs/RECONCILIATION_PUBLICATION_DESIGN.md`.

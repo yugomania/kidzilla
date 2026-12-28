@@ -71,6 +71,7 @@ export interface ParentDashboardViewProps {
   selectedChildId: string;
   onSelectChild: (childId: string) => void;
   isLoading: boolean;
+  dashboardUnavailable?: boolean;
   isWorking: boolean;
   noticeMsg: string | null;
   errorMsg: string | null;
@@ -120,6 +121,7 @@ export default function ParentDashboardView({
   selectedChildId,
   onSelectChild,
   isLoading,
+  dashboardUnavailable = false,
   isWorking,
   noticeMsg,
   errorMsg,
@@ -262,6 +264,28 @@ export default function ParentDashboardView({
             <p className="font-heading text-h2 text-deep-purple" role="status">
               Loading your family dashboard…
             </p>
+          </Card>
+        </main>
+      </div>
+    );
+  }
+
+  if (dashboardUnavailable) {
+    return (
+      <div className={styles.shell}>
+        <aside className={styles.sidebar}>
+          <div className={styles.brandRow}><StarIcon size={26} className="fill-gold text-ink" /><span>Kidzilla</span></div>
+          <p className="font-body text-caption text-ink-soft">Parent Dashboard</p>
+        </aside>
+        <main className={styles.main}>
+          {previewControls}
+          <Card variant="paper" isParentMode className="space-y-4">
+            <FeedbackBanner variant="try_again" title="Dashboard temporarily unavailable"
+              message={errorMsg ?? "We could not load your family progress. Please try again."} />
+            <div className="flex flex-wrap gap-3">
+              {onRetry && <Button type="button" variant="primary" onClick={onRetry} icon={<RefreshIcon size={18} />}>Try Again</Button>}
+              <ButtonLink href={isPreviewMode ? "/preview/family" : "/family"} variant="secondary">Family Hub</ButtonLink>
+            </div>
           </Card>
         </main>
       </div>

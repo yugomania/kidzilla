@@ -3838,4 +3838,31 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       ]);
     }
   });
+
+  it("reads canonical rewards and parent summary across the real PostgREST 1,000 row cap", async () => {
+    const parent = await createTestUserClient(config, serviceClient, `ledger_pagination_${Date.now()}@test.local`, "parent", cleanupUserIds);
+    await serviceClient.from("consents").insert({ parent_id: parent.userId, consent_version: "placeholder-0.1" });
+    const { data: child, error: childError } = await serviceClient.from("children").insert({
+      parent_id: parent.userId, first_name: "Test", avatar: "avatar_owl",
+      grade_level: "grade_1", daily_time_limit_minutes: 20,
+    }).select("id").single();
+    expect(childError).toBeNull();
+    expect(child?.id).toBeDefined();
+    const total = 1_234;
+    const rows = Array.from({ length: total }, (_, i) => ({
+      child_id: child!.id, event_key: `synthetic-pagination:${i}`,
+      event_type: "step_completed" as const, points: 2, stars: 1,
+    }));
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await serviceClient.from("points_ledger").insert(rows.slice(i, i + 500));
+      expect(error).toBeNull();
+    }
+    const rewards = await fetchChildRewards({ supabase: parent.client, childId: child!.id });
+    expect(rewards.points).toBe(total * 2);
+    expect(rewards.stars).toBe(total);
+    const dashboard = await fetchParentDashboardData({ supabase: parent.client, parentId: parent.userId });
+    expect(dashboard.children).toHaveLength(1);
+    expect(dashboard.children[0]).toMatchObject({ pointsTotal: total * 2, starsTotal: total });
+  });
+
 });

@@ -147,6 +147,10 @@ function buildChain(rows: unknown[]) {
     neq: () => api,
     order: () => api,
     limit: () => api,
+    range: async (from: number, to: number) => {
+      const data = getFiltered();
+      return { data: data.slice(from, to + 1), count: data.length, error: null };
+    },
     insert: async (payload: unknown) => {
       const list = Array.isArray(payload) ? payload : [payload];
       for (const item of list) {
@@ -158,10 +162,15 @@ function buildChain(rows: unknown[]) {
       return { error: null };
     },
     upsert: async () => ({ error: null }),
-    delete: () => ({
-      in: async () => ({ error: null }),
-      eq: async () => ({ error: null }),
-    }),
+    delete: () => {
+      const removal = {
+        eq: () => removal,
+        in: () => removal,
+        lte: () => removal,
+        then: (resolve: (v: { error: null }) => void) => resolve({ error: null }),
+      };
+      return removal;
+    },
     maybeSingle: async () => ({ data: getFiltered()[0] ?? null, error: null }),
     then: (resolve: (v: { data: unknown[]; error: null }) => void) =>
       resolve({ data: getFiltered(), error: null }),

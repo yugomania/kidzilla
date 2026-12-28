@@ -4,6 +4,7 @@
 // children, child_subject_levels, parents, and read-only curriculum tables.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readCompleteRows } from "@/lib/supabase/complete-read";
 import { getLocalDateString } from "@/modules/sessions";
 import type {
   BadgeRow,
@@ -240,82 +241,55 @@ export async function fetchParentDashboardData(params: {
 }): Promise<{ parentTimezone: string; children: DashboardChildData[] }> {
   const nowDate = params.now ?? new Date();
 
-  const [
-    { data: parentRow },
-    { data: childrenRows },
-    { data: levelsRows },
-    { data: subjectsRows },
-    { data: strandsRows },
-    { data: topicsRows },
-    { data: lessonsRows },
-    { data: objectivesRows },
-    { data: prereqRows },
-  ] = await Promise.all([
-    params.supabase.from("parents").select("timezone").eq("id", params.parentId).maybeSingle(),
-    params.supabase
-      .from("children")
-      .select("id, first_name, avatar, grade_level, daily_time_limit_minutes")
-      .eq("parent_id", params.parentId)
-      .order("created_at", { ascending: true }),
-    params.supabase.from("levels").select("id, code"),
-    params.supabase.from("subjects").select("id, level_id, code"),
-    params.supabase.from("strands").select("id, subject_id"),
-    params.supabase.from("topics").select("id, strand_id"),
-    params.supabase.from("lessons").select("id, topic_id, title, order_index"),
-    params.supabase.from("objectives").select("id, lesson_id, description"),
-    params.supabase
-      .from("objective_prerequisites")
-      .select("objective_id, prerequisite_objective_id"),
+  const { supabase, parentId } = params;
+  const unavailable = "Could not read the family dashboard.";
+  const [parentResult, kids] = await Promise.all([
+    supabase.from("parents").select("timezone").eq("id", parentId).maybeSingle(),
+    readCompleteRows((from, to) => supabase.from("children")
+      .select("id, first_name, avatar, grade_level, daily_time_limit_minutes", { count: "exact" })
+      .eq("parent_id", parentId).order("created_at").order("id").range(from, to), unavailable),
   ]);
-
-  const parentTimezone = (parentRow?.timezone as string | undefined) || "Africa/Lagos";
+  if (parentResult.error || !parentResult.data) throw new Error(unavailable);
+  const parentTimezone = (parentResult.data.timezone as string | undefined) || "Africa/Lagos";
   const todayLocal = getLocalDateString(nowDate, parentTimezone);
   const weekStartLocal = subtractDaysYYYYMMDD(todayLocal, 6);
+  if (kids.length === 0) return { parentTimezone, children: [] };
 
-  const kids = childrenRows ?? [];
-  if (kids.length === 0) {
-    return { parentTimezone, children: [] };
-  }
+  const [levelsRows, subjectsRows, strandsRows, topicsRows, lessonsRows, objectivesRows, prereqRows] = await Promise.all([
+    readCompleteRows((from, to) => supabase.from("levels").select("id, code", { count: "exact" }).order("id").range(from, to), unavailable),
+    readCompleteRows((from, to) => supabase.from("subjects").select("id, level_id, code", { count: "exact" }).order("id").range(from, to), unavailable),
+    readCompleteRows((from, to) => supabase.from("strands").select("id, subject_id", { count: "exact" }).order("id").range(from, to), unavailable),
+    readCompleteRows((from, to) => supabase.from("topics").select("id, strand_id", { count: "exact" }).order("id").range(from, to), unavailable),
+    readCompleteRows((from, to) => supabase.from("lessons").select("id, topic_id, title, order_index", { count: "exact" }).order("id").range(from, to), unavailable),
+    readCompleteRows((from, to) => supabase.from("objectives").select("id, lesson_id, description", { count: "exact" }).order("id").range(from, to), unavailable),
+    readCompleteRows((from, to) => supabase.from("objective_prerequisites").select("id, objective_id, prerequisite_objective_id", { count: "exact" }).order("id").range(from, to), unavailable),
+  ]);
 
   const childIds = kids.map((c) => c.id as string);
-
-  const [
-    { data: dailyRows },
-    { data: objSummaryRows },
-    { data: proposalRows },
-    { data: subjectLevelRows },
-    { data: badgeRows },
-    { data: ledgerRows },
-  ] = await Promise.all([
-    params.supabase
-      .from("child_daily_summary")
-      .select("*")
-      .in("child_id", childIds)
-      .order("local_date", { ascending: false }),
-    params.supabase
-      .from("child_objective_summary")
-      .select("*")
-      .in("child_id", childIds),
-    params.supabase
-      .from("working_level_proposals")
-      .select("*")
-      .in("child_id", childIds)
-      .eq("status", "pending")
-      .order("created_at", { ascending: false }),
-    params.supabase
-      .from("child_subject_levels")
-      .select("child_id, subject_code, working_level")
-      .in("child_id", childIds),
-    params.supabase
-      .from("badges")
-      .select("*")
-      .in("child_id", childIds)
-      .order("earned_at", { ascending: false }),
-    params.supabase
-      .from("points_ledger")
-      .select("child_id, points, stars")
-      .in("child_id", childIds),
-  ]);
+  const dailyRows: ChildDailySummaryRow[] = [];
+  const objSummaryRows: ChildObjectiveSummaryRow[] = [];
+  const proposalRows: WorkingLevelProposalRow[] = [];
+  const subjectLevelRows: Array<{ child_id: string; subject_code: string; working_level: string }> = [];
+  const badgeRows: BadgeRow[] = [];
+  const ledgerRows: Array<{ child_id: string; points: number; stars: number }> = [];
+  // Scope every learner projection to this parent's confirmed profile IDs.
+  for (let offset = 0; offset < childIds.length; offset += 100) {
+    const ids = childIds.slice(offset, offset + 100);
+    const [daily, objectives, proposals, subjectLevels, badges, ledger] = await Promise.all([
+      readCompleteRows((from, to) => supabase.from("child_daily_summary").select("*", { count: "exact" }).in("child_id", ids).order("local_date", { ascending: false }).order("id").range(from, to), unavailable),
+      readCompleteRows((from, to) => supabase.from("child_objective_summary").select("*", { count: "exact" }).in("child_id", ids).order("id").range(from, to), unavailable),
+      readCompleteRows((from, to) => supabase.from("working_level_proposals").select("*", { count: "exact" }).in("child_id", ids).eq("status", "pending").order("created_at", { ascending: false }).order("id").range(from, to), unavailable),
+      readCompleteRows((from, to) => supabase.from("child_subject_levels").select("id, child_id, subject_code, working_level", { count: "exact" }).in("child_id", ids).order("id").range(from, to), unavailable),
+      readCompleteRows((from, to) => supabase.from("badges").select("*", { count: "exact" }).in("child_id", ids).order("earned_at", { ascending: false }).order("id").range(from, to), unavailable),
+      readCompleteRows((from, to) => supabase.from("points_ledger").select("id, child_id, points, stars", { count: "exact" }).in("child_id", ids).order("id").range(from, to), unavailable),
+    ]);
+    dailyRows.push(...daily);
+    objSummaryRows.push(...objectives);
+    proposalRows.push(...proposals);
+    subjectLevelRows.push(...subjectLevels);
+    badgeRows.push(...badges);
+    ledgerRows.push(...ledger);
+  }
 
   // Build read-only curriculum lookup map
   const levelById = new Map((levelsRows ?? []).map((l) => [l.id as string, l.code as GradeLevel]));

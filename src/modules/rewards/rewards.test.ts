@@ -10,6 +10,21 @@ import {
   type RewardLearningEvent,
 } from "./index";
 
+function pagedFixture<T>(read: () => T[] | null, fail = false) {
+  const query = {
+    eq: () => query,
+    in: () => query,
+    order: () => query,
+    range: async (from: number, to: number) => {
+      const rows = read();
+      return rows === null || fail
+        ? { data: null, count: null, error: { message: "fixture failure" } }
+        : { data: rows.slice(from, to + 1), count: rows.length, error: null };
+    },
+  };
+  return query;
+}
+
 describe("Rewards Module - Event-Driven Points, Stars, Non-UTC Streaks & Idempotency", () => {
   it("computes 1 to 3 stars from assignment score and awards 2 stars when there are no assignment questions", () => {
     expect(computeStarsForAssignment(0, 0)).toBe(2);
@@ -106,13 +121,7 @@ describe("Rewards Module - Event-Driven Points, Stars, Non-UTC Streaks & Idempot
       from(table: string) {
         if (table === "learning_events") {
           return {
-            select: () => ({
-              eq: () => ({
-                in: () => ({
-                  order: async () => ({ data: events, error: null }),
-                }),
-              }),
-            }),
+            select: () => pagedFixture(() => events),
           };
         }
         if (table === "points_ledger") {
@@ -125,9 +134,7 @@ describe("Rewards Module - Event-Driven Points, Stars, Non-UTC Streaks & Idempot
               }
               return { error: null };
             },
-            select: () => ({
-              eq: async () => ({ data: Array.from(ledgerByKey.values()), error: null }),
-            }),
+            select: () => pagedFixture(() => Array.from(ledgerByKey.values())),
           };
         }
         if (table === "badges") {
@@ -147,11 +154,7 @@ describe("Rewards Module - Event-Driven Points, Stars, Non-UTC Streaks & Idempot
               }
               return { error: null };
             },
-            select: () => ({
-              eq: () => ({
-                order: async () => ({ data: Array.from(badgesByCode.values()), error: null }),
-              }),
-            }),
+            select: () => pagedFixture(() => Array.from(badgesByCode.values())),
           };
         }
         return {};
@@ -358,65 +361,14 @@ describe("Rewards Module - Event-Driven Points, Stars, Non-UTC Streaks & Idempot
   it("fetchChildRewards reads canonical rewards strictly without performing any inserts or upserts", async () => {
     const mockSupabase = {
       from(table: string) {
-        const failWrite = () => {
-          throw new Error(`fetchChildRewards must never write to ${table}`);
+        const failWrite = () => { throw new Error(`fetchChildRewards must never write to ${table}`); };
+        const rows: Record<string, unknown[]> = {
+          points_ledger: [{ points: 10, stars: 0 }, { points: 30, stars: 3 }],
+          badges: [{ badge_code: "first_lesson", title: "First Explorer", description: "Completed your very first lesson!", earned_at: "2026-11-26T10:15:00Z" }],
+          learning_events: [{ created_at: "2026-11-25T10:00:00Z" }, { created_at: "2026-11-26T10:15:00Z" }],
         };
-        if (table === "points_ledger") {
-          return {
-            insert: failWrite,
-            upsert: failWrite,
-            select: () => ({
-              eq: async () => ({
-                data: [
-                  { points: 10, stars: 0 },
-                  { points: 30, stars: 3 },
-                ],
-                error: null,
-              }),
-            }),
-          };
-        }
-        if (table === "badges") {
-          return {
-            insert: failWrite,
-            upsert: failWrite,
-            select: () => ({
-              eq: () => ({
-                order: async () => ({
-                  data: [
-                    {
-                      badge_code: "first_lesson",
-                      title: "First Explorer",
-                      description: "Completed your very first lesson!",
-                      earned_at: "2026-11-26T10:15:00Z",
-                    },
-                  ],
-                  error: null,
-                }),
-              }),
-            }),
-          };
-        }
-        if (table === "learning_events") {
-          return {
-            insert: failWrite,
-            upsert: failWrite,
-            select: () => ({
-              eq: () => ({
-                eq: () => ({
-                  order: async () => ({
-                    data: [
-                      { created_at: "2026-11-25T10:00:00Z" },
-                      { created_at: "2026-11-26T10:15:00Z" },
-                    ],
-                    error: null,
-                  }),
-                }),
-              }),
-            }),
-          };
-        }
-        throw new Error(`Unexpected table ${table}`);
+        if (!(table in rows)) throw new Error(`Unexpected table ${table}`);
+        return { insert: failWrite, upsert: failWrite, select: () => pagedFixture(() => rows[table]) };
       },
     } as unknown as SupabaseClient;
 
@@ -460,32 +412,39 @@ describe("Reward reliability", () => {
   });
 
   it("does not display a false empty sticker book when the ledger read fails", async () => {
-    const supabase = {
-      from(table: string) {
-        return {
-          select: () => ({
-            eq: () => table === "points_ledger"
-              ? Promise.resolve({ data: null, error: { message: "temporary failure" } })
-              : { order: async () => ({ data: [], error: null }),
-                  eq: () => ({ order: async () => ({ data: [], error: null }) }) },
-          }),
-        };
-      },
-    } as unknown as SupabaseClient;
+    const supabase = { from: (table: string) => ({ select: () => pagedFixture(() => [], table === "points_ledger") }) } as unknown as SupabaseClient;
     await expect(fetchChildRewards({ supabase, childId: "learner", timeZone: "UTC" })).rejects.toThrow("Could not read saved rewards");
   });
 
   it("fails reward synchronization without writes when the completion-event read fails", async () => {
-    const supabase = {
-      from(table: string) {
-        if (table !== "learning_events") throw new Error("Unexpected rewards write");
-        return {
-          select: () => ({ eq: () => ({ in: () => ({
-            order: async () => ({ data: null, error: { message: "temporary failure" } }),
-          }) }) }),
-        };
-      },
-    } as unknown as SupabaseClient;
+    const supabase = { from(table: string) {
+      if (table !== "learning_events") throw new Error("Unexpected rewards write");
+      return { select: () => pagedFixture(() => [], true) };
+    } } as unknown as SupabaseClient;
     await expect(syncChildRewards({ supabase, childId: "learner", timeZone: "UTC" })).rejects.toThrow("Could not read reward completion events");
   });
+  it("reads more than 1,000 canonical ledger rows without displaying a truncated score", async () => {
+    const ledger = Array.from({ length: 1_237 }, (_, i) => ({ id: String(i), points: 2, stars: 1 }));
+    const supabase = { from: (table: string) => ({
+      select: () => pagedFixture(() => table === "points_ledger" ? ledger : []),
+    }) } as unknown as SupabaseClient;
+    const summary = await fetchChildRewards({ supabase, childId: "learner", timeZone: "UTC" });
+    expect(summary.points).toBe(2474);
+    expect(summary.stars).toBe(1237);
+  });
+
+  it("fails synchronization without writing if a later event page fails", async () => {
+    const chain = {
+      eq: () => chain, in: () => chain, order: () => chain,
+      range: async (from: number) => from === 0
+        ? { data: [{ id: "test-event", lesson_id: "lesson", event_type: "lesson_completed", payload: {}, created_at: "2026-12-28T12:00:00Z" }], count: 2, error: null }
+        : { data: null, count: null, error: { message: "unavailable" } },
+    };
+    const supabase = { from(table: string) {
+      if (table !== "learning_events") throw new Error("Unexpected rewards write");
+      return { select: () => chain };
+    } } as unknown as SupabaseClient;
+    await expect(syncChildRewards({ supabase, childId: "learner", timeZone: "UTC" })).rejects.toThrow("Could not read reward completion events");
+  });
+
 });

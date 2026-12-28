@@ -33,9 +33,11 @@ export default function ParentDashboardPage() {
   const [isWorking, setIsWorking] = useState(false);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [dashboardUnavailable, setDashboardUnavailable] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setIsLoading(true);
+    setDashboardUnavailable(false);
     setErrorMsg(null);
     try {
       const supabase = createClient();
@@ -74,7 +76,8 @@ export default function ParentDashboardPage() {
           : dashboard.children[0].childId;
       });
     } catch {
-      setErrorMsg("Unable to load your dashboard right now. Please try again.");
+      setDashboardUnavailable(true);
+      setErrorMsg("Unable to load your dashboard right now. Your saved progress has not been reset. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -389,6 +392,7 @@ export default function ParentDashboardPage() {
         selectedChildId={selectedChildId}
         onSelectChild={setSelectedChildId}
         isLoading={isLoading}
+        dashboardUnavailable={dashboardUnavailable}
         isWorking={isWorking}
         noticeMsg={noticeMsg}
         errorMsg={errorMsg}

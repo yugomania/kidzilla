@@ -7,7 +7,7 @@
 Use Node.js 22 and a new folder rather than overwriting the existing local Kidzilla workspaces or backups:
 
 ```powershell
-git clone --branch feat/11j-parent-reauth --single-branch https://github.com/yugomania/kidzilla.git kidzilla-review
+git clone --branch fix/11j-reconciliation --single-branch https://github.com/yugomania/kidzilla.git kidzilla-review
 cd kidzilla-review
 npm ci
 npm run dev -- --port 3002
@@ -36,7 +36,7 @@ Inspect the visuals and use keyboard Tab/Shift+Tab/Escape. Select a learner or p
 
 ## 11J — Complete backend integration (isolated browser candidate and remaining staging gates)
 
-11J.1 [CI #58](https://github.com/yugomania/kidzilla/actions/runs/52349107834) passed 170 tests (18 live database), build, browser checks and the actual authenticated local Supabase family/lesson/rewards/admin journey. External media was blocked intentionally. The 11J.2 reauthentication candidate requires its own fresh CI. Hosted staging remains a separate step. Use an isolated staging or CI environment with synthetic test families only. Obtain approved environment access without copying secrets into chat, screenshots, commits or logs. Do not point the existing RLS tests at hosted/production Supabase.
+11J.1 [CI #58](https://github.com/yugomania/kidzilla/actions/runs/52349107834) passed 170 tests (18 live database), build, browser checks and the actual authenticated local Supabase family/lesson/rewards/admin journey. External media was blocked intentionally. 11J.2 [CI #60](https://github.com/yugomania/kidzilla/actions/runs/52355100408) passed 181 tests (18 live DB) and authenticated password denial/unlock, build and responsive previews. 11J.3 requires fresh independent CI. Hosted staging remains a separate step. Use an isolated staging or CI environment with synthetic test families only. Obtain approved environment access without copying secrets into chat, screenshots, commits or logs. Do not point the existing RLS tests at hosted/production Supabase.
 
 1. Verify the real authentication loop: parent registration, email verification, login, password reset, current-version consent, create/edit/select child, and secure Child Mode exit.
 2. Verify live server routes and data isolation: parent and admin role restrictions, cross-family access denial, current consent enforcement, daily time limits, verified lesson runs and answer submission idempotency.
@@ -51,7 +51,7 @@ Inspect the visuals and use keyboard Tab/Shift+Tab/Escape. Select a learner or p
 - **Consent and data protections:** decide database-level current-consent enforcement, durable revocation, and parent account deletion; complete privacy/child-safety/legal review for the pilot.
 - **Curriculum publication:** add a draft/published lifecycle and safe authoring workflow before unrestricted curriculum CRUD or deletion; never allow unfinished lessons or changed historical answer keys to appear silently to children.
 - **Content quality:** hand-curate and human-review 25–30 pilot lessons with approved primary and backup videos, objectives, practice and assignment coverage; eliminate seeded placeholders. The new readiness report finds gaps but does not certify content or live playback.
-- **Durable reward and analytics recovery:** separately reviewed migration and reconciliation worker for closed-tab partial sync.
+- **Durable reward and analytics recovery:** 11J.3 rejects incomplete reads and preserves saved progress, but still needs separately approved persistent markers, serialization/transaction boundaries and a scheduled reconciliation worker for closed-tab partial sync.
 - **Hosted configuration:** configure minimum 15-character passwords and breached-password checking; review credentials, middleware, RLS and environment values; verify production dependency audit and staging end-to-end results before any deployment.
 - **RAG and AI tutor:** remain deferred to the previously agreed curriculum-grounded AI phase. Do not enable free text, paid external providers or live retrieval until curriculum review, data-minimization and safety evaluation have been approved.
 

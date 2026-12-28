@@ -72,6 +72,7 @@ export default function PreviewParentDashboardPage() {
       selectedChildId={selectedChildId}
       onSelectChild={setSelectedChildId}
       isLoading={viewState === "loading"}
+      dashboardUnavailable={viewState === "error"}
       isWorking={false}
       noticeMsg={noticeMsg}
       errorMsg={errorMsg}

@@ -82,6 +82,11 @@ try {
     assert.equal(await add.evaluate(e=>e===document.activeElement),true);
 
     await page.goto(base+"/preview/parent-dashboard",{waitUntil:"networkidle"});
+    await page.getByRole("button", {name:"Error", exact:true}).click();
+    await page.getByText("Dashboard temporarily unavailable", {exact:true}).waitFor();
+    assert.equal(await page.getByText("Lessons Completed", {exact:true}).count(), 0, "Failed dashboard must not render zero-valued progress");
+    await page.screenshot({path:`${output}/11j-dashboard-unavailable-${width}.png`,fullPage:true});
+    await page.getByRole("button",{name:"Try Again",exact:true}).click();
     const deleteButton = page.getByRole("button", {name:/Delete .*Profile & Data/}).first();
     await deleteButton.click();
     const deleteDialog = page.getByRole("dialog");

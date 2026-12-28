@@ -3,6 +3,7 @@
 // Child-safe by design: no leaderboards, no loss framing, no comparison, nothing purchasable.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readCompleteRows } from "@/lib/supabase/complete-read";
 import type { BadgeCode, PointsEventType } from "@/types/database.types";
 
 export const DEFAULT_PARENT_TIMEZONE = "Africa/Lagos";
@@ -417,28 +418,17 @@ export async function fetchChildRewards(params: {
     params.timeZone ?? (await resolveChildTimeZone(params.supabase, params.childId));
   const todayStr = getDateStringInTimeZone(params.now ?? new Date(), timeZone);
 
-  const [{ data: savedLedger, error: ledgerError }, { data: savedBadges, error: badgeError }, { data: completionEvents, error: completionError }] =
-    await Promise.all([
-      params.supabase
-        .from("points_ledger")
-        .select("points, stars")
-        .eq("child_id", params.childId),
-      params.supabase
-        .from("badges")
-        .select("badge_code, title, description, earned_at")
-        .eq("child_id", params.childId)
-        .order("earned_at", { ascending: true }),
-      params.supabase
-        .from("learning_events")
-        .select("created_at")
-        .eq("child_id", params.childId)
-        .eq("event_type", "lesson_completed")
-        .order("created_at", { ascending: true }),
-    ]);
-
-  if (ledgerError || badgeError || completionError) {
-    throw new Error("Could not read saved rewards.");
-  }
+  const [savedLedger, savedBadges, completionEvents] = await Promise.all([
+    readCompleteRows((from, to) => params.supabase.from("points_ledger")
+      .select("id, points, stars", { count: "exact" })
+      .eq("child_id", params.childId).order("id").range(from, to), "Could not read saved rewards."),
+    readCompleteRows((from, to) => params.supabase.from("badges")
+      .select("id, badge_code, title, description, earned_at", { count: "exact" })
+      .eq("child_id", params.childId).order("earned_at").order("id").range(from, to), "Could not read saved rewards."),
+    readCompleteRows((from, to) => params.supabase.from("learning_events")
+      .select("id, created_at", { count: "exact" }).eq("child_id", params.childId)
+      .eq("event_type", "lesson_completed").order("created_at").order("id").range(from, to), "Could not read saved rewards."),
+  ]);
 
   const totalPoints = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.points ?? 0), 0);
   const totalStars = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.stars ?? 0), 0);
@@ -477,16 +467,12 @@ export async function syncChildRewards(params: {
   const timeZone =
     params.timeZone ?? (await resolveChildTimeZone(params.supabase, params.childId));
 
-  const { data: eventRows, error: eventsError } = await params.supabase
+  const eventRows = await readCompleteRows((from, to) => params.supabase
     .from("learning_events")
-    .select("id, lesson_id, event_type, payload, created_at")
+    .select("id, lesson_id, event_type, payload, created_at", { count: "exact" })
     .eq("child_id", params.childId)
     .in("event_type", ["step_transition", "lesson_completed"])
-    .order("created_at", { ascending: true });
-
-  if (eventsError) {
-    throw new Error("Could not read reward completion events.");
-  }
+    .order("created_at").order("id").range(from, to), "Could not read reward completion events.");
 
   const computed = computeRewardsFromEvents({
     childId: params.childId,
@@ -506,12 +492,11 @@ export async function syncChildRewards(params: {
       metadata: entry.metadata,
     }));
 
-    const { error: ledgerErr } = await params.supabase
-      .from("points_ledger")
-      .upsert(ledgerRows, { onConflict: "child_id,event_key", ignoreDuplicates: true });
-
-    if (ledgerErr) {
-      throw new Error(`Failed to record rewards ledger: ${ledgerErr.message}`);
+    for (let offset = 0; offset < ledgerRows.length; offset += 500) {
+      const { error: ledgerErr } = await params.supabase
+        .from("points_ledger")
+        .upsert(ledgerRows.slice(offset, offset + 500), { onConflict: "child_id,event_key", ignoreDuplicates: true });
+      if (ledgerErr) throw new Error("Failed to record rewards ledger.");
     }
   }
 
@@ -534,21 +519,14 @@ export async function syncChildRewards(params: {
   }
 
   // Read canonical totals from append-only Postgres tables
-  const [{ data: savedLedger, error: ledgerReadError }, { data: savedBadges, error: badgeReadError }] = await Promise.all([
-    params.supabase
-      .from("points_ledger")
-      .select("points, stars")
-      .eq("child_id", params.childId),
-    params.supabase
-      .from("badges")
-      .select("badge_code, title, description, earned_at")
-      .eq("child_id", params.childId)
-      .order("earned_at", { ascending: true }),
+  const [savedLedger, savedBadges] = await Promise.all([
+    readCompleteRows((from, to) => params.supabase.from("points_ledger")
+      .select("id, points, stars", { count: "exact" })
+      .eq("child_id", params.childId).order("id").range(from, to), "Could not verify saved rewards."),
+    readCompleteRows((from, to) => params.supabase.from("badges")
+      .select("id, badge_code, title, description, earned_at", { count: "exact" })
+      .eq("child_id", params.childId).order("earned_at").order("id").range(from, to), "Could not verify saved rewards."),
   ]);
-
-  if (ledgerReadError || badgeReadError) {
-    throw new Error("Could not verify saved rewards.");
-  }
 
   const totalPoints = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.points ?? 0), 0);
   const totalStars = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.stars ?? 0), 0);
