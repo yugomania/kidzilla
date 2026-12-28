@@ -196,6 +196,22 @@ try {
   assert.equal(consent.consent_version,"placeholder-0.1");
   await button(page,`Start learning as ${childAName}`).click();
   await page.waitForURL(base+"/child/home");
+  // Navigation consumes only a server projection, not the parent browser's
+  // Supabase token or direct table queries. Request observation is browser-only.
+  let directSupabaseReads=0;
+  const observeBrowser=req=>{if(new URL(req.url()).origin===api.origin)directSupabaseReads++;};
+  page.on("request",observeBrowser);
+  await page.goto(base+"/child/home",{waitUntil:"networkidle"});
+  const nav=await sameOriginJson(page,"/api/child/navigation?view=home");
+  assert.equal(nav.status,200);assert.equal(nav.cache,"no-store");assert.equal(nav.data.child.firstName,childAName);
+  assert.equal(nav.data.subjects.length,2);assert.ok(!JSON.stringify(nav.data).includes(parentA.id));assert.ok(!JSON.stringify(nav.data).includes(childA.id));
+  assert.equal((await sameOriginJson(page,"/api/child/navigation?view=home&childId="+childB.id)).status,400);
+  await page.goto(base+"/child/subject/mathematics",{waitUntil:"networkidle"});
+  const subjectNav=await sameOriginJson(page,"/api/child/navigation?view=mathematics");
+  assert.equal(subjectNav.status,200);assert.equal(subjectNav.data.subjects.length,1);
+  assert.equal(directSupabaseReads,0,"Child navigation pages must not call Supabase from browser");
+  page.off("request",observeBrowser);
+  console.log("PASS child home and subject navigation use scoped server projection without browser Supabase reads");
   const cookie = (await parentContext.cookies()).find(c=>c.name==="kidhubby_active_child_id");
   assert.equal(cookie?.value,childA.id); assert.equal(cookie?.httpOnly,true);
   const empty = await sameOriginJson(page,`/api/child/rewards?childId=${childB.id}`);

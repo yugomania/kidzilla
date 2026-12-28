@@ -4,17 +4,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import ChildSubjectView from "@/components/ChildSubjectView";
 import ConsentRenewalRequiredScreen from "@/components/ConsentRenewalRequiredScreen";
-import { createClient } from "@/lib/supabase/client";
-import {
-  extractCompletedLessonIds,
-  fetchLessonsForChildSubject,
-  type GradeLevel,
-  type SubjectCode,
-  type TopicGroup,
-} from "@/modules/curriculum";
-import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
-import { fetchChildRewards } from "@/modules/rewards";
-import { checkChildDailyTimeLimit } from "@/modules/sessions";
+import type {GradeLevel,SubjectCode,TopicGroup} from "@/modules/curriculum";
+import type {ChildNavigationResponse,NavigationChild} from "@/types/child-navigation";
 
 export default function SubjectLessonsPage() {
   const params = useParams();
@@ -22,7 +13,7 @@ export default function SubjectLessonsPage() {
   const rawSubject = (params.subjectCode as string) || "mathematics";
   const subjectCode: SubjectCode = rawSubject === "english" ? "english" : "mathematics";
 
-  const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
+  const [activeChild, setActiveChild] = useState<NavigationChild | null>(null);
   const [workingLevel, setWorkingLevel] = useState<GradeLevel>("grade_1");
   const [topicGroups, setTopicGroups] = useState<TopicGroup[]>([]);
   const [completedLessonIds, setCompletedLessonIds] = useState<Set<string>>(new Set());
@@ -39,94 +30,23 @@ export default function SubjectLessonsPage() {
     setConsentRequiredVersion(null);
 
     try {
-      const supabase = createClient();
-
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!user) {
-        router.replace("/auth/login");
-        return;
+      const response=await fetch("/api/child/navigation?view="+subjectCode,{cache:"no-store"});
+      const data=await response.json().catch(()=>null);
+      if(!response.ok){
+        if(response.status===401){router.replace("/auth/login");return;}
+        if(response.status===403&&data?.code==="CONSENT_REQUIRED"){setConsentRequiredVersion(data.requiredVersion??"current");return;}
+        if(response.status===403&&(data?.code==="NO_ACTIVE_CHILD"||data?.code==="CHILD_OWNERSHIP_DENIED")){router.replace("/family");return;}
+        throw Error("Navigation unavailable");
       }
-
-      const activeRes = await fetch("/api/child/active-child", { cache: "no-store" });
-      if (!activeRes.ok) {
-        const errPayload = (await activeRes.json().catch(() => ({}))) as {
-          code?: string;
-          requiredVersion?: string;
-        };
-        if (activeRes.status === 403 && errPayload.code === "CONSENT_REQUIRED") {
-          setConsentRequiredVersion(errPayload.requiredVersion ?? "current");
-          return;
-        }
-        router.replace("/family");
-        return;
-      }
-
-      const { child: childRow } = (await activeRes.json()) as {
-        child?: {
-          id: string;
-          parent_id: string;
-          first_name: string;
-          avatar: string;
-          grade_level: string;
-          daily_time_limit_minutes: number;
-          created_at: string;
-          updated_at: string;
-        };
-      };
-
-      if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
-        router.replace("/family");
-        return;
-      }
-
-      const schoolGrade = childRow.grade_level as GradeLevel;
-      const [{ workingLevel: resolvedLevel, topics }, { data: events }, limitStatus, rewards] =
-        await Promise.all([
-          fetchLessonsForChildSubject({
-            supabase,
-            childId: childRow.id,
-            subjectCode,
-            schoolGrade,
-          }),
-          supabase
-            .from("learning_events")
-            .select("lesson_id, event_type, payload")
-            .eq("child_id", childRow.id)
-            .in("event_type", ["lesson_completed", "step_transition"]),
-          checkChildDailyTimeLimit({
-            supabase,
-            childId: childRow.id,
-          }),
-          fetchChildRewards({
-            supabase,
-            childId: childRow.id,
-          }),
-        ]);
-
-      setDailyLimitReached(limitStatus.limitReached);
-      setStarsCount(rewards.stars);
-      setBadgesCount(rewards.badges.length);
-
-      const doneIds = extractCompletedLessonIds(events ?? []);
-
-      setWorkingLevel(resolvedLevel);
-      setTopicGroups(topics);
-      setCompletedLessonIds(doneIds);
-      setActiveChild({
-        id: childRow.id,
-        parentId: childRow.parent_id,
-        firstName: childRow.first_name,
-        avatar: childRow.avatar,
-        gradeLevel: schoolGrade,
-        englishLevel: resolvedLevel,
-        mathLevel: resolvedLevel,
-        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes,
-        createdAt: childRow.created_at,
-        updatedAt: childRow.updated_at,
-      });
+      const payload=data as ChildNavigationResponse;
+      if(!payload?.child||!Array.isArray(payload.subjects)||!Array.isArray(payload.completedLessonIds))throw Error("Navigation unavailable");
+      setActiveChild(payload.child);
+      setCompletedLessonIds(new Set(payload.completedLessonIds));
+      setStarsCount(payload.starsCount);setBadgesCount(payload.badgesCount);
+      setDailyLimitReached(payload.dailyLimitReached);
+      const subject=payload.subjects.find(s=>s.subjectCode===subjectCode);
+      if(!subject)throw Error("Navigation unavailable");
+      setWorkingLevel(subject.workingLevel);setTopicGroups(subject.topics);
     } catch {
       setErrorMessage("Please check your connection and try opening this learning room again.");
     } finally {

@@ -1,6 +1,7 @@
 // Module: curriculum
 // Public interface for curriculum levels, subjects, topics, and working-level-driven lesson loaders
 
+import { readCompleteRows } from "@/lib/supabase/complete-read";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { learnerVisiblePublicationStates } from "@/lib/supabase/learning-visibility";
 export { learnerVisiblePublicationStates } from "@/lib/supabase/learning-visibility";
@@ -88,7 +89,9 @@ export async function resolveSubjectWorkingLevel(
     .eq("subject_code", subjectCode)
     .maybeSingle();
 
-  if (!error && data?.working_level) {
+  if(error)throw new Error("Working level unavailable.");
+  if(data?.working_level){
+    if(!["grade_1","grade_2","grade_3"].includes(data.working_level))throw new Error("Invalid working level.");
     return data.working_level as GradeLevel;
   }
 
@@ -135,9 +138,8 @@ export async function fetchTopicsAndLessonsByLevel(
     .eq("code", levelCode)
     .maybeSingle();
 
-  if (levelErr || !levelRow?.id) {
-    return [];
-  }
+  if(levelErr)throw new Error("Curriculum level unavailable.");
+  if(!levelRow?.id)return [];
 
   const { data: subjectRow, error: subjectErr } = await supabase
     .from("subjects")
@@ -146,57 +148,30 @@ export async function fetchTopicsAndLessonsByLevel(
     .eq("code", subjectCode)
     .maybeSingle();
 
-  if (subjectErr || !subjectRow?.id) {
-    return [];
+  if(subjectErr)throw new Error("Curriculum subject unavailable.");
+  if(!subjectRow?.id)return [];
+
+  const strands=await readCompleteRows((from,to)=>supabase.from("strands")
+    .select("id,title,order_index",{count:"exact"}).eq("subject_id",subjectRow.id).order("order_index").order("id").range(from,to),"Curriculum strands unavailable.");
+  if(!strands.length)return [];
+  const strandIds=strands.map(s=>s.id as string);
+  const strandTitleMap=new Map(strands.map(s=>[s.id as string,s.title as string]));
+  const topics=await readCompleteRows((from,to)=>supabase.from("topics")
+    .select("id,strand_id,title,description,order_index",{count:"exact"}).in("strand_id",strandIds).order("order_index").order("id").range(from,to),"Curriculum topics unavailable.");
+  if(!topics.length)return [];
+  const topicIds=topics.map(t=>t.id as string);
+  const publicationStates=await learnerVisiblePublicationStates(supabase);
+  const lessons=await readCompleteRows((from,to)=>supabase.from("lessons")
+    .select("id,topic_id,title,short_explanation,order_index,is_sample",{count:"exact"}).in("topic_id",topicIds)
+    .in("publication_state",publicationStates).order("order_index").order("id").range(from,to),"Curriculum lessons unavailable.");
+  const lessonIds=lessons.map(l=>l.id as string);
+  const durationMap=new Map<string,number>();
+  if(lessonIds.length){
+    const resources=await readCompleteRows((from,to)=>supabase.from("lesson_resources")
+      .select("id,lesson_id,duration_seconds,rank",{count:"exact"}).in("lesson_id",lessonIds).eq("status","approved")
+      .order("rank").order("id").range(from,to),"Curriculum resources unavailable.");
+    for(const resource of resources)if(!durationMap.has(resource.lesson_id))durationMap.set(resource.lesson_id,resource.duration_seconds);
   }
-
-  const { data: strands } = await supabase
-    .from("strands")
-    .select("id, title, order_index")
-    .eq("subject_id", subjectRow.id)
-    .order("order_index", { ascending: true });
-
-  if (!strands || strands.length === 0) {
-    return [];
-  }
-
-  const strandIds = strands.map((s) => s.id as string);
-  const strandTitleMap = new Map(strands.map((s) => [s.id as string, s.title as string]));
-
-  const { data: topics } = await supabase
-    .from("topics")
-    .select("id, strand_id, title, description, order_index")
-    .in("strand_id", strandIds)
-    .order("order_index", { ascending: true });
-
-  if (!topics || topics.length === 0) {
-    return [];
-  }
-
-  const topicIds = topics.map((t) => t.id as string);
-  const publicationStates = await learnerVisiblePublicationStates(supabase);
-  const { data: lessons, error: lessonError } = await supabase
-    .from("lessons")
-    .select("id, topic_id, title, short_explanation, order_index, is_sample")
-    .in("topic_id", topicIds)
-    .in("publication_state",publicationStates)
-    .order("order_index", { ascending: true });
-
-  if (lessonError) throw new Error("Curriculum lessons unavailable.");
-  const lessonIds = (lessons ?? []).map((l) => l.id as string);
-  const durationMap = new Map<string, number>();
-  if (lessonIds.length > 0) {
-    const { data: resources } = await supabase
-      .from("lesson_resources")
-      .select("lesson_id, duration_seconds")
-      .in("lesson_id", lessonIds)
-      .eq("status", "approved");
-
-    for (const r of resources ?? []) {
-      durationMap.set(r.lesson_id as string, r.duration_seconds as number);
-    }
-  }
-
   return topics
     .map((topic) => {
       const topicLessons: LessonSummary[] = (lessons ?? [])

@@ -1,6 +1,7 @@
 // Daily time limit tracking from append-only learning_events.
 // Caps any single gap between events so an idle background tab does not inflate active time.
 
+import {readCompleteRows} from "@/lib/supabase/complete-read";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const ACTIVE_TIME_GAP_CAP_SECONDS = 180; // 3 minutes max credit per gap between events
@@ -150,31 +151,16 @@ export async function checkChildDailyTimeLimit(params: {
   childId: string;
   now?: Date;
 }): Promise<DailyTimeLimitStatus> {
-  const [{ data: childRow }, { data: eventRows }] = await Promise.all([
-    params.supabase
-      .from("children")
-      .select("parent_id, daily_time_limit_minutes")
-      .eq("id", params.childId)
-      .maybeSingle(),
-    params.supabase
-      .from("learning_events")
-      .select("lesson_id, event_type, payload, created_at")
-      .eq("child_id", params.childId)
-      .order("created_at", { ascending: true }),
+  const [{data:childRow,error:childError},eventRows]=await Promise.all([
+    params.supabase.from("children").select("parent_id,daily_time_limit_minutes").eq("id",params.childId).maybeSingle(),
+    readCompleteRows((from,to)=>params.supabase.from("learning_events").select("id,lesson_id,event_type,payload,created_at",{count:"exact"})
+      .eq("child_id",params.childId).order("created_at").order("id").range(from,to),"Daily learning activity unavailable."),
   ]);
-
-  let timeZone = DEFAULT_TIME_LIMIT_TIMEZONE;
-  if (childRow?.parent_id) {
-    const { data: parentRow } = await params.supabase
-      .from("parents")
-      .select("timezone")
-      .eq("id", childRow.parent_id)
-      .maybeSingle();
-    if (parentRow?.timezone) {
-      timeZone = parentRow.timezone as string;
-    }
-  }
-
+  if(childError||!childRow?.parent_id||!Number.isFinite(Number(childRow.daily_time_limit_minutes))||Number(childRow.daily_time_limit_minutes)<=0)
+    throw Error("Daily learning limit unavailable.");
+  const {data:parentRow,error:parentError}=await params.supabase.from("parents").select("timezone").eq("id",childRow.parent_id).maybeSingle();
+  if(parentError||!parentRow)throw Error("Daily learning timezone unavailable.");
+  const timeZone=parentRow.timezone||DEFAULT_TIME_LIMIT_TIMEZONE;
   const mappedEvents: ActiveTimeEventInput[] = (eventRows ?? []).map((e) => ({
     lessonId: (e.lesson_id as string | undefined) ?? undefined,
     eventType: (e.event_type as string | undefined) ?? undefined,
@@ -197,37 +183,30 @@ export async function checkChildDailyTimeLimit(params: {
 
   const videoDurationMap = new Map<string, number>();
   if (watchedLessonIds.length > 0) {
-    const [{ data: resources }, { data: candidates }] = await Promise.all([
-      params.supabase
-        .from("lesson_resources")
-        .select("lesson_id, duration_seconds, rank")
-        .in("lesson_id", watchedLessonIds)
-        .eq("status", "approved")
-        .order("rank", { ascending: true }),
-      params.supabase
-        .from("video_candidates")
-        .select("lesson_id, duration_seconds, rank")
-        .in("lesson_id", watchedLessonIds)
-        .eq("status", "approved")
-        .order("rank", { ascending: true }),
+    const [resources,candidates]=await Promise.all([
+      readCompleteRows((from,to)=>params.supabase.from("lesson_resources").select("id,lesson_id,duration_seconds,rank",{count:"exact"})
+        .in("lesson_id",watchedLessonIds).eq("status","approved").order("rank").order("id").range(from,to),"Learning video duration unavailable."),
+      readCompleteRows((from,to)=>params.supabase.from("video_candidates").select("id,lesson_id,duration_seconds,rank",{count:"exact"})
+        .in("lesson_id",watchedLessonIds).eq("status","approved").order("rank").order("id").range(from,to),"Learning video duration unavailable."),
     ]);
 
     for (const r of resources ?? []) {
       const lid = r.lesson_id as string;
-      if (!videoDurationMap.has(lid) && typeof r.duration_seconds === "number") {
-        videoDurationMap.set(lid, r.duration_seconds);
+      if (typeof r.duration_seconds === "number") {
+        videoDurationMap.set(lid, Math.max(videoDurationMap.get(lid)??0,r.duration_seconds));
       }
     }
-    // Prefer rank-1 approved video_candidates.duration_seconds when caller has access (admin/server)
+    // Conservatively honor the longest approved duration available to this reader;
+    // a shorter backup must not silently shorten the activity-gap cap.
     for (const c of candidates ?? []) {
       const lid = c.lesson_id as string;
       if (typeof c.duration_seconds === "number") {
-        videoDurationMap.set(lid, c.duration_seconds);
+        videoDurationMap.set(lid,Math.max(videoDurationMap.get(lid)??0,c.duration_seconds));
       }
     }
   }
 
-  const dailyLimitMinutes = Number(childRow?.daily_time_limit_minutes ?? 30);
+  const dailyLimitMinutes = Number(childRow.daily_time_limit_minutes);
 
   return evaluateDailyTimeLimit({
     events: mappedEvents,

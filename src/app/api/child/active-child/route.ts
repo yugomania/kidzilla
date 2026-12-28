@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return auth.response;
 
   return noStoreJson({
-    child: auth.child,
+    child: {id:auth.child.id,first_name:auth.child.first_name,avatar:auth.child.avatar,grade_level:auth.child.grade_level,daily_time_limit_minutes:auth.child.daily_time_limit_minutes},
     consentVersion: auth.consent.requiredVersion,
   });
 }

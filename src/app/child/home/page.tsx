@@ -4,20 +4,12 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import ChildHomeView from "@/components/ChildHomeView";
 import ConsentRenewalRequiredScreen from "@/components/ConsentRenewalRequiredScreen";
-import { createClient } from "@/lib/supabase/client";
-import {
-  extractCompletedLessonIds,
-  fetchLessonsForChildSubject,
-  type GradeLevel,
-  type TopicGroup,
-} from "@/modules/curriculum";
-import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
-import { fetchChildRewards } from "@/modules/rewards";
-import { checkChildDailyTimeLimit } from "@/modules/sessions";
+import type {GradeLevel,TopicGroup} from "@/modules/curriculum";
+import type {ChildNavigationResponse,NavigationChild} from "@/types/child-navigation";
 
 export default function ChildHomePage() {
   const router = useRouter();
-  const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
+  const [activeChild, setActiveChild] = useState<NavigationChild | null>(null);
   const [mathWorkingLevel, setMathWorkingLevel] = useState<GradeLevel>("grade_1");
   const [englishWorkingLevel, setEnglishWorkingLevel] = useState<GradeLevel>("grade_1");
   const [mathTopics, setMathTopics] = useState<TopicGroup[]>([]);
@@ -38,104 +30,25 @@ export default function ChildHomePage() {
     setConsentRequiredVersion(null);
 
     try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!user) {
-        router.replace("/auth/login");
-        return;
+      const response=await fetch("/api/child/navigation?view=home",{cache:"no-store"});
+      const data=await response.json().catch(()=>null);
+      if(!response.ok){
+        if(response.status===401){router.replace("/auth/login");return;}
+        if(response.status===403&&data?.code==="CONSENT_REQUIRED"){setConsentRequiredVersion(data.requiredVersion??"current");return;}
+        if(response.status===403&&(data?.code==="NO_ACTIVE_CHILD"||data?.code==="CHILD_OWNERSHIP_DENIED")){router.replace("/family");return;}
+        throw Error("Navigation unavailable");
       }
-
-      const activeRes = await fetch("/api/child/active-child", { cache: "no-store" });
-      if (!activeRes.ok) {
-        const errPayload = (await activeRes.json().catch(() => ({}))) as {
-          code?: string;
-          requiredVersion?: string;
-        };
-        if (activeRes.status === 403 && errPayload.code === "CONSENT_REQUIRED") {
-          setConsentRequiredVersion(errPayload.requiredVersion ?? "current");
-          return;
-        }
-        router.replace("/family");
-        return;
-      }
-
-      const { child: childRow } = (await activeRes.json()) as {
-        child?: {
-          id: string;
-          parent_id: string;
-          first_name: string;
-          avatar: string;
-          grade_level: string;
-          daily_time_limit_minutes: number;
-          created_at: string;
-          updated_at: string;
-        };
-      };
-
-      if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
-        router.replace("/family");
-        return;
-      }
-
-      const schoolGrade = childRow.grade_level as GradeLevel;
-
-      const [mathResult, englishResult, eventsRes, rewardSummary, timeLimitStatus] =
-        await Promise.all([
-          fetchLessonsForChildSubject({
-            supabase,
-            childId: childRow.id,
-            subjectCode: "mathematics",
-            schoolGrade,
-          }),
-          fetchLessonsForChildSubject({
-            supabase,
-            childId: childRow.id,
-            subjectCode: "english",
-            schoolGrade,
-          }),
-          supabase
-            .from("learning_events")
-            .select("lesson_id, event_type, payload")
-            .eq("child_id", childRow.id)
-            .in("event_type", ["lesson_completed", "step_transition"]),
-          fetchChildRewards({
-            supabase,
-            childId: childRow.id,
-          }),
-          checkChildDailyTimeLimit({
-            supabase,
-            childId: childRow.id,
-          }),
-        ]);
-
-      const doneIds = extractCompletedLessonIds(eventsRes.data ?? []);
-
-      setMathWorkingLevel(mathResult.workingLevel);
-      setEnglishWorkingLevel(englishResult.workingLevel);
-      setMathTopics(mathResult.topics);
-      setEnglishTopics(englishResult.topics);
-      setCompletedLessonIds(doneIds);
-      setStarsCount(rewardSummary.stars);
-      setPointsCount(rewardSummary.points);
-      setBadgesCount(rewardSummary.badges.length);
-      setStreakDays(rewardSummary.currentStreakDays);
-      setDailyLimitReached(timeLimitStatus.limitReached);
-
-      setActiveChild({
-        id: childRow.id,
-        parentId: childRow.parent_id,
-        firstName: childRow.first_name,
-        avatar: childRow.avatar,
-        gradeLevel: schoolGrade,
-        englishLevel: englishResult.workingLevel,
-        mathLevel: mathResult.workingLevel,
-        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes,
-        createdAt: childRow.created_at,
-        updatedAt: childRow.updated_at,
-      });
+      const payload=data as ChildNavigationResponse;
+      if(!payload?.child||!Array.isArray(payload.subjects)||!Array.isArray(payload.completedLessonIds))throw Error("Navigation unavailable");
+      setActiveChild(payload.child);
+      setCompletedLessonIds(new Set(payload.completedLessonIds));
+      setStarsCount(payload.starsCount);setBadgesCount(payload.badgesCount);
+      setDailyLimitReached(payload.dailyLimitReached);
+      const math=payload.subjects.find(s=>s.subjectCode==="mathematics"),english=payload.subjects.find(s=>s.subjectCode==="english");
+      if(!math||!english)throw Error("Navigation unavailable");
+      setMathWorkingLevel(math.workingLevel);setEnglishWorkingLevel(english.workingLevel);
+      setMathTopics(math.topics);setEnglishTopics(english.topics);
+      setPointsCount(payload.pointsCount);setStreakDays(payload.streakDays);
     } catch {
       setErrorMessage("Please check your connection and try opening your treehouse again.");
     } finally {
