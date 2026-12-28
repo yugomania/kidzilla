@@ -2,7 +2,7 @@
 
 import React,{useCallback,useEffect,useState} from "react";
 import {Button, Card, FeedbackBanner, StatusBadge} from "@/components/design";
-import type {CurriculumDraftRecord,CurriculumDraftSummary,PublicationTopic} from "@/modules/curriculum";
+import type {CurriculumDraftRecord,CurriculumDraftSummary,PublicationTopic} from "@/modules/curriculum-publication";
 import {MAX_PASSWORD_LENGTH} from "@/modules/identity";
 
 const template=JSON.stringify({title:"",shortExplanation:"",orderIndex:1,objectives:[],questions:[],videos:[]},null,2);

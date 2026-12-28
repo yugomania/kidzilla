@@ -3,7 +3,8 @@ import { createServiceRoleClient, requireAdminApiClient } from "@/lib/supabase/a
 import { reauthenticateParent } from "@/lib/supabase/parent-reauth";
 import { isSameOriginMutation } from "@/lib/request-origin";
 import { readCompleteRows } from "@/lib/supabase/complete-read";
-import { LESSON_UUID_REGEX, validateCurriculumPublication } from "@/modules/curriculum";
+import { LESSON_UUID_REGEX } from "@/modules/curriculum";
+import { validateCurriculumPublication } from "@/modules/curriculum-publication";
 import { MAX_PASSWORD_LENGTH } from "@/modules/identity";
 
 function reply(body:object,status=200) {

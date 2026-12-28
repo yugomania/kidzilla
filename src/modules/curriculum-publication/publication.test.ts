@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { validateCurriculumPublication } from "./publication";
+import { validateCurriculumPublication } from "./index";
 
 function fixture(){
   const pairs=[{left:"a",right:"1"},{left:"b",right:"2"}];

@@ -1,6 +1,7 @@
+import "server-only";
 import { evaluateAnswer } from "@/modules/assessment";
 import { isSeededPlaceholderYoutubeId, MIN_VIDEO_DURATION_SECONDS, MAX_VIDEO_DURATION_SECONDS } from "@/modules/content";
-import { MIN_PILOT_ASSIGNMENT_QUESTIONS, MIN_PILOT_PRACTICE_QUESTIONS } from "./readiness";
+import { MIN_PILOT_ASSIGNMENT_QUESTIONS, MIN_PILOT_PRACTICE_QUESTIONS } from "@/modules/curriculum";
 
 type Obj = Record<string, unknown>;
 const object = (x: unknown): x is Obj => Boolean(x && typeof x === "object" && !Array.isArray(x));

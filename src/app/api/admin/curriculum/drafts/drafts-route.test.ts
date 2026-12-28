@@ -5,10 +5,7 @@ import { POST,GET } from "./route";
 const m=vi.hoisted(()=>({admin:vi.fn(),service:vi.fn(),rpc:vi.fn(),getUser:vi.fn(),reauth:vi.fn(),select:vi.fn(),validate:vi.fn()}));
 vi.mock("@/lib/supabase/admin-auth",()=>({requireAdminApiClient:m.admin,createServiceRoleClient:m.service}));
 vi.mock("@/lib/supabase/parent-reauth",()=>({reauthenticateParent:m.reauth}));
-vi.mock("@/modules/curriculum",async()=>{
-  const real=await vi.importActual<typeof import("@/modules/curriculum")>("@/modules/curriculum");
-  return {...real,validateCurriculumPublication:m.validate};
-});
+vi.mock("@/modules/curriculum-publication",()=>({validateCurriculumPublication:m.validate}));
 const base="http://localhost:3000",draftId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",admin={id:"admin-test",email:"admin@example.test"};
 const request=(body?:object,origin=base)=>new NextRequest(base+"/api/admin/curriculum/drafts"+(body===undefined?"?id="+draftId:""),body===undefined?{}:{method:"POST",headers:{"content-type":"application/json",origin},body:JSON.stringify(body)});
 const proof={id:draftId,expectedRevision:2,password:"synthetic admin password"};

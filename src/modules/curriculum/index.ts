@@ -381,8 +381,3 @@ export {
   type LessonReadiness,
   type CurriculumReadiness,
 } from "./readiness";
-
-export {
-  validateCurriculumPublication,
-  type CurriculumDraftRecord, type CurriculumDraftSummary, type PublicationTopic,
-} from "./publication";
