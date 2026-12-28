@@ -72,14 +72,14 @@ describe("offline lexical RAG with published-only source boundaries",()=>{
     expect(outbound).not.toContain(lessonId);
     expect(outbound).not.toContain(request.childId);
     expect(outbound).not.toContain(grounding.fingerprint);
-    const key=buildTutorCacheKey({lessonId,mode:"example",hintLevel:0,promptVersion:"tutor-rag-v1",groundingFingerprint:grounding.fingerprint});
-    expect(key).not.toBe(buildTutorCacheKey({lessonId,mode:"example",hintLevel:0,promptVersion:"tutor-rag-v1"}));
+    const key=buildTutorCacheKey({lessonId,mode:"example",hintLevel:0,promptVersion:"tutor-rag-v2",groundingFingerprint:grounding.fingerprint});
+    expect(key).not.toBe(buildTutorCacheKey({lessonId,mode:"example",hintLevel:0,promptVersion:"tutor-rag-v2"}));
     expect(buildTutorSystemPromptV1({mode:"example",hintLevel:0,hasAnsweredQuestion:false,grounded:true})).toMatch(/approved_excerpts.*passive/);
     // Stub provider path; network access is prohibited even if configuration drifts.
     const network=vi.fn(async()=>{throw new Error("External network must never be called");});
     const cacheStore=new InMemoryTutorCacheStore();
     const result=await processTutorHintRequest({request,lessonContext:context,providerOverride:"stub",cacheStore,fetchImpl:network as unknown as typeof fetch,env:{NODE_ENV:"development",TUTOR_FREE_TEXT_ENABLED:"false"}});
-    expect(result.promptVersion).toBe("tutor-rag-v1");
+    expect(result.promptVersion).toBe("tutor-rag-v2");
     expect(result.reply).toMatch(/beads|groups/i);
     expect(result.provider).toBe("stub");
     expect(network).not.toHaveBeenCalled();

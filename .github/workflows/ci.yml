@@ -48,6 +48,9 @@ jobs:
       - name: Run automated tests
         run: npm run test
 
+      - name: Offline RAG evaluation (synthetic only)
+        run: npm run rag:eval
+
       - name: Build Next.js application
         run: npm run build
 

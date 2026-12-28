@@ -155,16 +155,25 @@ export function buildSanitizedModelPayload(params: {
     const excerpts=params.lessonContext.grounding.excerpts;
     if (params.sanitizedFreeText || params.request.freeText || params.request.questionId ||
       !["explain_simply","example"].includes(params.request.mode) || params.lessonContext.currentQuestionText ||
+      !["grade_1","grade_2","grade_3"].includes(payload.gradeBand) || !["mathematics","english"].includes(payload.subject) ||
       !/^[a-f0-9]{32}$/.test(params.lessonContext.grounding.fingerprint) ||
       !cleanGroundingText(params.lessonContext.lessonTitle,120) || !cleanGroundingText(params.lessonContext.lessonExplanation,960) ||
       params.lessonContext.objectiveDescriptions.some(o=>!cleanGroundingText(o,320)) ||
       params.lessonContext.correctAnswer || !Array.isArray(excerpts) || excerpts.length<1 || excerpts.length>3 ||
-      excerpts.some(e=>!["Lesson explanation","Learning objective"].includes(e.label)||!cleanGroundingText(e.text,320))) {
+      excerpts.some(e=>!e||!["Lesson explanation","Learning objective"].includes(e.label)||!cleanGroundingText(e.text,320)) ||
+      !excerpts.some(e=>e.label==="Lesson explanation") || !excerpts.some(e=>e.label==="Learning objective")) {
       throw new PrivacyBoundaryError("Grounded tutor requires a bounded explanation-only preset and approved excerpts.");
     }
     // Explicit shape: internal lesson ids, content revisions, and retrieval
     // fingerprint are never part of the provider payload.
-    payload.approvedExcerpts=excerpts.map(e=>({label:e.label,text:e.text}));
+    payload.approvedExcerpts=excerpts.map(e=>({label:e.label,text:cleanGroundingText(e.text,320)!}));
+    // Derive all duplicate educational fields from excerpts, never from a
+    // caller-provided parallel summary. Grounded presets use fixed strings.
+    payload.lessonTitle=cleanGroundingText(payload.lessonTitle,120)!;
+    payload.lessonExplanation=payload.approvedExcerpts.filter(e=>e.label==="Lesson explanation").map(e=>e.text).join(" ");
+    payload.objectiveDescriptions=payload.approvedExcerpts.filter(e=>e.label==="Learning objective").map(e=>e.text);
+    payload.presetId=params.request.mode;
+    payload.hintLevel=0;
   }
 
   for (const key of Object.keys(payload)) {

@@ -12,7 +12,8 @@
     "test:rls": "vitest run tests/rls.test.ts",
     "tutor:eval": "vite-node -c vitest.config.ts scripts/tutor-eval.ts",
     "secret:scan": "node scripts/secret-scan.mjs",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "rag:eval": "vite-node -c vitest.config.ts scripts/rag-eval.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",

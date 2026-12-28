@@ -210,8 +210,11 @@ export async function processTutorHintRequest(
   const validatedGroundingPayload = params.lessonContext.grounding
     ? buildSanitizedModelPayload({request:normalized,lessonContext:params.lessonContext,pseudonymousSessionId,sanitizedFreeText:normalized.trimmedFreeText}) : null;
 
+  const groundedContext=validatedGroundingPayload?{...params.lessonContext,lessonTitle:validatedGroundingPayload.lessonTitle,
+    lessonExplanation:validatedGroundingPayload.lessonExplanation,objectiveDescriptions:validatedGroundingPayload.objectiveDescriptions}:params.lessonContext;
+
   const cannedHint = params.lessonContext.grounding
-    ? params.lessonContext.lessonExplanation.split(/\s+/).filter(Boolean).slice(0,58).join(" ")
+    ? groundedContext.lessonExplanation.split(/\s+/).filter(Boolean).slice(0,58).join(" ")
     : buildCannedLessonHint({
     lessonTitle: params.lessonContext.lessonTitle,
     lessonExplanation: params.lessonContext.lessonExplanation,
@@ -356,7 +359,9 @@ export async function processTutorHintRequest(
 
   if (cacheable && cacheKey && cacheStore) {
     const cached = await cacheStore.get(cacheKey);
-    if (cached) {
+    if (cached && (!validatedGroundingPayload || (cached.provider===runtime.provider && cached.model===runtime.model &&
+      moderateTutorOutput(cached.replyText,{lessonTitle:groundedContext.lessonTitle,lessonExplanation:groundedContext.lessonExplanation,
+        objectiveDescriptions:groundedContext.objectiveDescriptions,mode:normalized.mode,hintLevel:0,hasAnsweredQuestion:false,currentQuestionText:null}).passed))) {
       const sessionId = await logTutorInteraction({
         serviceSupabase: params.serviceSupabase,
         childId: normalized.childId,
@@ -438,9 +443,9 @@ export async function processTutorHintRequest(
 
     // 6. Output Moderation
     const outMod = moderateTutorOutput(modelResponse.text, {
-      lessonTitle: params.lessonContext.lessonTitle,
-      lessonExplanation: params.lessonContext.lessonExplanation,
-      objectiveDescriptions: params.lessonContext.objectiveDescriptions,
+      lessonTitle: groundedContext.lessonTitle,
+      lessonExplanation: groundedContext.lessonExplanation,
+      objectiveDescriptions: groundedContext.objectiveDescriptions,
       mode: normalized.mode,
       hintLevel: normalized.hintLevel,
       hasAnsweredQuestion: Boolean(normalized.hasAnsweredQuestion),

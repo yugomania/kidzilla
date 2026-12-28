@@ -4092,7 +4092,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       lessonContext:{gradeBand:"grade_1",subject:"mathematics",lessonTitle:context!.title,lessonExplanation:context!.explanation,
         objectiveDescriptions:context!.objectives,currentQuestionText:null,grounding:context!.grounding}});
     expect(dry.provider).toBe("stub");
-    expect(dry.promptVersion).toBe("tutor-rag-v1");
+    expect(dry.promptVersion).toBe("tutor-rag-v2");
     expect(dry.sanitizedPayload?.approvedExcerpts?.length).toBeGreaterThan(0);
     expect(JSON.stringify(dry.sanitizedPayload)).not.toContain("Synthetic question 1:");
     expect(JSON.stringify(dry.sanitizedPayload)).not.toContain(lessonId);
