@@ -58,8 +58,9 @@ export function getProviderPolicyCatalog(
     },
     gemini: {
       id: "gemini",
-      displayName: "Google Gemini",
-      allowChildTraffic: true,
+      displayName: "Google Gemini Developer API",
+      // Developer API terms exclude applications directed at under-18s.
+      allowChildTraffic: false,
       devOnly: false,
       isFreeTier: false,
       defaultModel: env.GEMINI_MODEL?.trim() || "gemini-2.0-flash",

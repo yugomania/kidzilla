@@ -41,3 +41,8 @@ current published lesson. A mismatched, duplicated or non-draft pack is
 refused. File loading only fills the editor; save and educator approval remain
 separate explicit actions. The file and its other lessons never leave the
 browser. The private drafting artifact itself is not committed.
+
+See [14C offline learner boundary](14C_OFFLINE_LEARNER_BOUNDARY.md) for the
+subsequent hardening that makes the reviewed bank the only production learner
+answer path. All externally hosted setup and per-revision approvals remain
+separate from testing.

@@ -31,6 +31,14 @@ describe("provider launch controls with zero real network calls",()=>{
     await expect(processTutorHintRequest({...params,env:{...fixedEnv,...override},fetchImpl:fetchImpl as unknown as typeof fetch})).rejects.toThrow(ProviderConfigurationError);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
+  it("refuses Gemini Developer API for production child tutoring even with all legacy approvals",async()=>{
+    const fetchImpl=vi.fn();
+    const reserveBudget=vi.fn(async()=>"admitted" as const);
+    await expect(processTutorHintRequest({...params,providerOverride:"gemini",reserveBudget,
+      env:{...fixedEnv,TUTOR_APPROVED_PROVIDER:"gemini",GEMINI_MODEL:"fixture-model"},
+      fetchImpl:fetchImpl as unknown as typeof fetch})).rejects.toThrow(ProviderConfigurationError);
+    expect(fetchImpl).not.toHaveBeenCalled();expect(reserveBudget).not.toHaveBeenCalled();
+  });
   it("reserves exactly once before a fresh provider call, and denies unavailable or exhausted admission",async()=>{
     for(const admission of ["unavailable","provider_spend_cap","rate_limit","admitted"] as const){
       const reserveBudget=vi.fn(async()=>admission);

@@ -60,11 +60,12 @@ export async function POST(request: NextRequest) {
       return noStoreJson({reply,source:auth.lesson.title,grounded:true,generated:false,reviewed:true});
     }
 
-    // Live child traffic remains opt-in; placeholder consent is not sufficient for launch.
-    if (
-      process.env.NODE_ENV === "production" &&
-      (process.env.TUTOR_CHILD_UI_ENABLED !== "true" || process.env.TUTOR_RAG_ENABLED !== "true")
-    ) {
+    // The learner route is offline-only. Production can serve the reviewed
+    // bank above, never live model output, even when legacy opt-ins are set.
+    // In dev/test allow only the deterministic stub, not a configured model.
+    const devOrTest = process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+    const configuredProvider = process.env.TUTOR_PROVIDER?.trim().toLowerCase() || "stub";
+    if (!devOrTest || configuredProvider !== "stub") {
       return noStoreJson(
         { error: "AI help is not enabled. Read the lesson explanation above." },
         503
@@ -102,6 +103,8 @@ export async function POST(request: NextRequest) {
         currentQuestionText: null,
       },
       serviceSupabase: service,
+      providerOverride: "stub",
+      fetchImpl: async () => { throw new Error("Network disabled for learner tutor."); },
     });
 
     return noStoreJson({
