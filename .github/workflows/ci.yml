@@ -8,20 +8,25 @@ on:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: "npm"
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Audit locked dependencies
+        run: npm audit --audit-level=high
 
       - name: Run Gitleaks secret scan
         uses: gitleaks/gitleaks-action@v2
@@ -37,8 +42,72 @@ jobs:
       - name: Check TypeScript types
         run: npm run typecheck
 
+      - name: Start local Supabase
+        run: npx --no-install supabase start
+
       - name: Run automated tests
         run: npm run test
 
+      - name: Offline legacy tutor evaluation (synthetic stub only)
+        run: npm run tutor:eval
+
+      - name: Offline RAG evaluation (synthetic only)
+        run: npm run rag:eval
+
       - name: Build Next.js application
         run: npm run build
+
+      - name: Install browser test runner
+        # Playwright is pinned in package.json and package-lock.json; a second
+        # unlocked npm install can fetch incompatible or unavailable dependencies.
+        run: npx --no-install playwright install --with-deps chromium
+
+      - name: Run responsive browser smoke tests
+        run: |
+          npm run start -- --hostname 127.0.0.1 > /tmp/kidzilla-browser-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/ >/dev/null
+          node scripts/browser-smoke.mjs
+
+      - name: Run local Supabase full-stack browser smoke
+        # The harness discovers only the ephemeral loopback Supabase started above.
+        # It creates and cleans up synthetic test families, with no hosted secrets.
+        run: node scripts/live-backend-smoke.mjs
+
+      - name: Run restricted learner full-stack browser smoke
+        run: KIDZILLA_TEST_RESTRICTED_LEARNER=1 node scripts/live-backend-smoke.mjs
+
+      - name: Disposable production staging rehearsal
+        # Actual optimized build + restricted learner flow, using only runner-local
+        # Supabase/fixtures. No hosting deployment or project credentials.
+        run: KIDZILLA_TEST_PRODUCTION_BUILD=1 KIDZILLA_TEST_RESTRICTED_LEARNER=1 node scripts/live-backend-smoke.mjs
+
+      - name: Run synthetic development preview checks
+        run: |
+          node_modules/.bin/next dev --hostname 127.0.0.1 --port 3001 > /tmp/kidzilla-preview-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3001/preview/rewards >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3001/preview/rewards >/dev/null
+          BROWSER_BASE_URL=http://127.0.0.1:3001 node scripts/rewards-preview-smoke.mjs
+          BROWSER_BASE_URL=http://127.0.0.1:3001 node scripts/curriculum-preview-smoke.mjs
+          BROWSER_BASE_URL=http://127.0.0.1:3001 node scripts/accessibility-preview-smoke.mjs
+
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-screenshots
+          path: |
+            browser-results/
+            /tmp/kidzilla-browser-server.log
+            /tmp/kidzilla-preview-server.log
+          if-no-files-found: ignore

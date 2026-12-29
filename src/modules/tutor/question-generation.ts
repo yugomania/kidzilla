@@ -32,6 +32,7 @@ export async function runBatchGenerateDraftQuestions(params: {
   let lessonsQuery = params.supabase
     .from("lessons")
     .select("id, topic_id, title, short_explanation")
+    .in("publication_state",["draft","legacy"])
     .order("order_index", { ascending: true });
 
   if (params.lessonIds && params.lessonIds.length > 0) {

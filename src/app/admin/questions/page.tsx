@@ -1,9 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Card, FeedbackBanner } from "@/components/design";
+import { ButtonLink, Button, Card, EmptyState, FeedbackBanner } from "@/components/design";
 import { ArrowLeftIcon, CheckIcon, CloseIcon, PlayIcon, PlusIcon } from "@/components/icons";
 import { parseTapToMatchPairs, type QuestionType } from "@/modules/assessment";
 import type { QuestionRow } from "@/types/database.types";
@@ -48,6 +47,7 @@ function parsePairsLines(text: string) {
 
 export default function AdminQuestionsPage() {
   const router = useRouter();
+  const initialFilterApplied = useRef(false);
   const [data, setData] = useState<QuestionsResponse | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("draft");
   const [lessonFilter, setLessonFilter] = useState<string>("all");
@@ -80,6 +80,7 @@ export default function AdminQuestionsPage() {
   const loadQuestions = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg(null);
+    setData(null);
     try {
       const res = await fetch("/api/admin/questions", { cache: "no-store" });
       if (res.status === 401) {
@@ -96,18 +97,26 @@ export default function AdminQuestionsPage() {
         return;
       }
       setData(json);
-      if (!newLessonId && json.lessons.length > 0) {
-        const firstLessonId = json.lessons[0].id;
-        setNewLessonId(firstLessonId);
-        const firstObj = json.objectives.find((o) => o.lesson_id === firstLessonId);
-        if (firstObj) setNewObjectiveId(firstObj.id);
+      if (!initialFilterApplied.current) {
+        initialFilterApplied.current = true;
+        const requested = new URLSearchParams(window.location.search).get("lesson");
+        const lesson = json.lessons.find(item => item.id === requested);
+        const chosenLesson = lesson ?? json.lessons[0];
+        if (lesson) {
+          setLessonFilter(lesson.id);
+          setStatusFilter("all");
+        }
+        if (chosenLesson) {
+          setNewLessonId(chosenLesson.id);
+          setNewObjectiveId(json.objectives.find(objective => objective.lesson_id === chosenLesson.id)?.id ?? "");
+        }
       }
     } catch {
       setErrorMsg("Unable to load admin questions.");
     } finally {
       setIsLoading(false);
     }
-  }, [newLessonId, router]);
+  }, [router]);
 
   useEffect(() => {
     void loadQuestions();
@@ -319,6 +328,10 @@ export default function AdminQuestionsPage() {
     );
   }
 
+  if (!data) {
+    return <div className="p-6"><EmptyState title="Question queue unavailable" description={errorMsg ?? "Please reload the question queue."} actionLabel="Try Again" onAction={() => void loadQuestions()} /></div>;
+  }
+
   return (
     <div className="flex flex-col flex-1 p-6 bg-cream min-h-screen space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-ink/20">
@@ -331,16 +344,12 @@ export default function AdminQuestionsPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Link href="/admin/content">
-            <Button type="button" variant="secondary">
-              Content Queue
-            </Button>
-          </Link>
-          <Link href="/family">
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
-              Family Hub
-            </Button>
-          </Link>
+          <ButtonLink href="/admin/content" variant="secondary">
+            Content Queue
+          </ButtonLink>
+          <ButtonLink href="/family" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
+            Family Hub
+          </ButtonLink>
         </div>
       </header>
 

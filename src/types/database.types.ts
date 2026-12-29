@@ -51,6 +51,8 @@ export interface ConsentRow {
   parent_id: string;
   consent_version: string;
   agreed_at: string;
+  revoked_at: string | null;
+  superseded_at: string | null;
   created_at: string;
 }
 

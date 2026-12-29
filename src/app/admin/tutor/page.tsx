@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Card, FeedbackBanner } from "@/components/design";
+import { ButtonLink, Button, Card, EmptyState, FeedbackBanner } from "@/components/design";
 import { ArrowLeftIcon, RefreshIcon } from "@/components/icons";
 import type {
   AIProviderId,
@@ -52,6 +51,7 @@ export default function AdminTutorPage() {
   const loadMonitor = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg(null);
+    setData(null);
     try {
       const res = await fetch("/api/admin/tutor", { cache: "no-store" });
       if (res.status === 401) {
@@ -114,6 +114,10 @@ export default function AdminTutorPage() {
     );
   }
 
+  if (!data) {
+    return <div className="p-6"><EmptyState title="Tutor monitor unavailable" description={errorMsg ?? "Please reload the tutor monitor."} actionLabel="Try Again" onAction={() => void loadMonitor()} /></div>;
+  }
+
   return (
     <div className="flex flex-col flex-1 p-6 bg-cream min-h-screen space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-ink/20">
@@ -134,21 +138,15 @@ export default function AdminTutorPage() {
           >
             Run 90-Day Purge
           </Button>
-          <Link href="/admin/questions">
-            <Button type="button" variant="secondary">
-              Questions Queue
-            </Button>
-          </Link>
-          <Link href="/admin/content">
-            <Button type="button" variant="secondary">
-              Content Queue
-            </Button>
-          </Link>
-          <Link href="/family">
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
-              Family Hub
-            </Button>
-          </Link>
+          <ButtonLink href="/admin/questions" variant="secondary">
+            Questions Queue
+          </ButtonLink>
+          <ButtonLink href="/admin/content" variant="secondary">
+            Content Queue
+          </ButtonLink>
+          <ButtonLink href="/family" variant="secondary" icon={<ArrowLeftIcon size={18} />}>
+            Family Hub
+          </ButtonLink>
         </div>
       </header>
 

@@ -2,7 +2,9 @@
 // Reads raw learning_events, attempts, and objective_mastery ONLY inside this projection module.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { syncChildRewards, type RewardSummary } from "@/modules/rewards";
+import { readCompleteRows } from "@/lib/supabase/complete-read";
+import { getLearningRevision } from "@/lib/supabase/learning-revision";
+import { syncChildRewardsAndMark, type RewardSummary } from "@/modules/rewards";
 import {
   calculateActiveTimeSecondsForDay,
   getLocalDateString,
@@ -123,189 +125,123 @@ export async function buildChildProjections(params: {
 }): Promise<{ dailyRowsCount: number; objectiveRowsCount: number; lastUpdatedAt: string }> {
   const nowIso = (params.now ?? new Date()).toISOString();
 
-  const { data: childRow } = await params.supabase
-    .from("children")
-    .select("id, parent_id")
-    .eq("id", params.childId)
-    .maybeSingle();
+  const { supabase, childId } = params;
+  const revision = await getLearningRevision(supabase, childId);
+  const { data: childRow, error: childError } = await supabase
+    .from("children").select("id, parent_id").eq("id", childId).maybeSingle();
+  if (childError) throw new Error("Could not read learner for projection.");
+  if (!childRow) throw new Error("Learner no longer available.");
 
-  if (!childRow) {
-    return { dailyRowsCount: 0, objectiveRowsCount: 0, lastUpdatedAt: nowIso };
-  }
+  const { data: parentRow, error: parentError } = await supabase
+    .from("parents").select("timezone").eq("id", childRow.parent_id).maybeSingle();
+  if (parentError || !parentRow) throw new Error("Could not read learner timezone.");
+  const timeZone = (parentRow.timezone as string | undefined) || "Africa/Lagos";
 
-  const { data: parentRow } = await params.supabase
-    .from("parents")
-    .select("timezone")
-    .eq("id", childRow.parent_id)
-    .maybeSingle();
-
-  const timeZone = (parentRow?.timezone as string | undefined) || "Africa/Lagos";
-
-  const [{ data: eventRows }, { data: attemptRows }, { data: masteryRows }] = await Promise.all([
-    params.supabase
-      .from("learning_events")
-      .select("lesson_id, event_type, payload, created_at")
-      .eq("child_id", params.childId)
-      .order("created_at", { ascending: true }),
-    params.supabase
-      .from("attempts")
-      .select("question_id, is_correct, attempted_at")
-      .eq("child_id", params.childId)
-      .order("attempted_at", { ascending: true }),
-    params.supabase
-      .from("objective_mastery")
-      .select("objective_id, status, attempts_count, recent_attempts_count, recent_correct_count, last_attempted_at")
-      .eq("child_id", params.childId),
+  // Finish and validate all reads before touching either existing projection.
+  // Exact counts and stable ordering prevent PostgREST's row cap from silently
+  // dropping history; count changes during a scan fail closed and can be retried.
+  const [eventRows, attemptRows, masteryList] = await Promise.all([
+    readCompleteRows((from, to) => supabase.from("learning_events")
+      .select("id, lesson_id, event_type, payload, created_at", { count: "exact" })
+      .eq("child_id", childId).order("created_at").order("id").range(from, to), "Could not read learning events."),
+    readCompleteRows((from, to) => supabase.from("attempts")
+      .select("id, question_id, is_correct, attempted_at", { count: "exact" })
+      .eq("child_id", childId).order("attempted_at").order("id").range(from, to), "Could not read learning attempts."),
+    readCompleteRows((from, to) => supabase.from("objective_mastery")
+      .select("id, objective_id, status, attempts_count, recent_attempts_count, recent_correct_count, last_attempted_at", { count: "exact" })
+      .eq("child_id", childId).order("id").range(from, to), "Could not read objective mastery."),
   ]);
+  const rawEvents = eventRows as RawEventForProjection[];
+  const rawAttempts = attemptRows as RawAttemptForProjection[];
 
-  const rawEvents = (eventRows ?? []) as RawEventForProjection[];
-  const rawAttempts = (attemptRows ?? []) as RawAttemptForProjection[];
-
-  // Lookup primary video durations for watching steps
-  const watchedLessonIds = Array.from(
-    new Set(
-      rawEvents
-        .filter((e) => e.event_type === "step_transition" && e.payload?.toStep === "watching")
-        .map((e) => e.lesson_id)
-    )
-  );
+  const watchedLessonIds = Array.from(new Set(rawEvents
+    .filter((e) => e.event_type === "step_transition" && e.payload?.toStep === "watching")
+    .map((e) => e.lesson_id)));
   const videoDurationMap = new Map<string, number>();
-  if (watchedLessonIds.length > 0) {
-    const [{ data: resources }, { data: candidates }] = await Promise.all([
-      params.supabase
-        .from("lesson_resources")
-        .select("lesson_id, duration_seconds, rank")
-        .in("lesson_id", watchedLessonIds)
-        .eq("status", "approved")
-        .order("rank", { ascending: true }),
-      params.supabase
-        .from("video_candidates")
-        .select("lesson_id, duration_seconds, rank")
-        .in("lesson_id", watchedLessonIds)
-        .eq("status", "approved")
-        .order("rank", { ascending: true }),
+  for (let offset = 0; offset < watchedLessonIds.length; offset += 100) {
+    const ids = watchedLessonIds.slice(offset, offset + 100);
+    const [resources, candidates] = await Promise.all([
+      readCompleteRows((from, to) => supabase.from("lesson_resources")
+        .select("id, lesson_id, duration_seconds, rank", { count: "exact" }).in("lesson_id", ids)
+        .eq("status", "approved").order("rank").order("id").range(from, to), "Could not read video durations."),
+      readCompleteRows((from, to) => supabase.from("video_candidates")
+        .select("id, lesson_id, duration_seconds, rank", { count: "exact" }).in("lesson_id", ids)
+        .eq("status", "approved").order("rank").order("id").range(from, to), "Could not read candidate video durations."),
     ]);
-
-    for (const r of resources ?? []) {
-      const lid = r.lesson_id as string;
-      if (!videoDurationMap.has(lid) && typeof r.duration_seconds === "number") {
-        videoDurationMap.set(lid, r.duration_seconds);
+    for (const r of resources) {
+      if (!videoDurationMap.has(r.lesson_id) && typeof r.duration_seconds === "number") {
+        videoDurationMap.set(r.lesson_id, r.duration_seconds);
       }
     }
-    for (const c of candidates ?? []) {
-      const lid = c.lesson_id as string;
-      if (typeof c.duration_seconds === "number") {
-        videoDurationMap.set(lid, c.duration_seconds);
+    const candidateLessons = new Set<string>();
+    for (const c of candidates) {
+      if (!candidateLessons.has(c.lesson_id) && typeof c.duration_seconds === "number") {
+        candidateLessons.add(c.lesson_id);
+        videoDurationMap.set(c.lesson_id, c.duration_seconds);
       }
     }
   }
 
-  // 1. Build child_daily_summary rows
   const dailyRows = computeDailySummaryRows({
-    childId: params.childId,
-    events: rawEvents,
-    attempts: rawAttempts,
-    timeZone,
-    videoDurationSecondsByLessonId: videoDurationMap,
-    nowIso,
+    childId, events: rawEvents, attempts: rawAttempts, timeZone,
+    videoDurationSecondsByLessonId: videoDurationMap, nowIso,
   });
 
-  const activeDatesSet = new Set(dailyRows.map((d) => d.local_date));
-  const { data: existingDaily } = await params.supabase
-    .from("child_daily_summary")
-    .select("id, local_date")
-    .eq("child_id", params.childId);
-
-  const staleDailyIds = (existingDaily ?? [])
-    .filter((r) => !activeDatesSet.has(r.local_date as string))
-    .map((r) => r.id as string);
-
-  if (staleDailyIds.length > 0) {
-    await params.supabase.from("child_daily_summary").delete().in("id", staleDailyIds);
-  }
-
-  if (dailyRows.length > 0) {
-    const { error: dailyUpsertErr } = await params.supabase
-      .from("child_daily_summary")
-      .upsert(dailyRows, { onConflict: "child_id,local_date" });
-    if (dailyUpsertErr) {
-      throw new Error(`Failed to upsert child_daily_summary: ${dailyUpsertErr.message}`);
-    }
-  }
-
-  // 2. Build child_objective_summary rows from objective_mastery + curriculum subject lookup
-  const masteryList = masteryRows ?? [];
   const objIds = masteryList.map((m) => m.objective_id as string);
   const subjectByObjId = new Map<string, SubjectCode>();
-
   if (objIds.length > 0) {
-    const [{ data: objs }, { data: lessons }, { data: topics }, { data: strands }, { data: subjects }] =
-      await Promise.all([
-        params.supabase.from("objectives").select("id, lesson_id").in("id", objIds),
-        params.supabase.from("lessons").select("id, topic_id"),
-        params.supabase.from("topics").select("id, strand_id"),
-        params.supabase.from("strands").select("id, subject_id"),
-        params.supabase.from("subjects").select("id, code"),
-      ]);
-
-    const subjectCodeMap = new Map((subjects ?? []).map((s) => [s.id as string, s.code as SubjectCode]));
-    const strandSubjMap = new Map(
-      (strands ?? []).map((st) => [st.id as string, subjectCodeMap.get(st.subject_id as string)])
-    );
-    const topicSubjMap = new Map(
-      (topics ?? []).map((t) => [t.id as string, strandSubjMap.get(t.strand_id as string)])
-    );
-    const lessonSubjMap = new Map(
-      (lessons ?? []).map((l) => [l.id as string, topicSubjMap.get(l.topic_id as string)])
-    );
-
-    for (const o of objs ?? []) {
-      const code = lessonSubjMap.get(o.lesson_id as string);
-      if (code) subjectByObjId.set(o.id as string, code);
+    const [lessons, topics, strands, subjects] = await Promise.all([
+      readCompleteRows((from, to) => supabase.from("lessons").select("id, topic_id", { count: "exact" }).order("id").range(from, to), "Could not read lesson metadata."),
+      readCompleteRows((from, to) => supabase.from("topics").select("id, strand_id", { count: "exact" }).order("id").range(from, to), "Could not read topic metadata."),
+      readCompleteRows((from, to) => supabase.from("strands").select("id, subject_id", { count: "exact" }).order("id").range(from, to), "Could not read strand metadata."),
+      readCompleteRows((from, to) => supabase.from("subjects").select("id, code", { count: "exact" }).order("id").range(from, to), "Could not read subject metadata."),
+    ]);
+    const subjectCodeMap = new Map(subjects.map((s) => [s.id, s.code as SubjectCode]));
+    const strandSubjMap = new Map(strands.map((st) => [st.id, subjectCodeMap.get(st.subject_id)]));
+    const topicSubjMap = new Map(topics.map((t) => [t.id, strandSubjMap.get(t.strand_id)]));
+    const lessonSubjMap = new Map(lessons.map((l) => [l.id, topicSubjMap.get(l.topic_id)]));
+    for (let offset = 0; offset < objIds.length; offset += 100) {
+      const ids = objIds.slice(offset, offset + 100);
+      const objs = await readCompleteRows((from, to) => supabase.from("objectives")
+        .select("id, lesson_id", { count: "exact" }).in("id", ids).order("id").range(from, to), "Could not read objective metadata.");
+      for (const o of objs) {
+        const code = lessonSubjMap.get(o.lesson_id);
+        if (code) subjectByObjId.set(o.id, code);
+      }
     }
+    if (objIds.some(id => !subjectByObjId.has(id))) throw new Error("Incomplete objective metadata; existing progress retained.");
   }
 
-  const objectiveRows = masteryList
-    .filter((m) => subjectByObjId.has(m.objective_id as string))
-    .map((m) => ({
-      child_id: params.childId,
-      objective_id: m.objective_id as string,
-      subject_code: subjectByObjId.get(m.objective_id as string)!,
-      mastery_status: m.status as MasteryStatus,
-      attempts_count: Number(m.attempts_count ?? 0),
-      recent_attempts_count: Number(m.recent_attempts_count ?? 0),
-      recent_correct_count: Number(m.recent_correct_count ?? 0),
-      last_attempted_at: (m.last_attempted_at as string | null) ?? null,
-      last_updated_at: nowIso,
-    }));
-
-  const activeObjSet = new Set(objectiveRows.map((o) => o.objective_id));
-  const { data: existingObjRows } = await params.supabase
-    .from("child_objective_summary")
-    .select("id, objective_id")
-    .eq("child_id", params.childId);
-
-  const staleObjIds = (existingObjRows ?? [])
-    .filter((r) => !activeObjSet.has(r.objective_id as string))
-    .map((r) => r.id as string);
-
-  if (staleObjIds.length > 0) {
-    await params.supabase.from("child_objective_summary").delete().in("id", staleObjIds);
+  const objectiveRows = masteryList.map((m) => ({
+    child_id: childId,
+    objective_id: m.objective_id as string,
+    subject_code: subjectByObjId.get(m.objective_id as string)!,
+    mastery_status: m.status as MasteryStatus,
+    attempts_count: Number(m.attempts_count ?? 0),
+    recent_attempts_count: Number(m.recent_attempts_count ?? 0),
+    recent_correct_count: Number(m.recent_correct_count ?? 0),
+    last_attempted_at: (m.last_attempted_at as string | null) ?? null,
+    last_updated_at: nowIso,
+  }));
+  // One locked, revision-checked DB transaction replaces both projections.
+  // A stale snapshot, withdrawn consent, invalid row or write error leaves
+  // previously saved summaries intact; no client-side delete is performed.
+  const { data, error } = await supabase.rpc("apply_learning_projections", {
+    p_child_id: childId,
+    p_revision: revision,
+    p_daily: dailyRows,
+    p_objectives: objectiveRows,
+  });
+  const row = Array.isArray(data) ? data[0] : data;
+  if (error || row?.out_daily_count !== dailyRows.length ||
+      row?.out_objective_count !== objectiveRows.length ||
+      typeof row?.out_updated_at !== "string") {
+    throw new Error("Could not atomically save learning projections.");
   }
-
-  if (objectiveRows.length > 0) {
-    const { error: objUpsertErr } = await params.supabase
-      .from("child_objective_summary")
-      .upsert(objectiveRows, { onConflict: "child_id,objective_id" });
-    if (objUpsertErr) {
-      throw new Error(`Failed to upsert child_objective_summary: ${objUpsertErr.message}`);
-    }
-  }
-
   return {
     dailyRowsCount: dailyRows.length,
     objectiveRowsCount: objectiveRows.length,
-    lastUpdatedAt: nowIso,
+    lastUpdatedAt: row.out_updated_at,
   };
 }
 
@@ -318,27 +254,35 @@ export async function rebuildAllChildProjections(params: {
   now?: Date;
 }): Promise<RebuildProjectionsResult> {
   let targetIds = params.childIds;
-  if (!targetIds || targetIds.length === 0) {
-    const { data: childrenRows } = await params.supabase.from("children").select("id");
-    targetIds = (childrenRows ?? []).map((c) => c.id as string);
+  if (!targetIds) {
+    const childrenRows = await readCompleteRows((from, to) => params.supabase.from("children").select("id", { count: "exact" }).order("id").range(from, to), "Could not list children for projection rebuild.");
+    targetIds = childrenRows.map((c) => c.id as string);
   }
 
   let dailyRowsUpserted = 0;
   let objectiveRowsUpserted = 0;
+  let childrenProcessed = 0;
   const lastUpdatedAt = (params.now ?? new Date()).toISOString();
 
   for (const childId of targetIds) {
+    const { data: child, error: childError } = await params.supabase.from("children").select("parent_id").eq("id",childId).maybeSingle();
+    if (childError) throw new Error("Could not read learner for rebuild.");
+    if (!child) continue;
+    const { data: consent, error: consentError } = await params.supabase.rpc("has_current_parent_consent",{p_parent_id:child.parent_id});
+    if (consentError) throw new Error("Could not confirm consent for rebuild.");
+    if (consent !== true) continue;
     const res = await buildChildProjections({
       supabase: params.supabase,
       childId,
       now: params.now,
     });
+    childrenProcessed += 1;
     dailyRowsUpserted += res.dailyRowsCount;
     objectiveRowsUpserted += res.objectiveRowsCount;
   }
 
   return {
-    childrenProcessed: targetIds.length,
+    childrenProcessed,
     dailyRowsUpserted,
     objectiveRowsUpserted,
     lastUpdatedAt,
@@ -373,7 +317,7 @@ export async function completeLessonAndUpdateProjections(params: {
   });
 
   const [rewards, projections] = await Promise.all([
-    syncChildRewards({
+    syncChildRewardsAndMark({
       supabase: params.supabase,
       childId: params.activeChildId,
       now: params.now,

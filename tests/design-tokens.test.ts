@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 
-// Relative luminance formula per WCAG 2.1
 function sRGBtoLin(c: number): number {
   c = c / 255;
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
@@ -16,55 +15,60 @@ function getLuminance(hex: string): number {
 function getContrastRatio(hex1: string, hex2: string): number {
   const l1 = getLuminance(hex1);
   const l2 = getLuminance(hex2);
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-describe("Design System - WCAG AA Contrast Verification", () => {
-  const INK = "#2B2A4C";
-  const INK_SOFT = "#5B5A7A";
-
-  const colorTokens: Record<string, string> = {
-    cream: "#FFF8EC",
+describe("Kidzilla Unified Design System - WCAG AA Contrast Verification", () => {
+  const TOKENS = {
+    purple: "#68429A",
+    deepPurple: "#43246C",
+    lavender: "#F1E7FF",
+    cream: "#FFF8E7",
     paper: "#FFFFFF",
-    sun: "#FFC233",
-    sun_tint: "#FFF0C2",
-    coral: "#FF6B4A",
-    coral_tint: "#FFE3DC",
-    teal: "#1FB5A3",
-    teal_tint: "#D5F3EF",
-    sky: "#4DA3FF",
-    sky_tint: "#DCEBFF",
-    leaf: "#5CC46B",
-    tangerine: "#FF9F43",
+    forest: "#438B53",
+    forestTint: "#E5F2E8",
+    gold: "#FFC857",
+    goldTint: "#FFF1CC",
+    coral: "#F08080",
+    coralTint: "#FCE5E5",
+    teal: "#369C9C",
+    tealTint: "#E0F2F2",
+    ink: "#30234D",
+    inkSoft: "#5B4F78",
   };
 
-  it("verifies ink (#2B2A4C) meets WCAG AA (>= 4.5:1) against every color fill", () => {
-    for (const [name, hex] of Object.entries(colorTokens)) {
-      const ratio = getContrastRatio(INK, hex);
-      // All pairs must pass WCAG AA for normal text (>= 4.5:1)
-      expect(
-        ratio,
-        `Expected ink against ${name} (${hex}) to be >= 4.5:1 but got ${ratio.toFixed(2)}:1`
-      ).toBeGreaterThanOrEqual(4.5);
+  it("verifies ink (#30234D) meets WCAG AA (>= 4.5:1) on all light, tint, gold, and coral text surfaces", () => {
+    const surfaces: Array<keyof typeof TOKENS> = [
+      "cream",
+      "paper",
+      "lavender",
+      "forestTint",
+      "gold",
+      "goldTint",
+      "coral",
+      "coralTint",
+      "tealTint",
+    ];
+    for (const key of surfaces) {
+      const ratio = getContrastRatio(TOKENS.ink, TOKENS[key]);
+      expect(ratio, `ink on ${key} (${TOKENS[key]}) = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
-  it("verifies secondary ink-soft (#5B5A7A) meets WCAG AA on cream and paper", () => {
-    const creamRatio = getContrastRatio(INK_SOFT, colorTokens.cream);
-    const paperRatio = getContrastRatio(INK_SOFT, colorTokens.paper);
-
-    expect(creamRatio).toBeGreaterThanOrEqual(4.5);
-    expect(paperRatio).toBeGreaterThanOrEqual(4.5);
+  it("verifies white (#FFFFFF) meets WCAG AA (>= 4.5:1) on primary purple and deep purple", () => {
+    expect(getContrastRatio(TOKENS.paper, TOKENS.purple)).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(TOKENS.paper, TOKENS.deepPurple)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("proves why white (#FFFFFF) is strictly forbidden on coral and teal fills", () => {
-    const whiteOnCoral = getContrastRatio("#FFFFFF", colorTokens.coral);
-    const whiteOnTeal = getContrastRatio("#FFFFFF", colorTokens.teal);
+  it("verifies secondary ink-soft (#5B4F78) meets WCAG AA (>= 4.5:1) on cream, paper, and lavender", () => {
+    expect(getContrastRatio(TOKENS.inkSoft, TOKENS.cream)).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(TOKENS.inkSoft, TOKENS.paper)).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(TOKENS.inkSoft, TOKENS.lavender)).toBeGreaterThanOrEqual(4.5);
+  });
 
-    // White text fails WCAG AA normal text on coral (2.81:1 < 4.5:1) and teal (2.56:1 < 4.5:1)
-    expect(whiteOnCoral).toBeLessThan(4.5);
-    expect(whiteOnTeal).toBeLessThan(4.5);
+  it("documents accent-only status for forest (#438B53) and teal (#369C9C) >= 3:1 UI contrast", () => {
+    expect(getContrastRatio(TOKENS.paper, TOKENS.forest)).toBeGreaterThanOrEqual(3.0);
+    expect(getContrastRatio(TOKENS.ink, TOKENS.teal)).toBeGreaterThanOrEqual(3.0);
+    expect(getContrastRatio(TOKENS.paper, TOKENS.coral)).toBeLessThan(4.5);
   });
 });

@@ -36,6 +36,7 @@ export function buildTutorCacheKey(params: {
   hintLevel: number;
   questionId?: string;
   promptVersion: string;
+  groundingFingerprint?: string;
 }): string {
   return [
     params.lessonId,
@@ -43,6 +44,7 @@ export function buildTutorCacheKey(params: {
     String(params.hintLevel),
     params.questionId ?? "none",
     params.promptVersion,
+    ...(params.groundingFingerprint?[params.groundingFingerprint]:[]),
   ].join(":");
 }
 

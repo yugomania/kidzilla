@@ -1,6 +1,6 @@
-# KidHubby
+# Kidzilla
 
-KidHubby is a web-first (PWA) guided tutoring platform for children aged 5 to 8 (Grades 1 to 3). Each lesson follows a complete teaching loop: a vetted video, a simple AI explanation, practice, an assignment, and measurable progress that parents can see.
+Kidzilla is a web-first (PWA) guided tutoring platform for children aged 5 to 8 (Grades 1 to 3). Each lesson follows a complete teaching loop: a vetted video, a simple AI explanation, practice, an assignment, and measurable progress that parents can see.
 
 ---
 

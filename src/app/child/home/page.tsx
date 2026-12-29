@@ -1,275 +1,112 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  AVATAR_PALETTE_OPTIONS,
-  Button,
-  Card,
-  SpeakerButton,
-  StarCounter,
-  SubjectTile,
-} from "@/components/design";
-import { LockIcon, StarIcon } from "@/components/icons";
-import ParentGateModal from "@/components/ParentGateModal";
-import { createClient } from "@/lib/supabase/client";
-import { fetchLessonsForChildSubject, type GradeLevel } from "@/modules/curriculum";
-import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
-import { syncChildRewards } from "@/modules/rewards";
-import { checkChildDailyTimeLimit } from "@/modules/sessions";
-
-function formatGradeLabel(grade: GradeLevel): string {
-  return grade.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
+import ChildHomeView from "@/components/ChildHomeView";
+import ConsentRenewalRequiredScreen from "@/components/ConsentRenewalRequiredScreen";
+import type {GradeLevel,TopicGroup} from "@/modules/curriculum";
+import type {ChildNavigationResponse,NavigationChild} from "@/types/child-navigation";
 
 export default function ChildHomePage() {
   const router = useRouter();
-  const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
+  const [activeChild, setActiveChild] = useState<NavigationChild | null>(null);
   const [mathWorkingLevel, setMathWorkingLevel] = useState<GradeLevel>("grade_1");
   const [englishWorkingLevel, setEnglishWorkingLevel] = useState<GradeLevel>("grade_1");
-  const [mathTotalCount, setMathTotalCount] = useState(1);
-  const [englishTotalCount, setEnglishTotalCount] = useState(1);
-  const [mathDoneCount, setMathDoneCount] = useState(0);
-  const [englishDoneCount, setEnglishDoneCount] = useState(0);
+  const [mathTopics, setMathTopics] = useState<TopicGroup[]>([]);
+  const [englishTopics, setEnglishTopics] = useState<TopicGroup[]>([]);
+  const [completedLessonIds, setCompletedLessonIds] = useState<Set<string>>(new Set());
   const [starsCount, setStarsCount] = useState(0);
+  const [pointsCount, setPointsCount] = useState(0);
   const [badgesCount, setBadgesCount] = useState(0);
+  const [streakDays, setStreakDays] = useState(0);
   const [dailyLimitReached, setDailyLimitReached] = useState(false);
-  const [isGateOpen, setIsGateOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [consentRequiredVersion, setConsentRequiredVersion] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function loadChildHome() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+  const loadChildHome = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMessage(null);
+    setConsentRequiredVersion(null);
 
-      if (!user) {
-        router.replace("/auth/login");
-        return;
+    try {
+      const response=await fetch("/api/child/navigation?view=home",{cache:"no-store"});
+      const data=await response.json().catch(()=>null);
+      if(!response.ok){
+        if(response.status===401){router.replace("/auth/login");return;}
+        if(response.status===403&&data?.code==="CONSENT_REQUIRED"){setConsentRequiredVersion(data.requiredVersion??"current");return;}
+        if(response.status===403&&(data?.code==="NO_ACTIVE_CHILD"||data?.code==="CHILD_OWNERSHIP_DENIED")){router.replace("/family");return;}
+        throw Error("Navigation unavailable");
       }
-
-      const activeRes = await fetch("/api/child/active-child", { cache: "no-store" });
-      if (!activeRes.ok) {
-        router.replace("/family");
-        return;
-      }
-
-      const { child: childRow } = (await activeRes.json()) as {
-        child?: {
-          id: string;
-          parent_id: string;
-          first_name: string;
-          avatar: string;
-          grade_level: string;
-          daily_time_limit_minutes: number;
-          created_at: string;
-          updated_at: string;
-        };
-      };
-
-      if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
-        router.replace("/family");
-        return;
-      }
-
-      const schoolGrade = childRow.grade_level as GradeLevel;
-
-      const [mathResult, englishResult, eventsRes, rewardSummary, timeLimitStatus] =
-        await Promise.all([
-          fetchLessonsForChildSubject({
-            supabase,
-            childId: childRow.id as string,
-            subjectCode: "mathematics",
-            schoolGrade,
-          }),
-          fetchLessonsForChildSubject({
-            supabase,
-            childId: childRow.id as string,
-            subjectCode: "english",
-            schoolGrade,
-          }),
-          supabase
-            .from("learning_events")
-            .select("lesson_id, event_type, payload")
-            .eq("child_id", childRow.id)
-            .in("event_type", ["lesson_completed", "step_transition"]),
-          syncChildRewards({
-            supabase,
-            childId: childRow.id as string,
-          }),
-          checkChildDailyTimeLimit({
-            supabase,
-            childId: childRow.id as string,
-          }),
-        ]);
-
-      setMathWorkingLevel(mathResult.workingLevel);
-      setEnglishWorkingLevel(englishResult.workingLevel);
-
-      const mathLessonIds = new Set(mathResult.topics.flatMap((t) => t.lessons.map((l) => l.id)));
-      const englishLessonIds = new Set(
-        englishResult.topics.flatMap((t) => t.lessons.map((l) => l.id))
-      );
-
-      setMathTotalCount(Math.max(1, mathLessonIds.size));
-      setEnglishTotalCount(Math.max(1, englishLessonIds.size));
-
-      const completedLessonIds = new Set<string>();
-      for (const ev of eventsRes.data ?? []) {
-        const payload = (ev.payload ?? {}) as Record<string, unknown>;
-        if (ev.event_type === "lesson_completed" || payload.toStep === "completed") {
-          completedLessonIds.add(ev.lesson_id as string);
-        }
-      }
-
-      let mathDone = 0;
-      let englishDone = 0;
-      for (const id of completedLessonIds) {
-        if (mathLessonIds.has(id)) mathDone += 1;
-        if (englishLessonIds.has(id)) englishDone += 1;
-      }
-      setMathDoneCount(mathDone);
-      setEnglishDoneCount(englishDone);
-      setStarsCount(rewardSummary.stars);
-      setBadgesCount(rewardSummary.badges.length);
-      setDailyLimitReached(timeLimitStatus.limitReached);
-
-      setActiveChild({
-        id: childRow.id as string,
-        parentId: childRow.parent_id as string,
-        firstName: childRow.first_name as string,
-        avatar: childRow.avatar as string,
-        gradeLevel: schoolGrade,
-        englishLevel: englishResult.workingLevel,
-        mathLevel: mathResult.workingLevel,
-        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes as number,
-        createdAt: childRow.created_at as string,
-        updatedAt: childRow.updated_at as string,
-      });
+      const payload=data as ChildNavigationResponse;
+      if(!payload?.child||!Array.isArray(payload.subjects)||!Array.isArray(payload.completedLessonIds))throw Error("Navigation unavailable");
+      setActiveChild(payload.child);
+      setCompletedLessonIds(new Set(payload.completedLessonIds));
+      setStarsCount(payload.starsCount);setBadgesCount(payload.badgesCount);
+      setDailyLimitReached(payload.dailyLimitReached);
+      const math=payload.subjects.find(s=>s.subjectCode==="mathematics"),english=payload.subjects.find(s=>s.subjectCode==="english");
+      if(!math||!english)throw Error("Navigation unavailable");
+      setMathWorkingLevel(math.workingLevel);setEnglishWorkingLevel(english.workingLevel);
+      setMathTopics(math.topics);setEnglishTopics(english.topics);
+      setPointsCount(payload.pointsCount);setStreakDays(payload.streakDays);
+    } catch {
+      setErrorMessage("Please check your connection and try opening your treehouse again.");
+    } finally {
+      setIsLoading(false);
     }
-
-    loadChildHome();
   }, [router]);
 
-  if (!activeChild) {
-    return (
-      <div className="flex flex-1 items-center justify-center p-6 bg-cream font-heading text-h2 text-ink">
-        Opening your treehouse...
-      </div>
-    );
+  useEffect(() => {
+    void loadChildHome();
+  }, [loadChildHome]);
+
+  if (consentRequiredVersion) {
+    return <ConsentRenewalRequiredScreen requiredVersion={consentRequiredVersion} />;
   }
 
-  const avatarOption =
-    AVATAR_PALETTE_OPTIONS.find((a) => a.id === activeChild.avatar) || AVATAR_PALETTE_OPTIONS[0];
-  const density = activeChild.gradeLevel === "grade_1" ? "early" : "standard";
-
-  const handleExitSuccess = () => {
-    setIsGateOpen(false);
-    router.push("/family");
-  };
-
   return (
-    <div
-      data-density={density}
-      className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-treehouse-pattern"
-    >
-      <div className="space-y-6">
-        {/* Top Child Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex items-center gap-3">
-            <div className="w-16 h-16 bg-sun-tint rounded-md border-3 border-ink shadow-sm flex items-center justify-center shrink-0">
-              {avatarOption.svg(true)}
-            </div>
-            <div>
-              <span className="font-body text-caption text-ink-soft block">Hi there,</span>
-              <h1 className="font-heading text-h1 text-ink leading-tight">
-                {activeChild.firstName}!
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Link href="/child/stickers">
-              <Button type="button" variant="primary" icon={<StarIcon size={20} />}>
-                Stickers ({badgesCount})
-              </Button>
-            </Link>
-            <StarCounter count={starsCount} />
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setIsGateOpen(true)}
-              icon={<LockIcon size={20} />}
-            >
-              Parents
-            </Button>
-          </div>
-        </header>
-
-        {dailyLimitReached && (
-          <Card variant="sun-tint" className="space-y-2">
-            <h2 className="font-heading text-h2 text-ink">
-              Great work today, see you tomorrow!
-            </h2>
-            <p className="font-body text-body text-ink max-w-[60ch]">
-              You reached your {activeChild.dailyTimeLimitMinutes}-minute daily learning limit.
-              Visit your Sticker Book or ask a grown-up if you need changes.
-            </p>
-          </Card>
-        )}
-
-        {/* Instructions Banner */}
-        <Card variant="sun-tint" className="flex items-center justify-between gap-4">
-          <div className="space-y-1">
-            <span className="inline-block px-3 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption text-ink">
-              Pick a room to learn
-            </span>
-            <h2 className="font-heading text-h2 text-ink">
-              Choose Mathematics or English below
-            </h2>
-          </div>
-
-          <SpeakerButton
-            label="Read subject selection instructions aloud"
-            textToRead={`Hi ${activeChild.firstName}! Tap Mathematics or English to pick a lesson.`}
-          />
-        </Card>
-
-        {/* Large Visual SubjectTiles (driven by working level per subject) */}
-        <section aria-label="Subjects" className="space-y-4">
-          <SubjectTile
-            subject="maths"
-            title="Mathematics"
-            roomName={`Number Workshop • ${formatGradeLabel(mathWorkingLevel)}`}
-            completedNodesCount={mathDoneCount}
-            totalNodesCount={mathTotalCount}
-            onClick={() => router.push("/child/subject/mathematics")}
-          />
-
-          <SubjectTile
-            subject="english"
-            title="English"
-            roomName={`Story Treehouse • ${formatGradeLabel(englishWorkingLevel)}`}
-            completedNodesCount={englishDoneCount}
-            totalNodesCount={englishTotalCount}
-            onClick={() => router.push("/child/subject/english")}
-          />
-        </section>
-      </div>
-
-      <ParentGateModal
-        isOpen={isGateOpen}
-        onSuccess={handleExitSuccess}
-        onCancel={() => setIsGateOpen(false)}
-        title="Exit to Family Hub"
-      />
-
-      <footer className="pt-6 pb-2 text-center">
-        <p className="font-body text-caption text-ink-soft">
-          KidHubby Child Mode • Ask a grown-up to tap Parents to switch profiles
-        </p>
-      </footer>
-    </div>
+    <ChildHomeView
+      child={
+        activeChild
+          ? {
+              firstName: activeChild.firstName,
+              avatar: activeChild.avatar,
+              gradeLevel: activeChild.gradeLevel,
+              dailyTimeLimitMinutes: activeChild.dailyTimeLimitMinutes,
+            }
+          : null
+      }
+      subjects={[
+        {
+          subjectCode: "mathematics",
+          workingLevel: mathWorkingLevel,
+          topics: mathTopics,
+          completedLessonIds,
+          href: "/child/subject/mathematics",
+        },
+        {
+          subjectCode: "english",
+          workingLevel: englishWorkingLevel,
+          topics: englishTopics,
+          completedLessonIds,
+          href: "/child/subject/english",
+        },
+      ]}
+      starsCount={starsCount}
+      pointsCount={pointsCount}
+      badgesCount={badgesCount}
+      streakDays={streakDays}
+      dailyLimitReached={dailyLimitReached}
+      isLoading={isLoading}
+      errorMessage={errorMessage}
+      onRetry={() => void loadChildHome()}
+      routes={{
+        home: "/child/home",
+        subjects: "/child/home#subjects",
+        achievements: "/child/stickers",
+        lessonHref: (lessonId) => `/child/lesson/${lessonId}`,
+      }}
+      onParentExitSuccess={() => router.push("/family")}
+    />
   );
 }

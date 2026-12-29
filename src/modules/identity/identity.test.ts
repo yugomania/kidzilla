@@ -9,9 +9,6 @@ import {
   InvalidChildProfileError,
   defaultWorkingLevels,
   canAccessChildProfile,
-  generateParentGateChallenge,
-  verifyParentGateResponse,
-  verifyParentGateQuestionAnswer,
   CURRENT_CONSENT_VERSION,
 } from "./index";
 
@@ -117,40 +114,6 @@ describe("Identity Module - Parental Consent & Child Profiles", () => {
 });
 
 describe("Identity Module - Parent Gate Protection", () => {
-  it("generates varied adult-level arithmetic challenges", () => {
-    const questions = new Set<string>();
-    for (let i = 0; i < 25; i++) {
-      const challenge = generateParentGateChallenge();
-      expect(challenge.id).toBeDefined();
-      expect(challenge.question).toMatch(/What is \d+ [+\−×] \d+\?/);
-      expect(typeof challenge.answer).toBe("number");
-      expect(Number.isInteger(challenge.answer)).toBe(true);
-      questions.add(challenge.question);
-    }
-    expect(questions.size).toBeGreaterThan(3);
-  });
-
-  it("verifies correct answer unlocks the parent gate", () => {
-    expect(verifyParentGateResponse(42, 42)).toBe(true);
-    expect(verifyParentGateResponse("42", 42)).toBe(true);
-    expect(verifyParentGateResponse("  42  ", 42)).toBe(true);
-  });
-
-  it("blocks incorrect answers, non-numeric input, and empty strings", () => {
-    expect(verifyParentGateResponse(41, 42)).toBe(false);
-    expect(verifyParentGateResponse("wrong", 42)).toBe(false);
-    expect(verifyParentGateResponse("", 42)).toBe(false);
-    expect(verifyParentGateResponse("0", 42)).toBe(false);
-  });
-
-  it("validates generated challenges on the server and rejects trivial 1-digit spoofs", () => {
-    const challenge = generateParentGateChallenge();
-    expect(verifyParentGateQuestionAnswer(challenge.question, challenge.answer)).toBe(true);
-    expect(verifyParentGateQuestionAnswer(challenge.question, challenge.answer + 1)).toBe(false);
-    expect(verifyParentGateQuestionAnswer("What is 1 + 1?", 2)).toBe(false);
-    expect(verifyParentGateQuestionAnswer("What is 2 × 2?", 4)).toBe(false);
-  });
-
   it("enforces HttpOnly, SameSite=Lax, and Secure (in production) on kidhubby_active_child_id with zero client cookie access", () => {
     const prevEnv = process.env.NODE_ENV;
     const mutableEnv = process.env as Record<string, string | undefined>;

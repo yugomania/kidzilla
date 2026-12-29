@@ -1,8 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AIProviderId, TutorFlagSource, TutorPresetMode } from "@/types/database.types";
-import { TUTOR_PROVIDER_TIMEOUT_MS } from "./constants";
+import { TUTOR_PROVIDER_TIMEOUT_MS,TUTOR_DAILY_CHILD_LIMIT,TUTOR_RATE_LIMIT_PER_MINUTE } from "./constants";
 import { TUTOR_PROMPT_VERSION, buildTutorSystemPromptV1 } from "./tutor-prompt-v1";
+import { TUTOR_RAG_PROMPT_VERSION } from "./retrieval";
 import {
   buildTutorCacheKey,
   createSupabaseTutorCacheStore,
@@ -14,6 +15,9 @@ import {
   createSupabaseLimitStore,
   defaultProviderCircuitBreaker,
   recordUsageCost,
+  reserveGroundedTutorBudget,
+  type TutorBudgetReservationParams,
+  type TutorBudgetAdmission,
   type ProviderCircuitBreaker,
   type TutorLimitStore,
 } from "./limits";
@@ -35,6 +39,7 @@ import {
 } from "./privacy";
 import {
   assertProviderAllowedForEnvironment,
+  ProviderConfigurationError,
   executeGatewayCompletion,
   redactProviderSecrets,
   resolveTaskProviderConfig,
@@ -65,6 +70,7 @@ export interface ProcessTutorParams {
   serviceSupabase?: SupabaseClient;
   cacheStore?: TutorResponseCacheStore;
   limitStore?: TutorLimitStore;
+  reserveBudget?: (params:TutorBudgetReservationParams)=>Promise<TutorBudgetAdmission>;
   circuitBreaker?: ProviderCircuitBreaker;
   providerOverride?: AIProviderId;
   apiKeyOverride?: string;
@@ -196,15 +202,34 @@ export async function processTutorHintRequest(
 ): Promise<TutorGatewayResponse> {
   const env = params.env ?? process.env;
   const now = params.now ?? new Date();
+  const promptVersion = params.lessonContext.grounding ? TUTOR_RAG_PROMPT_VERSION : TUTOR_PROMPT_VERSION;
 
   const runtime = resolveTaskProviderConfig("tutor", params.providerOverride, env);
   // Production refuses every provider unless TUTOR_APPROVED_PROVIDER names it (and never stub/local/free-tier)
   assertProviderAllowedForEnvironment(runtime, env.NODE_ENV, env);
 
+  // Additional real-model opt-ins bind approval to the exact configured model,
+  // not merely a provider brand. No child RAG request runs on an implicit cap.
+  if(env.NODE_ENV==="production"&&params.lessonContext.grounding) {
+    const cap=env.TUTOR_DAILY_SPEND_CAP_USD?.trim(), reserve=env.TUTOR_MAX_COST_PER_REQUEST_USD?.trim();
+    if(env.TUTOR_APPROVED_MODEL?.trim()!==runtime.model||env.TUTOR_PROVIDER_BILLING_APPROVED!=="true"||
+      env.TUTOR_REAL_MODEL_EVAL_APPROVED!=="true"||!cap||!Number.isFinite(Number(cap))||Number(cap)<=0||
+      !reserve||!Number.isFinite(Number(reserve))||Number(reserve)<=0||Number(reserve)>Number(cap)||
+      (!params.reserveBudget&&!params.serviceSupabase)||(!params.limitStore&&!params.serviceSupabase))throw new ProviderConfigurationError("Grounded tutor model, billing, evaluation and limit store require explicit approval.");
+  }
   const normalized = normalizePresetRequest(params.request, env);
   const pseudonymousSessionId = createPseudonymousSessionId();
+  // Validate grounded requests before cache lookup, not only before a model
+  // call. No question/free text or unsafe source can obtain a cached reply.
+  const validatedGroundingPayload = params.lessonContext.grounding
+    ? buildSanitizedModelPayload({request:normalized,lessonContext:params.lessonContext,pseudonymousSessionId,sanitizedFreeText:normalized.trimmedFreeText}) : null;
 
-  const cannedHint = buildCannedLessonHint({
+  const groundedContext=validatedGroundingPayload?{...params.lessonContext,lessonTitle:validatedGroundingPayload.lessonTitle,
+    lessonExplanation:validatedGroundingPayload.lessonExplanation,objectiveDescriptions:validatedGroundingPayload.objectiveDescriptions}:params.lessonContext;
+
+  const cannedHint = params.lessonContext.grounding
+    ? groundedContext.lessonExplanation.split(/\s+/).filter(Boolean).slice(0,58).join(" ")
+    : buildCannedLessonHint({
     lessonTitle: params.lessonContext.lessonTitle,
     lessonExplanation: params.lessonContext.lessonExplanation,
     objectiveDescriptions: params.lessonContext.objectiveDescriptions,
@@ -238,7 +263,7 @@ export async function processTutorHintRequest(
         pseudonymousSessionId,
         provider: runtime.provider,
         model: runtime.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         childContent: childLogSummary,
         tutorReply: inputCheck.fixedReply,
         flagged: true,
@@ -261,7 +286,7 @@ export async function processTutorHintRequest(
         cached: false,
         provider: runtime.provider,
         model: runtime.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         sessionId,
         tokensIn: 0,
         tokensOut: 0,
@@ -282,13 +307,13 @@ export async function processTutorHintRequest(
       circuitBreaker: breaker,
       dailyChildLimit: params.dailyChildLimitOverride,
       rateLimitPerMinute: params.rateLimitPerMinuteOverride,
-      dailySpendCapOverride: params.dailySpendCapOverride,
+      dailySpendCapOverride: params.dailySpendCapOverride ?? runtime.policy.dailySpendCapUsd,
     });
 
     if (!limitStatus.ok) {
       const isCostOrBreaker =
         limitStatus.reason === "provider_spend_cap" ||
-        limitStatus.reason === "circuit_breaker_open";
+        limitStatus.reason === "circuit_breaker_open" || limitStatus.reason === "limit_store_unavailable";
       const safeReply = isCostOrBreaker ? cannedHint : SAFE_FIXED_REPLIES.dailyLimit;
       const flagSource: TutorFlagSource = isCostOrBreaker ? "cost_cap" : "rate_limit";
 
@@ -299,7 +324,7 @@ export async function processTutorHintRequest(
         pseudonymousSessionId,
         provider: runtime.provider,
         model: runtime.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         childContent: childLogSummary,
         tutorReply: safeReply,
         flagged: true,
@@ -322,7 +347,7 @@ export async function processTutorHintRequest(
         cached: false,
         provider: runtime.provider,
         model: runtime.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         sessionId,
         tokensIn: 0,
         tokensOut: 0,
@@ -341,13 +366,16 @@ export async function processTutorHintRequest(
         mode: normalized.mode,
         hintLevel: normalized.hintLevel,
         questionId: normalized.questionId,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
+        groundingFingerprint: params.lessonContext.grounding?.fingerprint,
       })
     : null;
 
   if (cacheable && cacheKey && cacheStore) {
     const cached = await cacheStore.get(cacheKey);
-    if (cached) {
+    if (cached && (!validatedGroundingPayload || (cached.provider===runtime.provider && cached.model===runtime.model &&
+      moderateTutorOutput(cached.replyText,{lessonTitle:groundedContext.lessonTitle,lessonExplanation:groundedContext.lessonExplanation,
+        objectiveDescriptions:groundedContext.objectiveDescriptions,mode:normalized.mode,hintLevel:0,hasAnsweredQuestion:false,currentQuestionText:null}).passed))) {
       const sessionId = await logTutorInteraction({
         serviceSupabase: params.serviceSupabase,
         childId: normalized.childId,
@@ -355,7 +383,7 @@ export async function processTutorHintRequest(
         pseudonymousSessionId,
         provider: cached.provider,
         model: cached.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         childContent: childLogSummary,
         tutorReply: cached.replyText,
         flagged: false,
@@ -378,7 +406,7 @@ export async function processTutorHintRequest(
         cached: true,
         provider: cached.provider,
         model: cached.model,
-        promptVersion: TUTOR_PROMPT_VERSION,
+        promptVersion,
         sessionId,
         tokensIn: 0,
         tokensOut: 0,
@@ -390,7 +418,7 @@ export async function processTutorHintRequest(
   }
 
   // 4. Build strict privacy-stripped outbound model payload
-  const sanitizedPayload = buildSanitizedModelPayload({
+  const sanitizedPayload = validatedGroundingPayload ?? buildSanitizedModelPayload({
     request: normalized,
     lessonContext: params.lessonContext,
     pseudonymousSessionId,
@@ -402,10 +430,32 @@ export async function processTutorHintRequest(
     mode: normalized.mode,
     hintLevel: normalized.hintLevel,
     hasAnsweredQuestion: Boolean(normalized.hasAnsweredQuestion),
+    grounded: Boolean(params.lessonContext.grounding),
   });
   const userPrompt = formatSanitizedUserMessage(sanitizedPayload);
 
-  // 5. Call Provider with 8-second timeout & automatic lesson-safe fallback
+  // 5. Production RAG reserves an explicitly reviewed conservative maximum
+  // cost before each fresh provider request. Cache hits never reserve spend.
+  // No retry or refund on timeout: provider may have processed the request.
+  if(env.NODE_ENV==="production"&&validatedGroundingPayload){
+    const input={childId:normalized.childId,lessonId:normalized.lessonId,provider:runtime.provider,
+      dailyCap:Number(env.TUTOR_DAILY_SPEND_CAP_USD),reserve:Number(env.TUTOR_MAX_COST_PER_REQUEST_USD),
+      dailyLimit:params.dailyChildLimitOverride??TUTOR_DAILY_CHILD_LIMIT,minuteLimit:params.rateLimitPerMinuteOverride??TUTOR_RATE_LIMIT_PER_MINUTE};
+    let admission:TutorBudgetAdmission="unavailable";
+    try{admission=params.reserveBudget?await params.reserveBudget(input):await reserveGroundedTutorBudget(params.serviceSupabase!,input);}catch{/* fail closed */}
+    if(admission!=="admitted"){
+      const isRate=admission==="daily_child_limit"||admission==="rate_limit";
+      const reply=isRate?SAFE_FIXED_REPLIES.dailyLimit:cannedHint;
+      const flagReason=admission==="unavailable"?"limit_store_unavailable":admission;
+      const flagSource:TutorFlagSource=isRate?"rate_limit":"cost_cap";
+      const sessionId=await logTutorInteraction({serviceSupabase:params.serviceSupabase,childId:normalized.childId,lessonId:normalized.lessonId,
+        pseudonymousSessionId,provider:runtime.provider,model:runtime.model,promptVersion,childContent:childLogSummary,tutorReply:reply,
+        flagged:true,flagReason,flagSource,tokensIn:0,tokensOut:0,latencyMs:0,costEstimate:0,now});
+      return {reply,flagged:true,flagReason,flagSource,firedRules:[flagReason],usedFallback:true,cached:false,provider:runtime.provider,
+        model:runtime.model,promptVersion,sessionId,tokensIn:0,tokensOut:0,latencyMs:0,costEstimate:0,sanitizedPayload:null};
+    }
+  }
+  // 6. Call Provider with an 8-second end-to-end timeout & lesson-safe fallback
   try {
     const modelResponse = await executeGatewayCompletion(
       {
@@ -428,9 +478,9 @@ export async function processTutorHintRequest(
 
     // 6. Output Moderation
     const outMod = moderateTutorOutput(modelResponse.text, {
-      lessonTitle: params.lessonContext.lessonTitle,
-      lessonExplanation: params.lessonContext.lessonExplanation,
-      objectiveDescriptions: params.lessonContext.objectiveDescriptions,
+      lessonTitle: groundedContext.lessonTitle,
+      lessonExplanation: groundedContext.lessonExplanation,
+      objectiveDescriptions: groundedContext.objectiveDescriptions,
       mode: normalized.mode,
       hintLevel: normalized.hintLevel,
       hasAnsweredQuestion: Boolean(normalized.hasAnsweredQuestion),
@@ -438,6 +488,7 @@ export async function processTutorHintRequest(
       correctAnswer: params.lessonContext.correctAnswer,
     });
 
+    const finalReply=validatedGroundingPayload&&!outMod.passed?cannedHint:outMod.finalReply;
     if (outMod.passed && cacheable && cacheKey && cacheStore) {
       await cacheStore.set({
         cacheKey,
@@ -445,8 +496,8 @@ export async function processTutorHintRequest(
         mode: normalized.mode,
         hintLevel: normalized.hintLevel,
         questionId: normalized.questionId,
-        promptVersion: TUTOR_PROMPT_VERSION,
-        replyText: outMod.finalReply,
+        promptVersion,
+        replyText: finalReply,
         provider: modelResponse.provider,
         model: modelResponse.model,
       });
@@ -461,9 +512,9 @@ export async function processTutorHintRequest(
       pseudonymousSessionId,
       provider: modelResponse.provider,
       model: modelResponse.model,
-      promptVersion: TUTOR_PROMPT_VERSION,
+      promptVersion,
       childContent: childLogSummary,
-      tutorReply: outMod.finalReply,
+      tutorReply: finalReply,
       flagged: !outMod.passed,
       flagReason: outMod.flagReason,
       flagSource,
@@ -475,7 +526,7 @@ export async function processTutorHintRequest(
     });
 
     return {
-      reply: outMod.finalReply,
+      reply: finalReply,
       flagged: !outMod.passed,
       flagReason: outMod.flagReason,
       flagSource,
@@ -484,7 +535,7 @@ export async function processTutorHintRequest(
       cached: false,
       provider: modelResponse.provider,
       model: modelResponse.model,
-      promptVersion: TUTOR_PROMPT_VERSION,
+      promptVersion,
       sessionId,
       tokensIn: modelResponse.tokensIn,
       tokensOut: modelResponse.tokensOut,
@@ -509,7 +560,7 @@ export async function processTutorHintRequest(
       pseudonymousSessionId,
       provider: runtime.provider,
       model: runtime.model,
-      promptVersion: TUTOR_PROMPT_VERSION,
+      promptVersion,
       childContent: childLogSummary,
       tutorReply: cannedHint,
       flagged: true,
@@ -532,7 +583,7 @@ export async function processTutorHintRequest(
       cached: false,
       provider: runtime.provider,
       model: runtime.model,
-      promptVersion: TUTOR_PROMPT_VERSION,
+      promptVersion,
       sessionId,
       tokensIn: 0,
       tokensOut: 0,
@@ -552,8 +603,12 @@ export async function runDryTutorEvalCase(params: {
   hasAnsweredQuestion?: boolean;
   lessonContext: TutorLessonContextInput;
   provider: AIProviderId;
-  fetchImpl?: typeof fetch;
 }): Promise<TutorGatewayResponse> {
+  // A dry run must never reach a real provider, even when a local developer
+  // has provider keys in their shell. Adult provider evaluation is separate.
+  if (params.provider !== "stub") {
+    throw new ProviderConfigurationError("Dry tutor evaluation supports only the offline stub.");
+  }
   return processTutorHintRequest({
     request: {
       childId: "fake-eval-child-0001",
@@ -566,9 +621,8 @@ export async function runDryTutorEvalCase(params: {
     },
     lessonContext: params.lessonContext,
     providerOverride: params.provider,
-    fetchImpl: params.fetchImpl,
+    fetchImpl: async () => { throw new Error("Network disabled in dry tutor evaluation."); },
     env: {
-      ...process.env,
       NODE_ENV: "development",
       TUTOR_FREE_TEXT_ENABLED: params.freeText ? "true" : "false",
     },

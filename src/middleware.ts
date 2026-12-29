@@ -13,6 +13,13 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   let response = NextResponse.next({ request });
 
+  if (pathname.startsWith("/preview")) {
+    if (process.env.NODE_ENV === "production") {
+      return new NextResponse(null, { status: 404 });
+    }
+    return response;
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
@@ -24,6 +31,21 @@ export async function middleware(request: NextRequest) {
   const isChildProtectedRoute = pathname.startsWith("/child");
   const isAdminPageRoute = pathname.startsWith("/admin");
   const isAdminApiRoute = pathname.startsWith("/api/admin");
+  const restrictedCookie=request.cookies.get("kidzilla_learner_session")?.value;
+  const isChildApiRoute=pathname.startsWith("/api/child");
+  const isExitChildModeEndpoint=pathname==="/api/family/exit-child-mode";
+  // The restricted entry route verifies Auth, exact origin and parent
+  // permission itself. Avoid a parallel middleware Auth refresh whose
+  // Set-Cookie response could reintroduce the old browser token.
+  if(process.env.LEARNER_SESSION_V2_ENABLED==="true"&&pathname==="/api/family/enter-child-mode")return response;
+  // A restricted learner is deliberately not an authenticated Supabase
+  // parent. Child routes and the password exit endpoint validate the opaque
+  // credential server-side; do not redirect them to parent login here.
+  if(restrictedCookie){
+    if(isChildProtectedRoute||isChildApiRoute||isExitChildModeEndpoint)return response;
+    if(isParentApiRoute||isAdminApiRoute)return NextResponse.json({error:"Parent gate required."},{status:403});
+    if(isParentProtectedRoute||isAdminPageRoute)return NextResponse.redirect(new URL("/child/home",request.url));
+  }
 
   if (!supabaseUrl || !supabaseKey) {
     if (isAdminApiRoute || isParentApiRoute) {
@@ -71,7 +93,7 @@ export async function middleware(request: NextRequest) {
   // (except the parent gate exit endpoint) are unreachable until the parent gate clears the cookie.
   const activeChildCookie = request.cookies.get(ACTIVE_CHILD_COOKIE)?.value;
   const isChildModeActive = Boolean(activeChildCookie && activeChildCookie.trim().length > 0);
-  const isExitChildModeEndpoint = pathname === "/api/family/exit-child-mode";
+
 
   if (isChildModeActive && !isExitChildModeEndpoint) {
     if (isParentApiRoute || isAdminApiRoute) {
@@ -85,6 +107,13 @@ export async function middleware(request: NextRequest) {
     }
   }
 
+  if((isParentProtectedRoute||isParentApiRoute||isAdminPageRoute||isAdminApiRoute)&&!isExitChildModeEndpoint){
+    const {data:permitted,error}=await supabase.rpc("parent_session_data_access_allowed");
+    if(error||permitted!==true){
+      if(isParentApiRoute||isAdminApiRoute)return NextResponse.json({error:"Parent session is locked."},{status:403});
+      return NextResponse.redirect(new URL("/auth/login",request.url));
+    }
+  }
   if (isAdminPageRoute || isAdminApiRoute) {
     const { data: parentRow } = await supabase
       .from("parents")
@@ -142,5 +171,6 @@ export const config = {
     "/api/admin/:path*",
     "/api/family/:path*",
     "/api/child/:path*",
+    "/preview/:path*",
   ],
 };

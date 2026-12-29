@@ -1,0 +1,198 @@
+.panel {
+  display: grid;
+  gap: 16px;
+  padding: clamp(16px, 3vw, 24px);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-md);
+  background: var(--kz-lavender);
+  color: var(--kz-ink);
+  box-shadow: var(--kz-shadow-soft);
+}
+
+.intro {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.introText {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 2px solid var(--kz-purple);
+  background: var(--kz-paper);
+  color: var(--kz-deep-purple);
+  font-family: var(--font-fredoka), system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.intro h2 {
+  font-family: var(--font-fredoka), system-ui, sans-serif;
+  font-size: 26px;
+  line-height: 32px;
+  color: var(--kz-deep-purple);
+  margin: 0;
+}
+
+.intro p {
+  font-family: var(--font-andika), system-ui, sans-serif;
+  font-size: 18px;
+  line-height: 26px;
+  color: var(--kz-ink);
+  margin: 0;
+}
+
+.owlWrap {
+  width: clamp(72px, 18%, 96px);
+  height: auto;
+  flex-shrink: 0;
+  padding: 6px;
+  border-radius: var(--kz-radius-md);
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.owl {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.presetBtn {
+  min-height: 56px;
+  padding: 12px 18px;
+  background: var(--kz-paper);
+  color: var(--kz-deep-purple);
+  border: 2px solid var(--kz-purple);
+  border-radius: var(--kz-radius-sm);
+  font-family: var(--font-fredoka), system-ui, sans-serif;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition: transform var(--kz-duration-press) ease-out,
+    background-color var(--kz-duration-press) ease-out,
+    color var(--kz-duration-press) ease-out;
+}
+
+.presetBtn:hover:not(:disabled) {
+  background: var(--kz-gold-tint);
+  border-color: var(--kz-ink);
+  color: var(--kz-ink);
+}
+
+.presetBtn:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.presetBtnActive {
+  background: var(--kz-purple);
+  color: var(--kz-paper);
+  border-color: var(--kz-deep-purple);
+}
+
+.presetBtnActive:hover:not(:disabled) {
+  background: var(--kz-deep-purple);
+  color: var(--kz-paper);
+  border-color: var(--kz-deep-purple);
+}
+
+.presetBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.liveRegion {
+  display: grid;
+  gap: 12px;
+}
+
+.loading {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--kz-radius-sm);
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  font-family: var(--font-andika), system-ui, sans-serif;
+  font-size: 18px;
+  line-height: 26px;
+  color: var(--kz-deep-purple);
+}
+
+.error {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--kz-radius-sm);
+  background: var(--kz-gold-tint);
+  border: 2px solid var(--kz-ink);
+  font-family: var(--font-andika), system-ui, sans-serif;
+  font-size: 18px;
+  line-height: 26px;
+  color: var(--kz-ink);
+}
+
+.answer {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  background: var(--kz-cream);
+  border: 2px solid var(--kz-ink);
+  border-radius: var(--kz-radius-md);
+}
+
+.answerHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.answerReply {
+  margin: 0;
+  font-family: var(--font-andika), system-ui, sans-serif;
+  font-size: 20px;
+  line-height: 30px;
+  color: var(--kz-ink);
+  max-width: 60ch;
+}
+
+.answerMeta {
+  margin: 0;
+  font-family: var(--font-andika), system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--kz-ink-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presetBtn {
+    transition: none;
+  }
+
+  .presetBtn:active:not(:disabled) {
+    transform: none;
+  }
+}

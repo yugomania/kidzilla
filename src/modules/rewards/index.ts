@@ -3,6 +3,8 @@
 // Child-safe by design: no leaderboards, no loss framing, no comparison, nothing purchasable.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readCompleteRows } from "@/lib/supabase/complete-read";
+import { getLearningRevision } from "@/lib/supabase/learning-revision";
 import type { BadgeCode, PointsEventType } from "@/types/database.types";
 
 export const DEFAULT_PARENT_TIMEZONE = "Africa/Lagos";
@@ -159,23 +161,20 @@ export function computeStreakDays(
 }
 
 /**
- * Computes longest consecutive day streak across active completion dates.
+ * Date the learner first reached the requested consecutive-day milestone.
+ * Gaps before the streak must not make the earned date appear too early.
  */
-function computeMaxConsecutiveStreak(activeDatesYYYYMMDD: ReadonlyArray<string>): number {
-  const sorted = Array.from(new Set(activeDatesYYYYMMDD)).sort();
-  if (sorted.length === 0) return 0;
-
-  let best = 1;
-  let run = 1;
-  for (let i = 1; i < sorted.length; i++) {
-    if (addDaysToYYYYMMDD(sorted[i - 1], 1) === sorted[i]) {
-      run += 1;
-      if (run > best) best = run;
-    } else {
-      run = 1;
-    }
+function firstConsecutiveMilestoneDate(
+  activeDates: ReadonlyArray<string>,
+  target: number
+): string | null {
+  const sorted = Array.from(new Set(activeDates)).sort();
+  let run = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    run = i > 0 && addDaysToYYYYMMDD(sorted[i - 1], 1) === sorted[i] ? run + 1 : 1;
+    if (run === target) return sorted[i];
   }
-  return best;
+  return null;
 }
 
 /**
@@ -215,7 +214,11 @@ export function computeRewardsFromEvents(params: {
   >();
   let perfectAssignmentEvent: { lessonId: string; createdAt: string } | null = null;
 
-  for (const ev of params.events) {
+  // Canonical chronological processing also makes callers with unordered rows deterministic.
+  const events = [...params.events].sort((a, b) =>
+    new Date(a.created_at).getTime() - new Date(b.created_at).getTime() || a.id.localeCompare(b.id)
+  );
+  for (const ev of events) {
     if (ev.event_type === "step_transition") {
       const fromStep = String(ev.payload?.fromStep ?? "unknown");
       const toStep = String(ev.payload?.toStep ?? "unknown");
@@ -306,7 +309,7 @@ export function computeRewardsFromEvents(params: {
   const completedLessons = Array.from(completedLessonsByLessonId.values());
   const allActiveDates = Array.from(activeCompletionDates.keys());
   const currentStreakDays = computeStreakDays(allActiveDates, todayStr);
-  const maxConsecutiveStreak = computeMaxConsecutiveStreak(allActiveDates);
+  const streakMilestoneDate = firstConsecutiveMilestoneDate(allActiveDates, 3);
 
   const earnedBadges: Array<{ definition: BadgeDefinition; earnedAt: string }> = [];
 
@@ -335,11 +338,11 @@ export function computeRewardsFromEvents(params: {
   }
 
   const streakDef = BADGE_CATALOG.find((b) => b.code === "three_day_streak")!;
-  if (maxConsecutiveStreak >= 3) {
-    const sortedDates = [...allActiveDates].sort();
+  if (streakMilestoneDate) {
     earnedBadges.push({
       definition: streakDef,
-      earnedAt: activeCompletionDates.get(sortedDates[2] ?? sortedDates[0]) ?? nowDate.toISOString(),
+      // A milestone date always comes from an actual completion, not the current clock.
+      earnedAt: activeCompletionDates.get(streakMilestoneDate)!,
     });
   }
 
@@ -382,25 +385,77 @@ export async function resolveChildTimeZone(
   supabase: SupabaseClient,
   childId: string
 ): Promise<string> {
-  const { data: childRow } = await supabase
+  const { data: childRow, error: childError } = await supabase
     .from("children")
     .select("parent_id")
     .eq("id", childId)
     .maybeSingle();
 
+  if (childError) throw new Error("Could not resolve child rewards timezone.");
   if (!childRow?.parent_id) return DEFAULT_PARENT_TIMEZONE;
 
-  const { data: parentRow } = await supabase
+  const { data: parentRow, error: parentError } = await supabase
     .from("parents")
     .select("timezone")
     .eq("id", childRow.parent_id)
     .maybeSingle();
 
+  if (parentError) throw new Error("Could not resolve parent rewards timezone.");
   return (parentRow?.timezone as string | undefined) || DEFAULT_PARENT_TIMEZONE;
 }
 
 /**
+ * Strictly read-only retrieval of a child's canonical rewards summary.
+ * Performs ZERO inserts/upserts so client-side pages (child home, subject room,
+ * sticker book) work cleanly when direct writes to points_ledger and badges are revoked.
+ */
+export async function fetchChildRewards(params: {
+  supabase: SupabaseClient;
+  childId: string;
+  timeZone?: string;
+  now?: Date;
+}): Promise<RewardSummary> {
+  const timeZone =
+    params.timeZone ?? (await resolveChildTimeZone(params.supabase, params.childId));
+  const todayStr = getDateStringInTimeZone(params.now ?? new Date(), timeZone);
+
+  const [savedLedger, savedBadges, completionEvents] = await Promise.all([
+    readCompleteRows((from, to) => params.supabase.from("points_ledger")
+      .select("id, points, stars", { count: "exact" })
+      .eq("child_id", params.childId).order("id").range(from, to), "Could not read saved rewards."),
+    readCompleteRows((from, to) => params.supabase.from("badges")
+      .select("id, badge_code, title, description, earned_at", { count: "exact" })
+      .eq("child_id", params.childId).order("earned_at").order("id").range(from, to), "Could not read saved rewards."),
+    readCompleteRows((from, to) => params.supabase.from("learning_events")
+      .select("id, created_at", { count: "exact" }).eq("child_id", params.childId)
+      .eq("event_type", "lesson_completed").order("created_at").order("id").range(from, to), "Could not read saved rewards."),
+  ]);
+
+  const totalPoints = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.points ?? 0), 0);
+  const totalStars = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.stars ?? 0), 0);
+
+  const activeDates = (completionEvents ?? []).map((ev) =>
+    getDateStringInTimeZone(new Date(ev.created_at as string), timeZone)
+  );
+  const currentStreakDays = computeStreakDays(activeDates, todayStr);
+
+  return {
+    childId: params.childId,
+    points: totalPoints,
+    stars: totalStars,
+    currentStreakDays,
+    badges: (savedBadges ?? []).map((b) => ({
+      code: b.badge_code as BadgeCode,
+      title: b.title as string,
+      description: b.description as string,
+      earnedAt: b.earned_at as string,
+    })),
+  };
+}
+
+/**
  * Idempotently syncs points_ledger and badges from learning_events for a child.
+ * Server-only (requires service_role once direct authenticated writes are revoked).
  * Safe to call repeatedly: UNIQUE(child_id, event_key) and UNIQUE(child_id, badge_code)
  * prevent any double-awarding.
  */
@@ -413,12 +468,12 @@ export async function syncChildRewards(params: {
   const timeZone =
     params.timeZone ?? (await resolveChildTimeZone(params.supabase, params.childId));
 
-  const { data: eventRows } = await params.supabase
+  const eventRows = await readCompleteRows((from, to) => params.supabase
     .from("learning_events")
-    .select("id, lesson_id, event_type, payload, created_at")
+    .select("id, lesson_id, event_type, payload, created_at", { count: "exact" })
     .eq("child_id", params.childId)
     .in("event_type", ["step_transition", "lesson_completed"])
-    .order("created_at", { ascending: true });
+    .order("created_at").order("id").range(from, to), "Could not read reward completion events.");
 
   const computed = computeRewardsFromEvents({
     childId: params.childId,
@@ -438,12 +493,11 @@ export async function syncChildRewards(params: {
       metadata: entry.metadata,
     }));
 
-    const { error: ledgerErr } = await params.supabase
-      .from("points_ledger")
-      .upsert(ledgerRows, { onConflict: "child_id,event_key", ignoreDuplicates: true });
-
-    if (ledgerErr) {
-      throw new Error(`Failed to record rewards ledger: ${ledgerErr.message}`);
+    for (let offset = 0; offset < ledgerRows.length; offset += 500) {
+      const { error: ledgerErr } = await params.supabase
+        .from("points_ledger")
+        .upsert(ledgerRows.slice(offset, offset + 500), { onConflict: "child_id,event_key", ignoreDuplicates: true });
+      if (ledgerErr) throw new Error("Failed to record rewards ledger.");
     }
   }
 
@@ -466,16 +520,13 @@ export async function syncChildRewards(params: {
   }
 
   // Read canonical totals from append-only Postgres tables
-  const [{ data: savedLedger }, { data: savedBadges }] = await Promise.all([
-    params.supabase
-      .from("points_ledger")
-      .select("points, stars")
-      .eq("child_id", params.childId),
-    params.supabase
-      .from("badges")
-      .select("badge_code, title, description, earned_at")
-      .eq("child_id", params.childId)
-      .order("earned_at", { ascending: true }),
+  const [savedLedger, savedBadges] = await Promise.all([
+    readCompleteRows((from, to) => params.supabase.from("points_ledger")
+      .select("id, points, stars", { count: "exact" })
+      .eq("child_id", params.childId).order("id").range(from, to), "Could not verify saved rewards."),
+    readCompleteRows((from, to) => params.supabase.from("badges")
+      .select("id, badge_code, title, description, earned_at", { count: "exact" })
+      .eq("child_id", params.childId).order("earned_at").order("id").range(from, to), "Could not verify saved rewards."),
   ]);
 
   const totalPoints = (savedLedger ?? []).reduce((sum, r) => sum + Number(r.points ?? 0), 0);
@@ -493,6 +544,19 @@ export async function syncChildRewards(params: {
       earnedAt: b.earned_at as string,
     })),
   };
+}
+
+/** Persist synchronization progress only if the exact source revision remains current. */
+export async function syncChildRewardsAndMark(params: {
+  supabase: SupabaseClient; childId: string; timeZone?: string; now?: Date;
+}): Promise<RewardSummary> {
+  const revision = await getLearningRevision(params.supabase, params.childId);
+  const summary = await syncChildRewards(params);
+  const { data, error } = await params.supabase.rpc("acknowledge_rewards_revision", {
+    p_child_id: params.childId, p_revision: revision,
+  });
+  if (error || data !== true) throw new Error("Reward source changed or acknowledgement failed.");
+  return summary;
 }
 
 export const REWARDS_MODULE = "rewards";

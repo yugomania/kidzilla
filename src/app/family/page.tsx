@@ -1,9 +1,10 @@
 "use client";
 
+import styles from "@/app/onboarding/onboarding.module.css";
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ButtonLink,
   AVATAR_PALETTE_OPTIONS,
   Button,
   Card,
@@ -13,12 +14,13 @@ import { LockIcon, PlayIcon, PlusIcon } from "@/components/icons";
 import ChildFormModal from "@/components/ChildFormModal";
 import {
   assertConsentGranted,
+  checkParentCurrentConsent,
   CURRENT_CONSENT_VERSION,
   defaultWorkingLevels,
   type ChildProfile,
   type CreateChildInput,
 } from "@/modules/identity";
-import { createClient } from "@/lib/supabase/client";
+import { createClient,completeRestrictedLearnerHandoff } from "@/lib/supabase/client";
 import type { GradeLevel } from "@/types/database.types";
 
 function formatGradeLabel(grade: GradeLevel): string {
@@ -72,14 +74,9 @@ export default function FamilyDashboardPage() {
 
     setIsAdmin(parentProfile?.role === "admin");
 
-    // Check consent status in Postgres
-    const { data: consentRows } = await supabase
-      .from("consents")
-      .select("id")
-      .eq("parent_id", user.id)
-      .limit(1);
-
-    setHasConsent(Boolean(consentRows && consentRows.length > 0));
+    // Check current-version consent status in Postgres
+    const consentEval = await checkParentCurrentConsent(supabase, user.id);
+    setHasConsent(consentEval.hasCurrentConsent);
 
     // Fetch children belonging to this parent (RLS-enforced)
     const { data: childRows, error: childErr } = await supabase
@@ -233,6 +230,8 @@ export default function FamilyDashboardPage() {
       setErrorMsg("Could not enter Child Mode. Please try again.");
       return;
     }
+    const entered=await res.json().catch(()=>null);
+    if(entered?.restricted===true){await completeRestrictedLearnerHandoff("/child/home");return;}
     router.push("/child/home");
   };
 
@@ -251,38 +250,32 @@ export default function FamilyDashboardPage() {
   }
 
   return (
-    <div className="flex flex-col flex-1 p-6 justify-between bg-cream min-h-screen">
-      <div className="space-y-6">
+    <div className={styles.shell} data-public-site>
+      <div className={styles.content}>
         {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-ink/20">
+        <header className={styles.header}>
           <div>
-            <h1 className="font-heading text-h1 text-ink">Family Hub</h1>
+            <p className={styles.step}>Kidzilla · Family Hub</p>
+            <h1 className="font-heading text-h1 text-ink">Choose a learner</h1>
             <p className="font-body text-caption text-ink-soft">{parentEmail}</p>
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Link href="/dashboard">
-              <Button type="button" variant="primary">
-                Parent Dashboard
-              </Button>
-            </Link>
+            <ButtonLink href="/dashboard" variant="primary">
+              Parent Dashboard
+            </ButtonLink>
             {isAdmin && (
               <>
-                <Link href="/admin/content">
-                  <Button type="button" variant="secondary">
-                    Admin Content Queue
-                  </Button>
-                </Link>
-                <Link href="/admin/questions">
-                  <Button type="button" variant="secondary">
-                    Admin Questions
-                  </Button>
-                </Link>
-                <Link href="/admin/tutor">
-                  <Button type="button" variant="secondary">
-                    Admin Tutor Monitor
-                  </Button>
-                </Link>
+                <ButtonLink href="/admin/curriculum" variant="secondary">Admin Curriculum</ButtonLink>
+                <ButtonLink href="/admin/content" variant="secondary">
+                  Admin Content Queue
+                </ButtonLink>
+                <ButtonLink href="/admin/questions" variant="secondary">
+                  Admin Questions
+                </ButtonLink>
+                <ButtonLink href="/admin/tutor" variant="secondary">
+                  Admin Tutor Monitor
+                </ButtonLink>
               </>
             )}
             <Button type="button" variant="secondary" onClick={handleSignOut}>
@@ -304,11 +297,14 @@ export default function FamilyDashboardPage() {
               Adding children is locked until you accept the parental consent form (
               {CURRENT_CONSENT_VERSION}).
             </p>
-            <Link href="/onboarding/consent" className="block">
-              <Button type="button" variant="primary" size="main" className="w-full">
-                Review &amp; Accept Consent
-              </Button>
-            </Link>
+            <ButtonLink
+              href="/onboarding/consent"
+              variant="primary"
+              size="main"
+              className={["block", styles.action].filter(Boolean).join(" ")}
+            >
+              Review &amp; Accept Consent
+            </ButtonLink>
           </Card>
         )}
 
@@ -338,7 +334,7 @@ export default function FamilyDashboardPage() {
           </div>
 
           {childrenList.length === 0 ? (
-            <Card variant="paper" isParentMode className="space-y-2">
+            <Card variant="paper" isParentMode className={styles.card}>
               <h3 className="font-heading text-h2 text-ink">No child profiles yet</h3>
               <p className="font-body text-body text-ink-soft">
                 {hasConsent
@@ -347,14 +343,14 @@ export default function FamilyDashboardPage() {
               </p>
             </Card>
           ) : (
-            <div className="space-y-4">
+            <div className={styles.grid}>
               {childrenList.map((child) => {
                 const avatarOption =
                   AVATAR_PALETTE_OPTIONS.find((a) => a.id === child.avatar) ||
                   AVATAR_PALETTE_OPTIONS[0];
 
                 return (
-                  <Card key={child.id} variant="paper" isParentMode className="space-y-4">
+                  <Card key={child.id} variant="paper" isParentMode className={styles.card}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div className="w-14 h-14 bg-sun-tint rounded-md border-2 border-ink flex items-center justify-center shrink-0">
@@ -401,7 +397,7 @@ export default function FamilyDashboardPage() {
                       icon={<PlayIcon size={20} />}
                       className="w-full"
                     >
-                      Enter Child Mode as {child.firstName}
+                      Start learning as {child.firstName}
                     </Button>
                   </Card>
                 );
@@ -423,7 +419,7 @@ export default function FamilyDashboardPage() {
 
       <footer className="pt-6 pb-2 text-center">
         <p className="font-body text-caption text-ink-soft">
-          KidHubby Family Hub • Protected by Row-Level Security
+          Kidzilla Family Hub • Protected by Row-Level Security
         </p>
       </footer>
     </div>

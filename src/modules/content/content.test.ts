@@ -11,6 +11,7 @@ import {
   evaluateCandidateFilters,
   extractYouTubeVideoId,
   getYouTubeQuotaDateString,
+  getQuotaStatus,
   isApprovedVideoStillValid,
   isSeededPlaceholderYoutubeId,
   parseIsoDurationSeconds,
@@ -369,4 +370,14 @@ describe("Content Module - Filters, Manual Links, Quota & Secret Safety", () => 
     expect(reval.deletedExpiredCandidatesCount).toBe(1);
     expect(reval.deletedExpiredCacheCount).toBe(1);
   });
+});
+
+
+it("fails closed instead of assuming unused quota on a database read error", async () => {
+  const supabase = {
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({
+      data: null, error: { message: "temporary failure" },
+    }) }) }) }),
+  } as unknown as SupabaseClient;
+  await expect(getQuotaStatus(supabase)).rejects.toThrow("YouTube quota usage unavailable");
 });

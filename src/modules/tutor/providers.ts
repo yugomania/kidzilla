@@ -147,7 +147,7 @@ export function assertProviderAllowedForEnvironment(
 export function validateLocalEndpointUrl(rawUrl: string | undefined): string {
   const baseUrl = (rawUrl?.trim() || "http://127.0.0.1:11434/v1").replace(/\/+$/, "");
   const parsed = new URL(baseUrl);
-  if (!["localhost", "127.0.0.1", "::1"].includes(parsed.hostname)) {
+  if (!["localhost", "127.0.0.1", "[::1]","::1"].includes(parsed.hostname)||!["http:","https:"].includes(parsed.protocol)||parsed.username||parsed.password||parsed.search||parsed.hash) {
     throw new ProviderConfigurationError(
       `Local provider may only target localhost/127.0.0.1 (got '${parsed.hostname}').`
     );
@@ -177,21 +177,42 @@ async function fetchWithTimeout(
   env: Record<string, string | undefined>
 ): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const MAX_RESPONSE_BYTES=256_000;
+  let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  // Keep a single deadline through both headers and response body. A mock or
+  // nonconforming transport that ignores abort still loses the race.
+  const deadline=new Promise<never>((_,reject)=>{
+    timer=setTimeout(()=>{controller.abort();reject(new ProviderTimeoutError(provider,timeoutMs));},timeoutMs);
+  });
   try {
-    const response = await fetchImpl(url, {
-      ...init,
-      signal: controller.signal,
-    });
-    return response;
+    const response = await Promise.race([fetchImpl(url,{...init,signal:controller.signal,redirect:"error"}),deadline]);
+    // Do not consume error bodies: they can include reflected secrets.
+    if(!response.ok){void response.body?.cancel().catch(()=>{});return new Response(null,{status:response.status});}
+    const declared=response.headers.get("content-length");
+    if(declared&&Number(declared)>MAX_RESPONSE_BYTES){void response.body?.cancel().catch(()=>{});throw Error("Provider response exceeds byte limit.");}
+    if(!response.body)return new Response(null,{status:response.status});
+    reader=response.body.getReader();
+    const chunks:Uint8Array[]=[];let size=0;
+    for(;;){
+      const part=await Promise.race([reader.read(),deadline]);
+      if(part.done)break;
+      size+=part.value.byteLength;
+      if(size>MAX_RESPONSE_BYTES)throw Error("Provider response exceeds byte limit.");
+      chunks.push(part.value);
+    }
+    const body=new Uint8Array(size);let offset=0;
+    for(const chunk of chunks){body.set(chunk,offset);offset+=chunk.byteLength;}
+    return new Response(body,{status:response.status,headers:{"Content-Type":"application/json"}});
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
+    if (err instanceof ProviderTimeoutError || (err instanceof Error && err.name === "AbortError")) {
       throw new ProviderTimeoutError(provider, timeoutMs);
     }
     const msg = err instanceof Error ? err.message : "Network error";
     throw new Error(redactProviderSecrets(msg, env));
   } finally {
-    clearTimeout(timer);
+    if(timer)clearTimeout(timer);
+    if(reader)void reader.cancel().catch(()=>{});
   }
 }
 

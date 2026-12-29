@@ -1,0 +1,3628 @@
+{
+  "schemaVersion": 1,
+  "packKey": "kidzilla-primary-1-3-pilot-v1",
+  "publicationStatus": "draft_only",
+  "alignmentStatus": "educator_review_required",
+  "notes": "Original proposed pilot lessons, not a reproduction of any textbook or a certified official curriculum. Detailed revised grade-by-grade curriculum mapping and human video review are required before import or publication. This JSON is outside src and public and not consumed by the learner app.",
+  "sourceReferences": [
+    {
+      "title": "NERDC revised Basic Education Curriculum index",
+      "url": "https://nerdc.gov.ng/content_manager/new_curriculum_home.html",
+      "scope": "Grade-level source directory; detailed linked curriculum pages could not be inspected in this research pass."
+    },
+    {
+      "title": "NERDC Basic and Senior Secondary Education Curriculum Offerings",
+      "url": "https://www.nerdc.gov.ng/content_manager/Basic%20and%20Senior%20Secondary%20Education%20Curriculum%20Offerings.pdf",
+      "scope": "Confirms English Studies and Mathematics among Primary 1–3 offerings; does not certify the ordering or individual lesson mapping."
+    }
+  ],
+  "lessons": [
+    {
+      "key": "g1-math-count-to-ten",
+      "grade": "grade_1",
+      "subject": "mathematics",
+      "sequence": 1,
+      "title": "Counting from 1 to 10",
+      "shortExplanation": "Count each object once. Say the numbers in order. The last number tells how many objects you counted.",
+      "prerequisiteKeys": [],
+      "objectives": [
+        {
+          "key": "g1-math-count-to-ten-o1",
+          "description": "Count up to 10 objects one at a time."
+        },
+        {
+          "key": "g1-math-count-to-ten-o2",
+          "description": "Recognise written numerals for quantities up to 10."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g1-math-count-to-ten-practice-1",
+          "objectiveKey": "g1-math-count-to-ten-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "Count these dots: ● ● ●",
+          "options": [],
+          "correctAnswer": "3",
+          "explanation": "Touch each dot once: one, two, three."
+        },
+        {
+          "key": "g1-math-count-to-ten-practice-2",
+          "objectiveKey": "g1-math-count-to-ten-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which numeral means five?",
+          "options": [
+            "2",
+            "5",
+            "8"
+          ],
+          "correctAnswer": "5",
+          "explanation": "Five is written as 5."
+        },
+        {
+          "key": "g1-math-count-to-ten-practice-3",
+          "objectiveKey": "g1-math-count-to-ten-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "Count these stars: ★ ★ ★ ★",
+          "options": [],
+          "correctAnswer": "4",
+          "explanation": "There are four stars."
+        },
+        {
+          "key": "g1-math-count-to-ten-assignment-1",
+          "objectiveKey": "g1-math-count-to-ten-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "Count these dots: ● ● ● ● ● ●",
+          "options": [],
+          "correctAnswer": "6",
+          "explanation": "There are six dots."
+        },
+        {
+          "key": "g1-math-count-to-ten-assignment-2",
+          "objectiveKey": "g1-math-count-to-ten-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which numeral means nine?",
+          "options": [
+            "6",
+            "9",
+            "7"
+          ],
+          "correctAnswer": "9",
+          "explanation": "Nine is written as 9."
+        },
+        {
+          "key": "g1-math-count-to-ten-assignment-3",
+          "objectiveKey": "g1-math-count-to-ten-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "Count these squares: ■ ■ ■ ■ ■ ■ ■",
+          "options": [],
+          "correctAnswer": "7",
+          "explanation": "Count each square once to get seven."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Show small groups of familiar objects counted one by one, with spoken and printed numerals.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g1-math-compare",
+      "grade": "grade_1",
+      "subject": "mathematics",
+      "sequence": 2,
+      "title": "More, fewer and equal",
+      "shortExplanation": "A larger number means more objects. A smaller number means fewer. Equal groups have the same number.",
+      "prerequisiteKeys": [
+        "g1-math-count-to-ten"
+      ],
+      "objectives": [
+        {
+          "key": "g1-math-compare-o1",
+          "description": "Compare two quantities up to 10."
+        },
+        {
+          "key": "g1-math-compare-o2",
+          "description": "Identify equal groups and explain more or fewer."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g1-math-compare-practice-1",
+          "objectiveKey": "g1-math-compare-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which group has more cups?",
+          "options": [
+            "4 cups",
+            "7 cups"
+          ],
+          "correctAnswer": "7 cups",
+          "explanation": "Seven is more than four."
+        },
+        {
+          "key": "g1-math-compare-practice-2",
+          "objectiveKey": "g1-math-compare-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "true_false",
+          "prompt": "Three books and three books are equal.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correctAnswer": "True",
+          "explanation": "Both groups have three books."
+        },
+        {
+          "key": "g1-math-compare-practice-3",
+          "objectiveKey": "g1-math-compare-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which number is smaller?",
+          "options": [
+            "2",
+            "6",
+            "9"
+          ],
+          "correctAnswer": "2",
+          "explanation": "Two comes before six and nine."
+        },
+        {
+          "key": "g1-math-compare-assignment-1",
+          "objectiveKey": "g1-math-compare-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which group has fewer pencils?",
+          "options": [
+            "8 pencils",
+            "5 pencils"
+          ],
+          "correctAnswer": "5 pencils",
+          "explanation": "Five is fewer than eight."
+        },
+        {
+          "key": "g1-math-compare-assignment-2",
+          "objectiveKey": "g1-math-compare-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "true_false",
+          "prompt": "Four oranges and six oranges are equal.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correctAnswer": "False",
+          "explanation": "Four is fewer than six."
+        },
+        {
+          "key": "g1-math-compare-assignment-3",
+          "objectiveKey": "g1-math-compare-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which number is greatest?",
+          "options": [
+            "3",
+            "10",
+            "7"
+          ],
+          "correctAnswer": "10",
+          "explanation": "Ten is greater than seven and three."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Compare two groups of objects by pairing one from each group.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g1-math-add-ten",
+      "grade": "grade_1",
+      "subject": "mathematics",
+      "sequence": 3,
+      "title": "Adding within 10",
+      "shortExplanation": "Addition joins groups. Start with one number and count on by the second number to find the total.",
+      "prerequisiteKeys": [
+        "g1-math-compare"
+      ],
+      "objectives": [
+        {
+          "key": "g1-math-add-ten-o1",
+          "description": "Add two numbers with a total no greater than 10."
+        },
+        {
+          "key": "g1-math-add-ten-o2",
+          "description": "Use addition in simple joining stories."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g1-math-add-ten-practice-1",
+          "objectiveKey": "g1-math-add-ten-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "2 + 3 = ?",
+          "options": [],
+          "correctAnswer": "5",
+          "explanation": "Start at two and count on three: three, four, five."
+        },
+        {
+          "key": "g1-math-add-ten-practice-2",
+          "objectiveKey": "g1-math-add-ten-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "Ayo has 4 beads and gets 2 more. How many beads now?",
+          "options": [],
+          "correctAnswer": "6",
+          "explanation": "Four plus two makes six."
+        },
+        {
+          "key": "g1-math-add-ten-practice-3",
+          "objectiveKey": "g1-math-add-ten-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which addition makes 8?",
+          "options": [
+            "5 + 3",
+            "1 + 4",
+            "2 + 2"
+          ],
+          "correctAnswer": "5 + 3",
+          "explanation": "Five plus three equals eight."
+        },
+        {
+          "key": "g1-math-add-ten-assignment-1",
+          "objectiveKey": "g1-math-add-ten-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "3 + 4 = ?",
+          "options": [],
+          "correctAnswer": "7",
+          "explanation": "Count on four from three to reach seven."
+        },
+        {
+          "key": "g1-math-add-ten-assignment-2",
+          "objectiveKey": "g1-math-add-ten-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "Ada has 6 crayons and receives 3 more. How many now?",
+          "options": [],
+          "correctAnswer": "9",
+          "explanation": "Six plus three is nine."
+        },
+        {
+          "key": "g1-math-add-ten-assignment-3",
+          "objectiveKey": "g1-math-add-ten-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "5 + 5 = ?",
+          "options": [],
+          "correctAnswer": "10",
+          "explanation": "Two groups of five make ten."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Model joining small groups with counters and the plus and equals signs.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g1-math-subtract-ten",
+      "grade": "grade_1",
+      "subject": "mathematics",
+      "sequence": 4,
+      "title": "Taking away within 10",
+      "shortExplanation": "Subtraction finds what remains when some objects are taken away. Count back or remove objects one at a time.",
+      "prerequisiteKeys": [
+        "g1-math-add-ten"
+      ],
+      "objectives": [
+        {
+          "key": "g1-math-subtract-ten-o1",
+          "description": "Subtract within 10 without negative answers."
+        },
+        {
+          "key": "g1-math-subtract-ten-o2",
+          "description": "Solve simple taking-away stories."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g1-math-subtract-ten-practice-1",
+          "objectiveKey": "g1-math-subtract-ten-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "5 − 2 = ?",
+          "options": [],
+          "correctAnswer": "3",
+          "explanation": "Start with five and take away two; three remain."
+        },
+        {
+          "key": "g1-math-subtract-ten-practice-2",
+          "objectiveKey": "g1-math-subtract-ten-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "Tomi has 7 shells and gives away 3. How many remain?",
+          "options": [],
+          "correctAnswer": "4",
+          "explanation": "Seven minus three is four."
+        },
+        {
+          "key": "g1-math-subtract-ten-practice-3",
+          "objectiveKey": "g1-math-subtract-ten-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "true_false",
+          "prompt": "Taking two from two leaves zero.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correctAnswer": "True",
+          "explanation": "Nothing remains when both objects are taken away."
+        },
+        {
+          "key": "g1-math-subtract-ten-assignment-1",
+          "objectiveKey": "g1-math-subtract-ten-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "9 − 4 = ?",
+          "options": [],
+          "correctAnswer": "5",
+          "explanation": "Nine take away four leaves five."
+        },
+        {
+          "key": "g1-math-subtract-ten-assignment-2",
+          "objectiveKey": "g1-math-subtract-ten-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "There are 8 mangoes. Two are eaten. How many remain?",
+          "options": [],
+          "correctAnswer": "6",
+          "explanation": "Eight minus two is six."
+        },
+        {
+          "key": "g1-math-subtract-ten-assignment-3",
+          "objectiveKey": "g1-math-subtract-ten-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "7 − 7 = ?",
+          "options": [],
+          "correctAnswer": "0",
+          "explanation": "Taking all seven away leaves zero."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Use counters or a number line to show taking away and counting backwards.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g1-math-patterns",
+      "grade": "grade_1",
+      "subject": "mathematics",
+      "sequence": 5,
+      "title": "Number patterns up to 20",
+      "shortExplanation": "A number pattern follows a rule. Counting forward adds a fixed number each time; counting backward subtracts it.",
+      "prerequisiteKeys": [
+        "g1-math-subtract-ten"
+      ],
+      "objectives": [
+        {
+          "key": "g1-math-patterns-o1",
+          "description": "Continue counting sequences up to 20."
+        },
+        {
+          "key": "g1-math-patterns-o2",
+          "description": "Recognise steps of one or two in a number pattern."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g1-math-patterns-practice-1",
+          "objectiveKey": "g1-math-patterns-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "6, 7, 8, __",
+          "options": [],
+          "correctAnswer": "9",
+          "explanation": "Add one to eight."
+        },
+        {
+          "key": "g1-math-patterns-practice-2",
+          "objectiveKey": "g1-math-patterns-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "2, 4, 6, __",
+          "options": [],
+          "correctAnswer": "8",
+          "explanation": "The rule is add two."
+        },
+        {
+          "key": "g1-math-patterns-practice-3",
+          "objectiveKey": "g1-math-patterns-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "12, 11, 10, __",
+          "options": [],
+          "correctAnswer": "9",
+          "explanation": "Count backward by one."
+        },
+        {
+          "key": "g1-math-patterns-assignment-1",
+          "objectiveKey": "g1-math-patterns-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "14, 15, 16, __",
+          "options": [],
+          "correctAnswer": "17",
+          "explanation": "The next number is seventeen."
+        },
+        {
+          "key": "g1-math-patterns-assignment-2",
+          "objectiveKey": "g1-math-patterns-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "10, 12, 14, __",
+          "options": [],
+          "correctAnswer": "16",
+          "explanation": "Add two to fourteen."
+        },
+        {
+          "key": "g1-math-patterns-assignment-3",
+          "objectiveKey": "g1-math-patterns-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "19, 18, 17, __",
+          "options": [],
+          "correctAnswer": "16",
+          "explanation": "Subtract one from seventeen."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Show a number line to 20 and patterns that count on by one and two.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g2-math-tens-ones",
+      "grade": "grade_2",
+      "subject": "mathematics",
+      "sequence": 1,
+      "title": "Tens and ones",
+      "shortExplanation": "Ten ones make one ten. In a two-digit number, the first digit counts tens and the last digit counts single ones.",
+      "prerequisiteKeys": [],
+      "objectives": [
+        {
+          "key": "g2-math-tens-ones-o1",
+          "description": "Identify the tens digit and ones digit."
+        },
+        {
+          "key": "g2-math-tens-ones-o2",
+          "description": "Make two-digit numbers from tens and ones."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g2-math-tens-ones-practice-1",
+          "objectiveKey": "g2-math-tens-ones-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "What digit is in the tens place of 34?",
+          "options": [],
+          "correctAnswer": "3",
+          "explanation": "Thirty-four has three tens and four ones."
+        },
+        {
+          "key": "g2-math-tens-ones-practice-2",
+          "objectiveKey": "g2-math-tens-ones-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "2 tens and 6 ones make what number?",
+          "options": [],
+          "correctAnswer": "26",
+          "explanation": "Twenty plus six is twenty-six."
+        },
+        {
+          "key": "g2-math-tens-ones-practice-3",
+          "objectiveKey": "g2-math-tens-ones-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which number has 5 ones?",
+          "options": [
+            "54",
+            "45",
+            "50"
+          ],
+          "correctAnswer": "45",
+          "explanation": "The final digit gives the ones."
+        },
+        {
+          "key": "g2-math-tens-ones-assignment-1",
+          "objectiveKey": "g2-math-tens-ones-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "What digit is in the ones place of 72?",
+          "options": [],
+          "correctAnswer": "2",
+          "explanation": "The last digit of 72 is two."
+        },
+        {
+          "key": "g2-math-tens-ones-assignment-2",
+          "objectiveKey": "g2-math-tens-ones-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "8 tens and 3 ones make what number?",
+          "options": [],
+          "correctAnswer": "83",
+          "explanation": "Eighty plus three is eighty-three."
+        },
+        {
+          "key": "g2-math-tens-ones-assignment-3",
+          "objectiveKey": "g2-math-tens-ones-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "tap_to_match",
+          "prompt": "Match each number to its place-value parts.",
+          "options": [
+            {
+              "left": "19",
+              "right": "1 ten, 9 ones"
+            },
+            {
+              "left": "60",
+              "right": "6 tens, 0 ones"
+            },
+            {
+              "left": "47",
+              "right": "4 tens, 7 ones"
+            }
+          ],
+          "correctAnswer": "[{\"left\":\"19\",\"right\":\"1 ten, 9 ones\"},{\"left\":\"60\",\"right\":\"6 tens, 0 ones\"},{\"left\":\"47\",\"right\":\"4 tens, 7 ones\"}]",
+          "explanation": "Read the tens digit first, then the ones digit."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Use ten-bundles and single counters with a place-value chart.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g2-math-add-two-digits",
+      "grade": "grade_2",
+      "subject": "mathematics",
+      "sequence": 2,
+      "title": "Adding two-digit numbers without regrouping",
+      "shortExplanation": "Add the ones to the ones and the tens to the tens. Combine the two results when the ones do not make another ten.",
+      "prerequisiteKeys": [
+        "g2-math-tens-ones"
+      ],
+      "objectives": [
+        {
+          "key": "g2-math-add-two-digits-o1",
+          "description": "Add two-digit numbers where each column sum is less than 10."
+        },
+        {
+          "key": "g2-math-add-two-digits-o2",
+          "description": "Solve joining problems using tens and ones."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g2-math-add-two-digits-practice-1",
+          "objectiveKey": "g2-math-add-two-digits-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "23 + 14 = ?",
+          "options": [],
+          "correctAnswer": "37",
+          "explanation": "Three plus four is seven; two tens plus one ten is three tens."
+        },
+        {
+          "key": "g2-math-add-two-digits-practice-2",
+          "objectiveKey": "g2-math-add-two-digits-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "A shop has 31 pencils and receives 26. How many?",
+          "options": [],
+          "correctAnswer": "57",
+          "explanation": "Thirty plus twenty is fifty; one plus six is seven."
+        },
+        {
+          "key": "g2-math-add-two-digits-practice-3",
+          "objectiveKey": "g2-math-add-two-digits-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which sum is 45?",
+          "options": [
+            "24 + 21",
+            "11 + 22",
+            "32 + 12"
+          ],
+          "correctAnswer": "24 + 21",
+          "explanation": "Twenty-four plus twenty-one is forty-five."
+        },
+        {
+          "key": "g2-math-add-two-digits-assignment-1",
+          "objectiveKey": "g2-math-add-two-digits-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "42 + 13 = ?",
+          "options": [],
+          "correctAnswer": "55",
+          "explanation": "Four tens plus one ten and two ones plus three ones make fifty-five."
+        },
+        {
+          "key": "g2-math-add-two-digits-assignment-2",
+          "objectiveKey": "g2-math-add-two-digits-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "A class has 24 blue counters and 15 green ones. How many counters?",
+          "options": [],
+          "correctAnswer": "39",
+          "explanation": "Twenty-four plus fifteen equals thirty-nine."
+        },
+        {
+          "key": "g2-math-add-two-digits-assignment-3",
+          "objectiveKey": "g2-math-add-two-digits-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "32 + 46 = ?",
+          "options": [],
+          "correctAnswer": "78",
+          "explanation": "Two plus six is eight; three tens plus four tens is seven tens."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Use a place-value chart with no regrouping; show tens and ones separately.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g2-math-subtract-two-digits",
+      "grade": "grade_2",
+      "subject": "mathematics",
+      "sequence": 3,
+      "title": "Subtracting two-digit numbers without regrouping",
+      "shortExplanation": "Subtract ones from ones and tens from tens. This works directly when each top digit is at least as large as the digit below it.",
+      "prerequisiteKeys": [
+        "g2-math-add-two-digits"
+      ],
+      "objectives": [
+        {
+          "key": "g2-math-subtract-two-digits-o1",
+          "description": "Subtract two-digit numbers without regrouping."
+        },
+        {
+          "key": "g2-math-subtract-two-digits-o2",
+          "description": "Use subtraction to find a remaining quantity."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g2-math-subtract-two-digits-practice-1",
+          "objectiveKey": "g2-math-subtract-two-digits-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "56 − 23 = ?",
+          "options": [],
+          "correctAnswer": "33",
+          "explanation": "Six minus three gives three ones; five tens minus two tens gives three tens."
+        },
+        {
+          "key": "g2-math-subtract-two-digits-practice-2",
+          "objectiveKey": "g2-math-subtract-two-digits-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "There are 48 books. 15 are borrowed. How many remain?",
+          "options": [],
+          "correctAnswer": "33",
+          "explanation": "Forty-eight minus fifteen is thirty-three."
+        },
+        {
+          "key": "g2-math-subtract-two-digits-practice-3",
+          "objectiveKey": "g2-math-subtract-two-digits-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which answer makes 75 − 24 correct?",
+          "options": [
+            "41",
+            "51",
+            "59"
+          ],
+          "correctAnswer": "51",
+          "explanation": "Seven tens minus two tens and five ones minus four ones make fifty-one."
+        },
+        {
+          "key": "g2-math-subtract-two-digits-assignment-1",
+          "objectiveKey": "g2-math-subtract-two-digits-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "68 − 35 = ?",
+          "options": [],
+          "correctAnswer": "33",
+          "explanation": "Eight minus five equals three; six tens minus three tens equals three tens."
+        },
+        {
+          "key": "g2-math-subtract-two-digits-assignment-2",
+          "objectiveKey": "g2-math-subtract-two-digits-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "A basket holds 79 oranges. 26 are sold. How many remain?",
+          "options": [],
+          "correctAnswer": "53",
+          "explanation": "Seventy-nine minus twenty-six is fifty-three."
+        },
+        {
+          "key": "g2-math-subtract-two-digits-assignment-3",
+          "objectiveKey": "g2-math-subtract-two-digits-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "97 − 42 = ?",
+          "options": [],
+          "correctAnswer": "55",
+          "explanation": "Nine tens minus four tens and seven ones minus two ones give fifty-five."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Use tens-and-ones blocks to remove groups without exchanging a ten.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g2-math-measure-length",
+      "grade": "grade_2",
+      "subject": "mathematics",
+      "sequence": 4,
+      "title": "Comparing length in centimetres",
+      "shortExplanation": "Measure length with a ruler from zero to the object's end. Compare lengths only when they use the same unit.",
+      "prerequisiteKeys": [
+        "g2-math-subtract-two-digits"
+      ],
+      "objectives": [
+        {
+          "key": "g2-math-measure-length-o1",
+          "description": "Read lengths expressed in centimetres."
+        },
+        {
+          "key": "g2-math-measure-length-o2",
+          "description": "Compare and calculate simple differences in centimetres."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g2-math-measure-length-practice-1",
+          "objectiveKey": "g2-math-measure-length-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "A ruler shows 8 cm for a pencil and 5 cm for an eraser. Which is longer?",
+          "options": [
+            "Pencil",
+            "Eraser",
+            "Same length"
+          ],
+          "correctAnswer": "Pencil",
+          "explanation": "Eight centimetres is longer than five."
+        },
+        {
+          "key": "g2-math-measure-length-practice-2",
+          "objectiveKey": "g2-math-measure-length-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "A ribbon is 12 cm and another is 7 cm. How much longer is the first, in cm?",
+          "options": [],
+          "correctAnswer": "5",
+          "explanation": "Twelve minus seven is five centimetres."
+        },
+        {
+          "key": "g2-math-measure-length-practice-3",
+          "objectiveKey": "g2-math-measure-length-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "true_false",
+          "prompt": "Start at the zero mark to measure with a ruler.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correctAnswer": "True",
+          "explanation": "The zero mark is the beginning of the length scale."
+        },
+        {
+          "key": "g2-math-measure-length-assignment-1",
+          "objectiveKey": "g2-math-measure-length-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which length is shortest?",
+          "options": [
+            "9 cm",
+            "4 cm",
+            "12 cm"
+          ],
+          "correctAnswer": "4 cm",
+          "explanation": "Four centimetres is the smallest length."
+        },
+        {
+          "key": "g2-math-measure-length-assignment-2",
+          "objectiveKey": "g2-math-measure-length-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "A strip is 15 cm. Another is 10 cm. What is the difference in cm?",
+          "options": [],
+          "correctAnswer": "5",
+          "explanation": "Fifteen minus ten is five."
+        },
+        {
+          "key": "g2-math-measure-length-assignment-3",
+          "objectiveKey": "g2-math-measure-length-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "true_false",
+          "prompt": "Two sticks each measuring 6 cm have equal length.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correctAnswer": "True",
+          "explanation": "Both have the same measure in the same unit."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Demonstrate measuring from zero on a ruler and comparing same-unit lengths.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g2-math-time",
+      "grade": "grade_2",
+      "subject": "mathematics",
+      "sequence": 5,
+      "title": "Time to the hour and half-hour",
+      "shortExplanation": "On an analogue clock the short hand helps show the hour and the long hand shows minutes. At half past, thirty minutes have passed the hour.",
+      "prerequisiteKeys": [
+        "g2-math-measure-length"
+      ],
+      "objectives": [
+        {
+          "key": "g2-math-time-o1",
+          "description": "Recognise o'clock and half-past times in words or digital notation."
+        },
+        {
+          "key": "g2-math-time-o2",
+          "description": "Know that one hour has sixty minutes and half an hour has thirty."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g2-math-time-practice-1",
+          "objectiveKey": "g2-math-time-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which digital time means three o'clock?",
+          "options": [
+            "3:00",
+            "3:30",
+            "12:03"
+          ],
+          "correctAnswer": "3:00",
+          "explanation": "O'clock has zero minutes past the hour."
+        },
+        {
+          "key": "g2-math-time-practice-2",
+          "objectiveKey": "g2-math-time-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "How many minutes are in half an hour?",
+          "options": [],
+          "correctAnswer": "30",
+          "explanation": "Half of sixty minutes is thirty."
+        },
+        {
+          "key": "g2-math-time-practice-3",
+          "objectiveKey": "g2-math-time-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which time means half past six?",
+          "options": [
+            "6:00",
+            "6:30",
+            "7:00"
+          ],
+          "correctAnswer": "6:30",
+          "explanation": "Thirty minutes after six is 6:30."
+        },
+        {
+          "key": "g2-math-time-assignment-1",
+          "objectiveKey": "g2-math-time-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which time means eight o'clock?",
+          "options": [
+            "8:30",
+            "8:00",
+            "9:30"
+          ],
+          "correctAnswer": "8:00",
+          "explanation": "Eight o'clock is 8:00."
+        },
+        {
+          "key": "g2-math-time-assignment-2",
+          "objectiveKey": "g2-math-time-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "How many minutes make one hour?",
+          "options": [],
+          "correctAnswer": "60",
+          "explanation": "Sixty minutes make a full hour."
+        },
+        {
+          "key": "g2-math-time-assignment-3",
+          "objectiveKey": "g2-math-time-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "tap_to_match",
+          "prompt": "Match the time words to digital times.",
+          "options": [
+            {
+              "left": "Half past two",
+              "right": "2:30"
+            },
+            {
+              "left": "Five o'clock",
+              "right": "5:00"
+            },
+            {
+              "left": "Half past nine",
+              "right": "9:30"
+            }
+          ],
+          "correctAnswer": "[{\"left\":\"Half past two\",\"right\":\"2:30\"},{\"left\":\"Five o'clock\",\"right\":\"5:00\"},{\"left\":\"Half past nine\",\"right\":\"9:30\"}]",
+          "explanation": "O'clock ends in :00; half past ends in :30."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Show a clear analogue clock and matching digital times on the hour and half-hour.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g3-math-hundreds",
+      "grade": "grade_3",
+      "subject": "mathematics",
+      "sequence": 1,
+      "title": "Hundreds, tens and ones",
+      "shortExplanation": "Ten tens make one hundred. In a three-digit number, read hundreds, then tens, then ones.",
+      "prerequisiteKeys": [],
+      "objectives": [
+        {
+          "key": "g3-math-hundreds-o1",
+          "description": "Identify place values of numbers up to 999."
+        },
+        {
+          "key": "g3-math-hundreds-o2",
+          "description": "Compose and break apart three-digit numbers."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g3-math-hundreds-practice-1",
+          "objectiveKey": "g3-math-hundreds-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "What digit is in the hundreds place of 352?",
+          "options": [],
+          "correctAnswer": "3",
+          "explanation": "The hundreds digit is three."
+        },
+        {
+          "key": "g3-math-hundreds-practice-2",
+          "objectiveKey": "g3-math-hundreds-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "4 hundreds, 2 tens and 5 ones make what number?",
+          "options": [],
+          "correctAnswer": "425",
+          "explanation": "400 + 20 + 5 = 425."
+        },
+        {
+          "key": "g3-math-hundreds-practice-3",
+          "objectiveKey": "g3-math-hundreds-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "What is the value of the 6 in 267?",
+          "options": [
+            "6",
+            "60",
+            "600"
+          ],
+          "correctAnswer": "60",
+          "explanation": "The 6 sits in the tens column."
+        },
+        {
+          "key": "g3-math-hundreds-assignment-1",
+          "objectiveKey": "g3-math-hundreds-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "How many tens are in the tens place of 481?",
+          "options": [],
+          "correctAnswer": "8",
+          "explanation": "The middle digit tells the number of tens in the tens place."
+        },
+        {
+          "key": "g3-math-hundreds-assignment-2",
+          "objectiveKey": "g3-math-hundreds-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "7 hundreds, 0 tens and 9 ones make what number?",
+          "options": [],
+          "correctAnswer": "709",
+          "explanation": "700 + 0 + 9 = 709."
+        },
+        {
+          "key": "g3-math-hundreds-assignment-3",
+          "objectiveKey": "g3-math-hundreds-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "What is the value of the 5 in 518?",
+          "options": [
+            "5",
+            "50",
+            "500"
+          ],
+          "correctAnswer": "500",
+          "explanation": "The 5 sits in the hundreds column."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Use hundreds blocks, ten bundles, ones and a three-column chart.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g3-math-equal-groups",
+      "grade": "grade_3",
+      "subject": "mathematics",
+      "sequence": 2,
+      "title": "Multiplication with equal groups",
+      "shortExplanation": "Multiplication adds equal groups. Three groups of four mean 4 + 4 + 4, or 3 × 4.",
+      "prerequisiteKeys": [
+        "g3-math-hundreds"
+      ],
+      "objectives": [
+        {
+          "key": "g3-math-equal-groups-o1",
+          "description": "Represent equal groups as multiplication."
+        },
+        {
+          "key": "g3-math-equal-groups-o2",
+          "description": "Find products for small 2, 3, 4 and 5 times facts."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g3-math-equal-groups-practice-1",
+          "objectiveKey": "g3-math-equal-groups-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "2 groups of 5 make how many objects?",
+          "options": [],
+          "correctAnswer": "10",
+          "explanation": "Five plus five is ten."
+        },
+        {
+          "key": "g3-math-equal-groups-practice-2",
+          "objectiveKey": "g3-math-equal-groups-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which repeated addition means 3 groups of 4?",
+          "options": [
+            "3 + 4",
+            "4 + 4 + 4",
+            "3 + 3"
+          ],
+          "correctAnswer": "4 + 4 + 4",
+          "explanation": "There are three equal groups, each with four."
+        },
+        {
+          "key": "g3-math-equal-groups-practice-3",
+          "objectiveKey": "g3-math-equal-groups-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "4 × 3 = ?",
+          "options": [],
+          "correctAnswer": "12",
+          "explanation": "Three added four times makes twelve."
+        },
+        {
+          "key": "g3-math-equal-groups-assignment-1",
+          "objectiveKey": "g3-math-equal-groups-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "5 groups of 2 make how many?",
+          "options": [],
+          "correctAnswer": "10",
+          "explanation": "Two added five times makes ten."
+        },
+        {
+          "key": "g3-math-equal-groups-assignment-2",
+          "objectiveKey": "g3-math-equal-groups-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "There are 4 baskets with 5 fruits in each. Which expression shows the groups?",
+          "options": [
+            "4 + 5",
+            "4 × 5",
+            "5 − 4"
+          ],
+          "correctAnswer": "4 × 5",
+          "explanation": "Four equal groups of five are 4 × 5."
+        },
+        {
+          "key": "g3-math-equal-groups-assignment-3",
+          "objectiveKey": "g3-math-equal-groups-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "3 × 5 = ?",
+          "options": [],
+          "correctAnswer": "15",
+          "explanation": "Five plus five plus five equals fifteen."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Use rows of objects to model equal groups and repeated addition.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g3-math-equal-sharing",
+      "grade": "grade_3",
+      "subject": "mathematics",
+      "sequence": 3,
+      "title": "Division by equal sharing",
+      "shortExplanation": "Division can share a number equally among a fixed number of groups. Every group must receive the same amount.",
+      "prerequisiteKeys": [
+        "g3-math-equal-groups"
+      ],
+      "objectives": [
+        {
+          "key": "g3-math-equal-sharing-o1",
+          "description": "Divide small quantities exactly into equal groups."
+        },
+        {
+          "key": "g3-math-equal-sharing-o2",
+          "description": "Use multiplication to check an equal-sharing result."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g3-math-equal-sharing-practice-1",
+          "objectiveKey": "g3-math-equal-sharing-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "Share 12 counters equally among 3 children. How many each?",
+          "options": [],
+          "correctAnswer": "4",
+          "explanation": "Three groups of four make twelve."
+        },
+        {
+          "key": "g3-math-equal-sharing-practice-2",
+          "objectiveKey": "g3-math-equal-sharing-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "true_false",
+          "prompt": "If 10 is shared equally between 2 people, each gets 5.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correctAnswer": "True",
+          "explanation": "Two groups of five make ten."
+        },
+        {
+          "key": "g3-math-equal-sharing-practice-3",
+          "objectiveKey": "g3-math-equal-sharing-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "15 ÷ 5 = ?",
+          "options": [],
+          "correctAnswer": "3",
+          "explanation": "Five groups of three make fifteen."
+        },
+        {
+          "key": "g3-math-equal-sharing-assignment-1",
+          "objectiveKey": "g3-math-equal-sharing-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "Share 16 pencils equally between 4 boxes. How many in each?",
+          "options": [],
+          "correctAnswer": "4",
+          "explanation": "Four groups of four make sixteen."
+        },
+        {
+          "key": "g3-math-equal-sharing-assignment-2",
+          "objectiveKey": "g3-math-equal-sharing-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which multiplication checks 20 ÷ 5 = 4?",
+          "options": [
+            "5 + 4 = 9",
+            "5 × 4 = 20",
+            "20 × 5 = 100"
+          ],
+          "correctAnswer": "5 × 4 = 20",
+          "explanation": "Multiply the number of groups by the amount in each."
+        },
+        {
+          "key": "g3-math-equal-sharing-assignment-3",
+          "objectiveKey": "g3-math-equal-sharing-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "18 ÷ 3 = ?",
+          "options": [],
+          "correctAnswer": "6",
+          "explanation": "Three groups of six make eighteen."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Physically distribute objects into equal groups, showing no leftovers for the selected examples.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g3-math-fractions",
+      "grade": "grade_3",
+      "subject": "mathematics",
+      "sequence": 4,
+      "title": "Halves and quarters",
+      "shortExplanation": "A half is one of two equal parts. A quarter is one of four equal parts. The parts of the same whole must be equal in size.",
+      "prerequisiteKeys": [
+        "g3-math-equal-sharing"
+      ],
+      "objectives": [
+        {
+          "key": "g3-math-fractions-o1",
+          "description": "Recognise halves and quarters as equal parts of a whole."
+        },
+        {
+          "key": "g3-math-fractions-o2",
+          "description": "Find half or a quarter of small divisible quantities."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g3-math-fractions-practice-1",
+          "objectiveKey": "g3-math-fractions-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "One of two equal parts is called a…",
+          "options": [
+            "half",
+            "quarter",
+            "whole"
+          ],
+          "correctAnswer": "half",
+          "explanation": "A half is one of two equal parts."
+        },
+        {
+          "key": "g3-math-fractions-practice-2",
+          "objectiveKey": "g3-math-fractions-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "What is half of 10 oranges?",
+          "options": [],
+          "correctAnswer": "5",
+          "explanation": "Ten shared in two equal parts gives five each."
+        },
+        {
+          "key": "g3-math-fractions-practice-3",
+          "objectiveKey": "g3-math-fractions-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "true_false",
+          "prompt": "A quarter is one of four equal parts.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correctAnswer": "True",
+          "explanation": "Four equal parts each represent a quarter."
+        },
+        {
+          "key": "g3-math-fractions-assignment-1",
+          "objectiveKey": "g3-math-fractions-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "A paper is cut into four equal pieces. One piece is a…",
+          "options": [
+            "half",
+            "quarter",
+            "whole"
+          ],
+          "correctAnswer": "quarter",
+          "explanation": "Each of four equal pieces is a quarter."
+        },
+        {
+          "key": "g3-math-fractions-assignment-2",
+          "objectiveKey": "g3-math-fractions-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "What is one quarter of 12 counters?",
+          "options": [],
+          "correctAnswer": "3",
+          "explanation": "Twelve shared in four equal groups is three each."
+        },
+        {
+          "key": "g3-math-fractions-assignment-3",
+          "objectiveKey": "g3-math-fractions-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "true_false",
+          "prompt": "Two unequal pieces of the same mango are both halves.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correctAnswer": "False",
+          "explanation": "Halves of the same whole must be equal."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Partition circles and rectangles into equal halves and quarters; then share small sets.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g3-math-three-digit-calculation",
+      "grade": "grade_3",
+      "subject": "mathematics",
+      "sequence": 5,
+      "title": "Adding and subtracting three-digit numbers",
+      "shortExplanation": "Line up hundreds, tens and ones. In these examples, add or subtract each place without regrouping.",
+      "prerequisiteKeys": [
+        "g3-math-fractions"
+      ],
+      "objectives": [
+        {
+          "key": "g3-math-three-digit-calculation-o1",
+          "description": "Add and subtract three-digit numbers without regrouping."
+        },
+        {
+          "key": "g3-math-three-digit-calculation-o2",
+          "description": "Choose addition or subtraction in a simple story."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g3-math-three-digit-calculation-practice-1",
+          "objectiveKey": "g3-math-three-digit-calculation-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "123 + 214 = ?",
+          "options": [],
+          "correctAnswer": "337",
+          "explanation": "Add each column: hundreds 3, tens 3, ones 7."
+        },
+        {
+          "key": "g3-math-three-digit-calculation-practice-2",
+          "objectiveKey": "g3-math-three-digit-calculation-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "678 − 245 = ?",
+          "options": [],
+          "correctAnswer": "433",
+          "explanation": "Subtract each column: hundreds 4, tens 3, ones 3."
+        },
+        {
+          "key": "g3-math-three-digit-calculation-practice-3",
+          "objectiveKey": "g3-math-three-digit-calculation-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "A library gets more books. Which operation finds the new total?",
+          "options": [
+            "Addition",
+            "Subtraction",
+            "Division"
+          ],
+          "correctAnswer": "Addition",
+          "explanation": "Adding joins the old and new books."
+        },
+        {
+          "key": "g3-math-three-digit-calculation-assignment-1",
+          "objectiveKey": "g3-math-three-digit-calculation-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "241 + 326 = ?",
+          "options": [],
+          "correctAnswer": "567",
+          "explanation": "2 + 3 hundreds, 4 + 2 tens and 1 + 6 ones make 567."
+        },
+        {
+          "key": "g3-math-three-digit-calculation-assignment-2",
+          "objectiveKey": "g3-math-three-digit-calculation-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "896 − 354 = ?",
+          "options": [],
+          "correctAnswer": "542",
+          "explanation": "8 − 3 hundreds, 9 − 5 tens and 6 − 4 ones make 542."
+        },
+        {
+          "key": "g3-math-three-digit-calculation-assignment-3",
+          "objectiveKey": "g3-math-three-digit-calculation-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "number_entry",
+          "prompt": "A school has 345 books and buys 212 more. How many books now?",
+          "options": [],
+          "correctAnswer": "557",
+          "explanation": "Add 345 and 212 to get 557."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Use a three-place chart for addition and subtraction without regrouping.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g1-eng-short-a",
+      "grade": "grade_1",
+      "subject": "english",
+      "sequence": 1,
+      "title": "The short a sound",
+      "shortExplanation": "The letter a can make the short sound heard in cat. Listen for the middle sound in simple three-letter words.",
+      "prerequisiteKeys": [],
+      "objectives": [
+        {
+          "key": "g1-eng-short-a-o1",
+          "description": "Recognise short a in familiar words."
+        },
+        {
+          "key": "g1-eng-short-a-o2",
+          "description": "Match short-a letter patterns to complete a word."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g1-eng-short-a-practice-1",
+          "objectiveKey": "g1-eng-short-a-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word has the short a sound, as in cat?",
+          "options": [
+            "map",
+            "sit",
+            "dog"
+          ],
+          "correctAnswer": "map",
+          "explanation": "Map has the same short a sound as cat."
+        },
+        {
+          "key": "g1-eng-short-a-practice-2",
+          "objectiveKey": "g1-eng-short-a-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete the word: c _ t (a pet animal).",
+          "options": [
+            "a",
+            "i",
+            "o"
+          ],
+          "correctAnswer": "a",
+          "explanation": "Cat is written c-a-t."
+        },
+        {
+          "key": "g1-eng-short-a-practice-3",
+          "objectiveKey": "g1-eng-short-a-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word rhymes with bat?",
+          "options": [
+            "hat",
+            "bed",
+            "cup"
+          ],
+          "correctAnswer": "hat",
+          "explanation": "Bat and hat end with the same sound."
+        },
+        {
+          "key": "g1-eng-short-a-assignment-1",
+          "objectiveKey": "g1-eng-short-a-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word has the short a sound?",
+          "options": [
+            "bag",
+            "pen",
+            "sun"
+          ],
+          "correctAnswer": "bag",
+          "explanation": "Bag has the short a sound."
+        },
+        {
+          "key": "g1-eng-short-a-assignment-2",
+          "objectiveKey": "g1-eng-short-a-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete the word: m _ p (something used to find places).",
+          "options": [
+            "e",
+            "a",
+            "u"
+          ],
+          "correctAnswer": "a",
+          "explanation": "Map is written m-a-p."
+        },
+        {
+          "key": "g1-eng-short-a-assignment-3",
+          "objectiveKey": "g1-eng-short-a-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word rhymes with pan?",
+          "options": [
+            "fish",
+            "fan",
+            "pot"
+          ],
+          "correctAnswer": "fan",
+          "explanation": "Pan and fan share the ending sound."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Slowly pronounce short-a words with large printed letters and simple pictures.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g1-eng-short-i",
+      "grade": "grade_1",
+      "subject": "english",
+      "sequence": 2,
+      "title": "The short i sound",
+      "shortExplanation": "The letter i can make the short sound in sit. Say each sound, then blend them together to read the word.",
+      "prerequisiteKeys": [
+        "g1-eng-short-a"
+      ],
+      "objectives": [
+        {
+          "key": "g1-eng-short-i-o1",
+          "description": "Recognise short i in simple words."
+        },
+        {
+          "key": "g1-eng-short-i-o2",
+          "description": "Blend short-i consonant-vowel-consonant patterns."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g1-eng-short-i-practice-1",
+          "objectiveKey": "g1-eng-short-i-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word has the short i sound?",
+          "options": [
+            "pin",
+            "pan",
+            "pen"
+          ],
+          "correctAnswer": "pin",
+          "explanation": "Pin has the short i sound."
+        },
+        {
+          "key": "g1-eng-short-i-practice-2",
+          "objectiveKey": "g1-eng-short-i-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete the word: f _ n (part of a fish).",
+          "options": [
+            "a",
+            "i",
+            "o"
+          ],
+          "correctAnswer": "i",
+          "explanation": "Fin is written f-i-n."
+        },
+        {
+          "key": "g1-eng-short-i-practice-3",
+          "objectiveKey": "g1-eng-short-i-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word rhymes with sit?",
+          "options": [
+            "hat",
+            "hit",
+            "hot"
+          ],
+          "correctAnswer": "hit",
+          "explanation": "Sit and hit end with the same sound."
+        },
+        {
+          "key": "g1-eng-short-i-assignment-1",
+          "objectiveKey": "g1-eng-short-i-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose the short-i word from this new group.",
+          "options": [
+            "lap",
+            "lip",
+            "lot"
+          ],
+          "correctAnswer": "lip",
+          "explanation": "Lip has the short i sound."
+        },
+        {
+          "key": "g1-eng-short-i-assignment-2",
+          "objectiveKey": "g1-eng-short-i-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete the word: b _ g (not small).",
+          "options": [
+            "a",
+            "i",
+            "u"
+          ],
+          "correctAnswer": "i",
+          "explanation": "Big is written b-i-g."
+        },
+        {
+          "key": "g1-eng-short-i-assignment-3",
+          "objectiveKey": "g1-eng-short-i-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word rhymes with tin?",
+          "options": [
+            "wet",
+            "win",
+            "wall"
+          ],
+          "correctAnswer": "win",
+          "explanation": "Tin and win share the ending sound."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Pronounce short-i sounds clearly; blend letters for words such as pin and sit.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g1-eng-sight-words",
+      "grade": "grade_1",
+      "subject": "english",
+      "sequence": 3,
+      "title": "Reading common words",
+      "shortExplanation": "Some short words appear often. Look at their letters, read them aloud and use them in simple sentences.",
+      "prerequisiteKeys": [
+        "g1-eng-short-i"
+      ],
+      "objectives": [
+        {
+          "key": "g1-eng-sight-words-o1",
+          "description": "Recognise common words the, is, and, can and my."
+        },
+        {
+          "key": "g1-eng-sight-words-o2",
+          "description": "Choose common words to complete simple sentences."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g1-eng-sight-words-practice-1",
+          "objectiveKey": "g1-eng-sight-words-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose the word that completes: This ___ my bag.",
+          "options": [
+            "is",
+            "and",
+            "can"
+          ],
+          "correctAnswer": "is",
+          "explanation": "This is my bag is a complete sentence."
+        },
+        {
+          "key": "g1-eng-sight-words-practice-2",
+          "objectiveKey": "g1-eng-sight-words-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word joins two things?",
+          "options": [
+            "my",
+            "the",
+            "and"
+          ],
+          "correctAnswer": "and",
+          "explanation": "And joins things together."
+        },
+        {
+          "key": "g1-eng-sight-words-practice-3",
+          "objectiveKey": "g1-eng-sight-words-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose the word meaning something belongs to me.",
+          "options": [
+            "the",
+            "my",
+            "is"
+          ],
+          "correctAnswer": "my",
+          "explanation": "My means belonging to me."
+        },
+        {
+          "key": "g1-eng-sight-words-assignment-1",
+          "objectiveKey": "g1-eng-sight-words-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete: I ___ hop.",
+          "options": [
+            "the",
+            "can",
+            "my"
+          ],
+          "correctAnswer": "can",
+          "explanation": "I can hop tells what I am able to do."
+        },
+        {
+          "key": "g1-eng-sight-words-assignment-2",
+          "objectiveKey": "g1-eng-sight-words-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete: A cup ___ a plate.",
+          "options": [
+            "and",
+            "is",
+            "my"
+          ],
+          "correctAnswer": "and",
+          "explanation": "And joins cup and plate."
+        },
+        {
+          "key": "g1-eng-sight-words-assignment-3",
+          "objectiveKey": "g1-eng-sight-words-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete: ___ sun is bright.",
+          "options": [
+            "My",
+            "The",
+            "Can"
+          ],
+          "correctAnswer": "The",
+          "explanation": "The sun is bright is a sensible sentence."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Show each high-frequency word in clear large print and read it in a short sentence.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g1-eng-nouns",
+      "grade": "grade_1",
+      "subject": "english",
+      "sequence": 4,
+      "title": "Naming words",
+      "shortExplanation": "A noun names a person, a place, an animal or a thing. Naming words help us tell what we are talking about.",
+      "prerequisiteKeys": [
+        "g1-eng-sight-words"
+      ],
+      "objectives": [
+        {
+          "key": "g1-eng-nouns-o1",
+          "description": "Identify common nouns in short expressions."
+        },
+        {
+          "key": "g1-eng-nouns-o2",
+          "description": "Sort nouns into person, place, animal and thing."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g1-eng-nouns-practice-1",
+          "objectiveKey": "g1-eng-nouns-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word names an animal?",
+          "options": [
+            "run",
+            "goat",
+            "soft"
+          ],
+          "correctAnswer": "goat",
+          "explanation": "Goat is the name of an animal."
+        },
+        {
+          "key": "g1-eng-nouns-practice-2",
+          "objectiveKey": "g1-eng-nouns-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word names a place?",
+          "options": [
+            "school",
+            "jump",
+            "blue"
+          ],
+          "correctAnswer": "school",
+          "explanation": "School names a place."
+        },
+        {
+          "key": "g1-eng-nouns-practice-3",
+          "objectiveKey": "g1-eng-nouns-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "tap_to_match",
+          "prompt": "Match each naming word to its group.",
+          "options": [
+            {
+              "left": "teacher",
+              "right": "person"
+            },
+            {
+              "left": "market",
+              "right": "place"
+            },
+            {
+              "left": "chair",
+              "right": "thing"
+            }
+          ],
+          "correctAnswer": "[{\"left\":\"teacher\",\"right\":\"person\"},{\"left\":\"market\",\"right\":\"place\"},{\"left\":\"chair\",\"right\":\"thing\"}]",
+          "explanation": "A teacher is a person, a market is a place and a chair is a thing."
+        },
+        {
+          "key": "g1-eng-nouns-assignment-1",
+          "objectiveKey": "g1-eng-nouns-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word names a thing?",
+          "options": [
+            "sing",
+            "book",
+            "fast"
+          ],
+          "correctAnswer": "book",
+          "explanation": "A book is a thing."
+        },
+        {
+          "key": "g1-eng-nouns-assignment-2",
+          "objectiveKey": "g1-eng-nouns-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word names a person?",
+          "options": [
+            "doctor",
+            "sleep",
+            "green"
+          ],
+          "correctAnswer": "doctor",
+          "explanation": "A doctor is a person."
+        },
+        {
+          "key": "g1-eng-nouns-assignment-3",
+          "objectiveKey": "g1-eng-nouns-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "tap_to_match",
+          "prompt": "Match these new naming words to their groups.",
+          "options": [
+            {
+              "left": "cat",
+              "right": "animal"
+            },
+            {
+              "left": "park",
+              "right": "place"
+            },
+            {
+              "left": "spoon",
+              "right": "thing"
+            }
+          ],
+          "correctAnswer": "[{\"left\":\"cat\",\"right\":\"animal\"},{\"left\":\"park\",\"right\":\"place\"},{\"left\":\"spoon\",\"right\":\"thing\"}]",
+          "explanation": "Cat is an animal, park is a place and spoon is a thing."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Use familiar pictures of a teacher, school, goat, cup and other nouns.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g1-eng-a-an",
+      "grade": "grade_1",
+      "subject": "english",
+      "sequence": 5,
+      "title": "Using a and an",
+      "shortExplanation": "Use a before a word beginning with a consonant sound. Use an before a word beginning with a vowel sound.",
+      "prerequisiteKeys": [
+        "g1-eng-nouns"
+      ],
+      "objectives": [
+        {
+          "key": "g1-eng-a-an-o1",
+          "description": "Choose a or an before familiar nouns."
+        },
+        {
+          "key": "g1-eng-a-an-o2",
+          "description": "Use a and an in simple phrases."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g1-eng-a-an-practice-1",
+          "objectiveKey": "g1-eng-a-an-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose: ___ apple",
+          "options": [
+            "a",
+            "an"
+          ],
+          "correctAnswer": "an",
+          "explanation": "Apple begins with a vowel sound."
+        },
+        {
+          "key": "g1-eng-a-an-practice-2",
+          "objectiveKey": "g1-eng-a-an-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose: ___ dog",
+          "options": [
+            "a",
+            "an"
+          ],
+          "correctAnswer": "a",
+          "explanation": "Dog begins with a consonant sound."
+        },
+        {
+          "key": "g1-eng-a-an-practice-3",
+          "objectiveKey": "g1-eng-a-an-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "true_false",
+          "prompt": "We say an egg.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correctAnswer": "True",
+          "explanation": "Egg starts with a vowel sound."
+        },
+        {
+          "key": "g1-eng-a-an-assignment-1",
+          "objectiveKey": "g1-eng-a-an-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose: ___ orange",
+          "options": [
+            "a",
+            "an"
+          ],
+          "correctAnswer": "an",
+          "explanation": "Orange starts with a vowel sound."
+        },
+        {
+          "key": "g1-eng-a-an-assignment-2",
+          "objectiveKey": "g1-eng-a-an-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose: ___ chair",
+          "options": [
+            "a",
+            "an"
+          ],
+          "correctAnswer": "a",
+          "explanation": "Chair starts with a consonant sound."
+        },
+        {
+          "key": "g1-eng-a-an-assignment-3",
+          "objectiveKey": "g1-eng-a-an-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose the correct phrase.",
+          "options": [
+            "a umbrella",
+            "an umbrella"
+          ],
+          "correctAnswer": "an umbrella",
+          "explanation": "Umbrella starts with a vowel sound."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Say familiar noun phrases slowly, contrasting a cup and an egg.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g2-eng-sh-ch",
+      "grade": "grade_2",
+      "subject": "english",
+      "sequence": 1,
+      "title": "Reading sh and ch",
+      "shortExplanation": "Two letters can work together to make one sound. Sh is heard in ship, and ch in chin.",
+      "prerequisiteKeys": [],
+      "objectives": [
+        {
+          "key": "g2-eng-sh-ch-o1",
+          "description": "Recognise sh and ch in familiar words."
+        },
+        {
+          "key": "g2-eng-sh-ch-o2",
+          "description": "Read words beginning or ending with these sound groups."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g2-eng-sh-ch-practice-1",
+          "objectiveKey": "g2-eng-sh-ch-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word begins with sh?",
+          "options": [
+            "ship",
+            "chip",
+            "tip"
+          ],
+          "correctAnswer": "ship",
+          "explanation": "Ship begins with sh."
+        },
+        {
+          "key": "g2-eng-sh-ch-practice-2",
+          "objectiveKey": "g2-eng-sh-ch-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete: __ air (something to sit on).",
+          "options": [
+            "sh",
+            "ch",
+            "th"
+          ],
+          "correctAnswer": "ch",
+          "explanation": "Chair begins with ch."
+        },
+        {
+          "key": "g2-eng-sh-ch-practice-3",
+          "objectiveKey": "g2-eng-sh-ch-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word ends with sh?",
+          "options": [
+            "fish",
+            "fin",
+            "fit"
+          ],
+          "correctAnswer": "fish",
+          "explanation": "Fish ends with sh."
+        },
+        {
+          "key": "g2-eng-sh-ch-assignment-1",
+          "objectiveKey": "g2-eng-sh-ch-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word begins with ch?",
+          "options": [
+            "shop",
+            "chop",
+            "stop"
+          ],
+          "correctAnswer": "chop",
+          "explanation": "Chop begins with ch."
+        },
+        {
+          "key": "g2-eng-sh-ch-assignment-2",
+          "objectiveKey": "g2-eng-sh-ch-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete: __ oe (worn on a foot).",
+          "options": [
+            "ch",
+            "sh",
+            "br"
+          ],
+          "correctAnswer": "sh",
+          "explanation": "Shoe begins with sh."
+        },
+        {
+          "key": "g2-eng-sh-ch-assignment-3",
+          "objectiveKey": "g2-eng-sh-ch-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word ends with ch?",
+          "options": [
+            "bend",
+            "bench",
+            "bell"
+          ],
+          "correctAnswer": "bench",
+          "explanation": "Bench ends with ch."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Clearly demonstrate each sound with printed letter pairs and familiar pictures.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g2-eng-blends",
+      "grade": "grade_2",
+      "subject": "english",
+      "sequence": 2,
+      "title": "Reading beginning blends",
+      "shortExplanation": "A blend has two or more consonant sounds that we can hear together. In flag, the f and l sounds come together at the start.",
+      "prerequisiteKeys": [
+        "g2-eng-sh-ch"
+      ],
+      "objectives": [
+        {
+          "key": "g2-eng-blends-o1",
+          "description": "Recognise common beginning blends bl, fl, st and gr."
+        },
+        {
+          "key": "g2-eng-blends-o2",
+          "description": "Blend sounds to complete familiar words."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g2-eng-blends-practice-1",
+          "objectiveKey": "g2-eng-blends-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word begins with fl?",
+          "options": [
+            "flag",
+            "fan",
+            "lag"
+          ],
+          "correctAnswer": "flag",
+          "explanation": "Flag begins with f and l together."
+        },
+        {
+          "key": "g2-eng-blends-practice-2",
+          "objectiveKey": "g2-eng-blends-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete: __ ar (a bright shape in the sky).",
+          "options": [
+            "bl",
+            "st",
+            "fl"
+          ],
+          "correctAnswer": "st",
+          "explanation": "Star begins with st."
+        },
+        {
+          "key": "g2-eng-blends-practice-3",
+          "objectiveKey": "g2-eng-blends-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word begins with bl?",
+          "options": [
+            "glue",
+            "blue",
+            "clue"
+          ],
+          "correctAnswer": "blue",
+          "explanation": "Blue begins with bl."
+        },
+        {
+          "key": "g2-eng-blends-assignment-1",
+          "objectiveKey": "g2-eng-blends-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word begins with gr?",
+          "options": [
+            "glass",
+            "grass",
+            "class"
+          ],
+          "correctAnswer": "grass",
+          "explanation": "Grass begins with gr."
+        },
+        {
+          "key": "g2-eng-blends-assignment-2",
+          "objectiveKey": "g2-eng-blends-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Complete: __ ock (a large solid piece).",
+          "options": [
+            "fl",
+            "bl",
+            "st"
+          ],
+          "correctAnswer": "bl",
+          "explanation": "Block begins with bl."
+        },
+        {
+          "key": "g2-eng-blends-assignment-3",
+          "objectiveKey": "g2-eng-blends-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "tap_to_match",
+          "prompt": "Match each beginning blend to a word.",
+          "options": [
+            {
+              "left": "fl",
+              "right": "flower"
+            },
+            {
+              "left": "st",
+              "right": "stone"
+            },
+            {
+              "left": "gr",
+              "right": "green"
+            }
+          ],
+          "correctAnswer": "[{\"left\":\"fl\",\"right\":\"flower\"},{\"left\":\"st\",\"right\":\"stone\"},{\"left\":\"gr\",\"right\":\"green\"}]",
+          "explanation": "Flower starts fl, stone starts st and green starts gr."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Blend the consonant sounds slowly, with visible letters and example words.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g2-eng-plurals",
+      "grade": "grade_2",
+      "subject": "english",
+      "sequence": 3,
+      "title": "One and more than one",
+      "shortExplanation": "A singular noun names one. Many plural nouns add s, and words ending in sounds like ch or sh often add es.",
+      "prerequisiteKeys": [
+        "g2-eng-blends"
+      ],
+      "objectives": [
+        {
+          "key": "g2-eng-plurals-o1",
+          "description": "Form regular plurals with s or es."
+        },
+        {
+          "key": "g2-eng-plurals-o2",
+          "description": "Recognise singular and plural in simple phrases."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g2-eng-plurals-practice-1",
+          "objectiveKey": "g2-eng-plurals-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "One pen, two ___.",
+          "options": [
+            "pen",
+            "pens",
+            "penes"
+          ],
+          "correctAnswer": "pens",
+          "explanation": "Add s to pen to show more than one."
+        },
+        {
+          "key": "g2-eng-plurals-practice-2",
+          "objectiveKey": "g2-eng-plurals-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "One dish, three ___.",
+          "options": [
+            "dishs",
+            "dishes",
+            "dish"
+          ],
+          "correctAnswer": "dishes",
+          "explanation": "Add es to dish."
+        },
+        {
+          "key": "g2-eng-plurals-practice-3",
+          "objectiveKey": "g2-eng-plurals-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "true_false",
+          "prompt": "Books names more than one book.",
+          "options": [
+            "True",
+            "False"
+          ],
+          "correctAnswer": "True",
+          "explanation": "The s shows the plural."
+        },
+        {
+          "key": "g2-eng-plurals-assignment-1",
+          "objectiveKey": "g2-eng-plurals-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "One cup, four ___.",
+          "options": [
+            "cups",
+            "cupes",
+            "cup"
+          ],
+          "correctAnswer": "cups",
+          "explanation": "Add s to cup."
+        },
+        {
+          "key": "g2-eng-plurals-assignment-2",
+          "objectiveKey": "g2-eng-plurals-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "One church, two ___.",
+          "options": [
+            "churchs",
+            "church",
+            "churches"
+          ],
+          "correctAnswer": "churches",
+          "explanation": "Add es to church."
+        },
+        {
+          "key": "g2-eng-plurals-assignment-3",
+          "objectiveKey": "g2-eng-plurals-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word is singular?",
+          "options": [
+            "bags",
+            "chairs",
+            "bag"
+          ],
+          "correctAnswer": "bag",
+          "explanation": "Bag names one item."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Show one object and several objects with the corresponding regular singular and plural spellings.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g2-eng-action-words",
+      "grade": "grade_2",
+      "subject": "english",
+      "sequence": 4,
+      "title": "Action words",
+      "shortExplanation": "An action verb tells what someone or something does. In 'The goat jumps', jumps is the action word.",
+      "prerequisiteKeys": [
+        "g2-eng-plurals"
+      ],
+      "objectives": [
+        {
+          "key": "g2-eng-action-words-o1",
+          "description": "Identify action verbs in short sentences."
+        },
+        {
+          "key": "g2-eng-action-words-o2",
+          "description": "Choose a sensible action verb to complete a sentence."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g2-eng-action-words-practice-1",
+          "objectiveKey": "g2-eng-action-words-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "In 'Tola reads a book', which word is the action?",
+          "options": [
+            "Tola",
+            "reads",
+            "book"
+          ],
+          "correctAnswer": "reads",
+          "explanation": "Reads tells what Tola does."
+        },
+        {
+          "key": "g2-eng-action-words-practice-2",
+          "objectiveKey": "g2-eng-action-words-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "A fish can ___.",
+          "options": [
+            "swim",
+            "blue",
+            "table"
+          ],
+          "correctAnswer": "swim",
+          "explanation": "Swim is something a fish does."
+        },
+        {
+          "key": "g2-eng-action-words-practice-3",
+          "objectiveKey": "g2-eng-action-words-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word shows an action?",
+          "options": [
+            "shoe",
+            "clap",
+            "school"
+          ],
+          "correctAnswer": "clap",
+          "explanation": "Clap tells what someone can do."
+        },
+        {
+          "key": "g2-eng-action-words-assignment-1",
+          "objectiveKey": "g2-eng-action-words-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "In 'The boy kicks a ball', which word is the action?",
+          "options": [
+            "boy",
+            "kicks",
+            "ball"
+          ],
+          "correctAnswer": "kicks",
+          "explanation": "Kicks tells what the boy does."
+        },
+        {
+          "key": "g2-eng-action-words-assignment-2",
+          "objectiveKey": "g2-eng-action-words-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "A bird can ___.",
+          "options": [
+            "fly",
+            "small",
+            "nest"
+          ],
+          "correctAnswer": "fly",
+          "explanation": "Fly is an action."
+        },
+        {
+          "key": "g2-eng-action-words-assignment-3",
+          "objectiveKey": "g2-eng-action-words-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which word is an action verb?",
+          "options": [
+            "desk",
+            "write",
+            "yellow"
+          ],
+          "correctAnswer": "write",
+          "explanation": "Write tells what a person does."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Illustrate everyday actions, then read simple noun-plus-verb sentences.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g2-eng-sequence",
+      "grade": "grade_2",
+      "subject": "english",
+      "sequence": 5,
+      "title": "Putting story events in order",
+      "shortExplanation": "Stories have events in an order. Look for what happened first, next and last.",
+      "prerequisiteKeys": [
+        "g2-eng-action-words"
+      ],
+      "objectives": [
+        {
+          "key": "g2-eng-sequence-o1",
+          "description": "Identify the first, next and last events in a short story."
+        },
+        {
+          "key": "g2-eng-sequence-o2",
+          "description": "Use sequence words to explain event order."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g2-eng-sequence-practice-1",
+          "objectiveKey": "g2-eng-sequence-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "First Efe washed a cup. Next she filled it. Last she drank. What happened first?",
+          "options": [
+            "She filled it.",
+            "She washed a cup.",
+            "She drank."
+          ],
+          "correctAnswer": "She washed a cup.",
+          "explanation": "The story says washing happened first."
+        },
+        {
+          "key": "g2-eng-sequence-practice-2",
+          "objectiveKey": "g2-eng-sequence-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "First Ben opened his bag. Next he took out a book. Last he read. What happened next?",
+          "options": [
+            "He took out a book.",
+            "He read.",
+            "He opened his bag."
+          ],
+          "correctAnswer": "He took out a book.",
+          "explanation": "Taking out the book is the second event."
+        },
+        {
+          "key": "g2-eng-sequence-practice-3",
+          "objectiveKey": "g2-eng-sequence-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "First a seed was planted. Next it was watered. Last a shoot grew. What happened last?",
+          "options": [
+            "It was watered.",
+            "A shoot grew.",
+            "It was planted."
+          ],
+          "correctAnswer": "A shoot grew.",
+          "explanation": "The growing shoot came last."
+        },
+        {
+          "key": "g2-eng-sequence-assignment-1",
+          "objectiveKey": "g2-eng-sequence-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "First Mimi swept the floor. Next she put away the broom. Last she sat down. What happened first?",
+          "options": [
+            "She sat down.",
+            "She swept the floor.",
+            "She put away the broom."
+          ],
+          "correctAnswer": "She swept the floor.",
+          "explanation": "Sweeping is the first event."
+        },
+        {
+          "key": "g2-eng-sequence-assignment-2",
+          "objectiveKey": "g2-eng-sequence-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "First Bola found paper. Next he drew a tree. Last he coloured it. What happened next?",
+          "options": [
+            "He coloured it.",
+            "He found paper.",
+            "He drew a tree."
+          ],
+          "correctAnswer": "He drew a tree.",
+          "explanation": "Drawing came after finding paper."
+        },
+        {
+          "key": "g2-eng-sequence-assignment-3",
+          "objectiveKey": "g2-eng-sequence-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "First Kemi washed a mango. Next she peeled it. Last she ate it. What happened last?",
+          "options": [
+            "She washed it.",
+            "She ate it.",
+            "She peeled it."
+          ],
+          "correctAnswer": "She ate it.",
+          "explanation": "Eating happened at the end."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Use three simple pictures and a short story with first, next and last.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g3-eng-main-character",
+      "grade": "grade_3",
+      "subject": "english",
+      "sequence": 1,
+      "title": "The main character",
+      "shortExplanation": "The main character is the person or animal the story is mainly about. Notice whose actions and problem the story follows.",
+      "prerequisiteKeys": [],
+      "objectives": [
+        {
+          "key": "g3-eng-main-character-o1",
+          "description": "Identify the main character of a short story."
+        },
+        {
+          "key": "g3-eng-main-character-o2",
+          "description": "Use the character's actions to support the choice."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g3-eng-main-character-practice-1",
+          "objectiveKey": "g3-eng-main-character-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Lami lost her pencil. She looked in her bag and found it. Who is the main character?",
+          "options": [
+            "Lami",
+            "A teacher",
+            "The pencil"
+          ],
+          "correctAnswer": "Lami",
+          "explanation": "The story follows Lami as she looks for her pencil."
+        },
+        {
+          "key": "g3-eng-main-character-practice-2",
+          "objectiveKey": "g3-eng-main-character-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "A goat crossed a field to find its kid. What did the main character do?",
+          "options": [
+            "Crossed a field.",
+            "Read a book.",
+            "Built a house."
+          ],
+          "correctAnswer": "Crossed a field.",
+          "explanation": "The goat crossed a field."
+        },
+        {
+          "key": "g3-eng-main-character-practice-3",
+          "objectiveKey": "g3-eng-main-character-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Tade helped his brother carry books. Then Tade went to class. Who is the story mainly about?",
+          "options": [
+            "Tade",
+            "The brother",
+            "The books"
+          ],
+          "correctAnswer": "Tade",
+          "explanation": "The story follows Tade's actions."
+        },
+        {
+          "key": "g3-eng-main-character-assignment-1",
+          "objectiveKey": "g3-eng-main-character-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Simi planted a seed and watered it every day. A shoot appeared. Who is the main character?",
+          "options": [
+            "The shoot",
+            "Simi",
+            "A farmer"
+          ],
+          "correctAnswer": "Simi",
+          "explanation": "Simi is the person whose actions the story follows."
+        },
+        {
+          "key": "g3-eng-main-character-assignment-2",
+          "objectiveKey": "g3-eng-main-character-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "A puppy searched for its toy, found it under a chair, and wagged its tail. What did the puppy find?",
+          "options": [
+            "A chair",
+            "Its toy",
+            "A shoe"
+          ],
+          "correctAnswer": "Its toy",
+          "explanation": "The story says the puppy found its toy."
+        },
+        {
+          "key": "g3-eng-main-character-assignment-3",
+          "objectiveKey": "g3-eng-main-character-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Musa carried a basket to market and returned home with tomatoes. Who does the story follow?",
+          "options": [
+            "The seller",
+            "The basket",
+            "Musa"
+          ],
+          "correctAnswer": "Musa",
+          "explanation": "Musa carries the basket and returns home."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Read a brief original story aloud and identify who the story follows.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g3-eng-main-idea",
+      "grade": "grade_3",
+      "subject": "english",
+      "sequence": 2,
+      "title": "Finding the main idea",
+      "shortExplanation": "The main idea is what a short passage is mostly about. Details tell us more about that idea.",
+      "prerequisiteKeys": [
+        "g3-eng-main-character"
+      ],
+      "objectives": [
+        {
+          "key": "g3-eng-main-idea-o1",
+          "description": "Identify the main idea of a short passage."
+        },
+        {
+          "key": "g3-eng-main-idea-o2",
+          "description": "Distinguish a supporting detail from the main idea."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g3-eng-main-idea-practice-1",
+          "objectiveKey": "g3-eng-main-idea-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Amina waters her plants. She removes dry leaves and places them in sunlight. What is this mainly about?",
+          "options": [
+            "Cooking rice",
+            "Caring for plants",
+            "Playing football"
+          ],
+          "correctAnswer": "Caring for plants",
+          "explanation": "All of the details describe caring for plants."
+        },
+        {
+          "key": "g3-eng-main-idea-practice-2",
+          "objectiveKey": "g3-eng-main-idea-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Rain fell all morning. Puddles formed and people used umbrellas. Which detail supports the idea of rainy weather?",
+          "options": [
+            "People used umbrellas.",
+            "The sun was hot.",
+            "The road was dry."
+          ],
+          "correctAnswer": "People used umbrellas.",
+          "explanation": "Umbrellas are used in the story because of rain."
+        },
+        {
+          "key": "g3-eng-main-idea-practice-3",
+          "objectiveKey": "g3-eng-main-idea-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "We wash our hands before eating and after playing. What is the main idea?",
+          "options": [
+            "Buying food",
+            "Keeping hands clean",
+            "Playing games"
+          ],
+          "correctAnswer": "Keeping hands clean",
+          "explanation": "Both details are about handwashing."
+        },
+        {
+          "key": "g3-eng-main-idea-assignment-1",
+          "objectiveKey": "g3-eng-main-idea-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "The library has many books. Children borrow stories and read quietly. What is the passage mainly about?",
+          "options": [
+            "Visiting a market",
+            "Using a library",
+            "Running a race"
+          ],
+          "correctAnswer": "Using a library",
+          "explanation": "The details describe books and reading at the library."
+        },
+        {
+          "key": "g3-eng-main-idea-assignment-2",
+          "objectiveKey": "g3-eng-main-idea-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Our classroom stays tidy when we put books away and sweep the floor. Which is a supporting detail?",
+          "options": [
+            "We sweep the floor.",
+            "We swim in a river.",
+            "We grow maize."
+          ],
+          "correctAnswer": "We sweep the floor.",
+          "explanation": "Sweeping helps keep the classroom tidy."
+        },
+        {
+          "key": "g3-eng-main-idea-assignment-3",
+          "objectiveKey": "g3-eng-main-idea-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "A family sorts paper, bottles and cans into separate bins. What is this mainly about?",
+          "options": [
+            "Eating dinner",
+            "Sorting waste",
+            "Learning music"
+          ],
+          "correctAnswer": "Sorting waste",
+          "explanation": "The details describe separating different waste materials."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Read short nonfiction paragraphs about familiar topics and select the central idea.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g3-eng-pronouns",
+      "grade": "grade_3",
+      "subject": "english",
+      "sequence": 3,
+      "title": "Nouns and pronouns",
+      "shortExplanation": "A pronoun can take the place of a noun. I, you, he, she, it, we and they help us avoid repeating the same words.",
+      "prerequisiteKeys": [
+        "g3-eng-main-idea"
+      ],
+      "objectives": [
+        {
+          "key": "g3-eng-pronouns-o1",
+          "description": "Identify a suitable subject pronoun for a stated person or thing."
+        },
+        {
+          "key": "g3-eng-pronouns-o2",
+          "description": "Replace a repeated noun with a pronoun in a short sentence."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g3-eng-pronouns-practice-1",
+          "objectiveKey": "g3-eng-pronouns-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Amina is a girl. ___ reads every day.",
+          "options": [
+            "He",
+            "She",
+            "They"
+          ],
+          "correctAnswer": "She",
+          "explanation": "She replaces Amina in this sentence."
+        },
+        {
+          "key": "g3-eng-pronouns-practice-2",
+          "objectiveKey": "g3-eng-pronouns-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "The box is red. ___ is on the shelf.",
+          "options": [
+            "We",
+            "It",
+            "They"
+          ],
+          "correctAnswer": "It",
+          "explanation": "It replaces the box."
+        },
+        {
+          "key": "g3-eng-pronouns-practice-3",
+          "objectiveKey": "g3-eng-pronouns-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Tola and I are classmates. ___ learn together.",
+          "options": [
+            "We",
+            "He",
+            "It"
+          ],
+          "correctAnswer": "We",
+          "explanation": "We includes Tola and the speaker."
+        },
+        {
+          "key": "g3-eng-pronouns-assignment-1",
+          "objectiveKey": "g3-eng-pronouns-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Emeka is a boy. ___ rides a bicycle.",
+          "options": [
+            "He",
+            "She",
+            "It"
+          ],
+          "correctAnswer": "He",
+          "explanation": "He replaces Emeka in this sentence."
+        },
+        {
+          "key": "g3-eng-pronouns-assignment-2",
+          "objectiveKey": "g3-eng-pronouns-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "The birds are singing. ___ are in a tree.",
+          "options": [
+            "It",
+            "They",
+            "She"
+          ],
+          "correctAnswer": "They",
+          "explanation": "They replaces the plural noun birds."
+        },
+        {
+          "key": "g3-eng-pronouns-assignment-3",
+          "objectiveKey": "g3-eng-pronouns-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "tap_to_match",
+          "prompt": "Match each noun phrase to a pronoun.",
+          "options": [
+            {
+              "left": "the chair",
+              "right": "it"
+            },
+            {
+              "left": "you and I",
+              "right": "we"
+            },
+            {
+              "left": "the children",
+              "right": "they"
+            }
+          ],
+          "correctAnswer": "[{\"left\":\"the chair\",\"right\":\"it\"},{\"left\":\"you and I\",\"right\":\"we\"},{\"left\":\"the children\",\"right\":\"they\"}]",
+          "explanation": "Use it for a thing, we for a group including the speaker, and they for others."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Show noun-to-pronoun substitutions in simple sentences; include people, objects and groups.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g3-eng-past-tense",
+      "grade": "grade_3",
+      "subject": "english",
+      "sequence": 4,
+      "title": "Actions in the present and past",
+      "shortExplanation": "Verbs can tell when something happens. Many past actions add ed to the verb. Some common verbs change in other ways.",
+      "prerequisiteKeys": [
+        "g3-eng-pronouns"
+      ],
+      "objectives": [
+        {
+          "key": "g3-eng-past-tense-o1",
+          "description": "Recognise present and past action forms in clear time contexts."
+        },
+        {
+          "key": "g3-eng-past-tense-o2",
+          "description": "Choose the correct past form of familiar verbs."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g3-eng-past-tense-practice-1",
+          "objectiveKey": "g3-eng-past-tense-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Yesterday I ___ to the gate.",
+          "options": [
+            "walk",
+            "walked",
+            "walking"
+          ],
+          "correctAnswer": "walked",
+          "explanation": "Yesterday tells us the action happened in the past."
+        },
+        {
+          "key": "g3-eng-past-tense-practice-2",
+          "objectiveKey": "g3-eng-past-tense-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Every day we ___ our classroom.",
+          "options": [
+            "clean",
+            "cleaned",
+            "cleaning"
+          ],
+          "correctAnswer": "clean",
+          "explanation": "Every day we clean describes a usual action."
+        },
+        {
+          "key": "g3-eng-past-tense-practice-3",
+          "objectiveKey": "g3-eng-past-tense-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose the past form of go.",
+          "options": [
+            "goed",
+            "going",
+            "went"
+          ],
+          "correctAnswer": "went",
+          "explanation": "Went is the past form of go."
+        },
+        {
+          "key": "g3-eng-past-tense-assignment-1",
+          "objectiveKey": "g3-eng-past-tense-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Yesterday Ada ___ her hands.",
+          "options": [
+            "wash",
+            "washed",
+            "washing"
+          ],
+          "correctAnswer": "washed",
+          "explanation": "Washed is the past action."
+        },
+        {
+          "key": "g3-eng-past-tense-assignment-2",
+          "objectiveKey": "g3-eng-past-tense-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Every morning I ___ my teeth.",
+          "options": [
+            "brush",
+            "brushed",
+            "brushing"
+          ],
+          "correctAnswer": "brush",
+          "explanation": "Brush is used for the usual present action."
+        },
+        {
+          "key": "g3-eng-past-tense-assignment-3",
+          "objectiveKey": "g3-eng-past-tense-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose the past form of see.",
+          "options": [
+            "saw",
+            "seed",
+            "seeing"
+          ],
+          "correctAnswer": "saw",
+          "explanation": "Saw is the past form of see."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Contrast today/yesterday sentences with common regular forms and a few simple irregular forms.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    },
+    {
+      "key": "g3-eng-punctuation",
+      "grade": "grade_3",
+      "subject": "english",
+      "sequence": 5,
+      "title": "Capital letters and sentence endings",
+      "shortExplanation": "Start a sentence with a capital letter and use capitals for names. End a statement with a full stop and a direct question with a question mark.",
+      "prerequisiteKeys": [
+        "g3-eng-past-tense"
+      ],
+      "objectives": [
+        {
+          "key": "g3-eng-punctuation-o1",
+          "description": "Choose correct capital letters at sentence starts and names."
+        },
+        {
+          "key": "g3-eng-punctuation-o2",
+          "description": "Choose a full stop for statements and a question mark for questions."
+        }
+      ],
+      "questions": [
+        {
+          "key": "g3-eng-punctuation-practice-1",
+          "objectiveKey": "g3-eng-punctuation-o1",
+          "isAssignment": false,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which statement starts with a capital letter and ends with a full stop?",
+          "options": [
+            "the goat is small?",
+            "The goat is small.",
+            "a goat is tiny."
+          ],
+          "correctAnswer": "The goat is small.",
+          "explanation": "A statement starts with a capital letter and ends with a full stop."
+        },
+        {
+          "key": "g3-eng-punctuation-practice-2",
+          "objectiveKey": "g3-eng-punctuation-o2",
+          "isAssignment": false,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which ending belongs here: Where is my bag__",
+          "options": [
+            ".",
+            "?",
+            ","
+          ],
+          "correctAnswer": "?",
+          "explanation": "A direct question needs a question mark."
+        },
+        {
+          "key": "g3-eng-punctuation-practice-3",
+          "objectiveKey": "g3-eng-punctuation-o1",
+          "isAssignment": false,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "In 'we went to lagos', which word is a place name that needs a capital letter?",
+          "options": [
+            "we",
+            "went",
+            "lagos"
+          ],
+          "correctAnswer": "lagos",
+          "explanation": "Lagos is a place name, so write it with a capital L."
+        },
+        {
+          "key": "g3-eng-punctuation-assignment-1",
+          "objectiveKey": "g3-eng-punctuation-o1",
+          "isAssignment": true,
+          "orderIndex": 1,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Which statement correctly uses a capital name and a full stop?",
+          "options": [
+            "ada likes books?",
+            "Ada likes books.",
+            "tola likes pens."
+          ],
+          "correctAnswer": "Ada likes books.",
+          "explanation": "A person's name begins with a capital letter and this statement ends with a full stop."
+        },
+        {
+          "key": "g3-eng-punctuation-assignment-2",
+          "objectiveKey": "g3-eng-punctuation-o2",
+          "isAssignment": true,
+          "orderIndex": 2,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose the correct ending: What is your name__",
+          "options": [
+            "?",
+            ".",
+            ","
+          ],
+          "correctAnswer": "?",
+          "explanation": "It is a direct question and ends with a question mark."
+        },
+        {
+          "key": "g3-eng-punctuation-assignment-3",
+          "objectiveKey": "g3-eng-punctuation-o1",
+          "isAssignment": true,
+          "orderIndex": 3,
+          "status": "draft",
+          "type": "multiple_choice",
+          "prompt": "Choose the correctly written statement.",
+          "options": [
+            "the cup is empty.",
+            "The cup is full?",
+            "The cup is full."
+          ],
+          "correctAnswer": "The cup is full.",
+          "explanation": "Use an initial capital and a full stop for a statement."
+        }
+      ],
+      "reviewStatus": "educator_review_required",
+      "mediaReview": {
+        "brief": "Correct short original statements and questions with large, clearly visible punctuation.",
+        "primary": null,
+        "backup": null,
+        "status": "human_review_required"
+      },
+      "publicationStatus": "draft_only"
+    }
+  ]
+}

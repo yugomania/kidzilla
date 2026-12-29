@@ -6,6 +6,7 @@ function createWorkingLevelMockSupabase(workingLevel: string | null) {
   const queriedLevelCodes: string[] = [];
 
   const supabase = {
+    rpc: async () => ({data:true,error:null}),
     from(table: string) {
       if (table === "child_subject_levels") {
         return {
@@ -47,73 +48,15 @@ function createWorkingLevelMockSupabase(workingLevel: string | null) {
         };
       }
 
-      if (table === "strands") {
-        return {
-          select: () => ({
-            eq: () => ({
-              order: async () => ({
-                data: [{ id: "strand-1", title: "Strand 1", order_index: 1 }],
-                error: null,
-              }),
-            }),
-          }),
-        };
-      }
-
-      if (table === "topics") {
-        return {
-          select: () => ({
-            in: () => ({
-              order: async () => ({
-                data: [
-                  {
-                    id: "topic-1",
-                    strand_id: "strand-1",
-                    title: "Grade 2 Topic",
-                    description: "Working level topic",
-                    order_index: 1,
-                  },
-                ],
-                error: null,
-              }),
-            }),
-          }),
-        };
-      }
-
-      if (table === "lessons") {
-        return {
-          select: () => ({
-            in: () => ({
-              order: async () => ({
-                data: [
-                  {
-                    id: "lesson-g2",
-                    topic_id: "topic-1",
-                    title: "Place Value (Working Level Grade 2)",
-                    short_explanation: "Tens and ones",
-                    order_index: 1,
-                    is_sample: true,
-                  },
-                ],
-                error: null,
-              }),
-            }),
-          }),
-        };
-      }
-
-      if (table === "lesson_resources") {
-        return {
-          select: () => ({
-            in: () => ({
-              eq: async () => ({
-                data: [{ lesson_id: "lesson-g2", duration_seconds: 240 }],
-                error: null,
-              }),
-            }),
-          }),
-        };
+      const pages:Record<string,unknown[]> = {
+        strands:[{id:"strand-1",title:"Strand 1",order_index:1}],
+        topics:[{id:"topic-1",strand_id:"strand-1",title:"Grade 2 Topic",description:"Working level topic",order_index:1}],
+        lessons:[{id:"lesson-g2",topic_id:"topic-1",title:"Place Value (Working Level Grade 2)",short_explanation:"Tens and ones",order_index:1,is_sample:true}],
+        lesson_resources:[{id:"resource-1",lesson_id:"lesson-g2",duration_seconds:240,rank:1}],
+      };
+      if(table in pages){
+        const chain={select:()=>chain,eq:()=>chain,in:()=>chain,order:()=>chain,range:async(from:number,to:number)=>({data:pages[table].slice(from,to+1),count:pages[table].length,error:null})};
+        return chain;
       }
 
       return {};
@@ -139,6 +82,11 @@ describe("Curriculum Module - Working Level Resolution", () => {
     expect(queriedLevelCodes).toEqual(["grade_2"]);
     expect(result.topics).toHaveLength(1);
     expect(result.topics[0].lessons[0].id).toBe("lesson-g2");
+  });
+
+  it("does not fall back to school grade after a working-level query error",async()=>{
+    const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:null,error:{message:"outage"}})};
+    await expect(resolveSubjectWorkingLevel({from:()=>q} as unknown as SupabaseClient,"synthetic","english","grade_3")).rejects.toThrow("Working level unavailable");
   });
 
   it("falls back to school grade only when no child_subject_levels row exists", async () => {

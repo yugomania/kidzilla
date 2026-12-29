@@ -2,8 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireAdminApiClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
 import { parseTapToMatchPairs, type QuestionType } from "@/modules/assessment";
 
-export async function GET() {
-  const auth = await requireAdminApiClient();
+export async function GET(request: NextRequest) {
+  const auth = await requireAdminApiClient(request);
   if (!auth.ok) return auth.response;
 
   try {
@@ -22,11 +22,16 @@ export async function GET() {
         .order("order_index", { ascending: true }),
     ]);
 
+    if (questionsRes.error || lessonsRes.error || objectivesRes.error) {
+      return NextResponse.json({ error: "Question queue unavailable. Please try again." },
+        { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+
     return NextResponse.json({
       questions: questionsRes.data ?? [],
       lessons: lessonsRes.data ?? [],
       objectives: objectivesRes.data ?? [],
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return NextResponse.json({ error: sanitizeServerError(err) }, { status: 500 });
   }

@@ -1,9 +1,9 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { getQuotaStatus, isSeededPlaceholderYoutubeId } from "@/modules/content";
 import { requireAdminApiClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
 
-export async function GET() {
-  const auth = await requireAdminApiClient();
+export async function GET(request: NextRequest) {
+  const auth = await requireAdminApiClient(request);
   if (!auth.ok) return auth.response;
 
   try {
@@ -27,6 +27,11 @@ export async function GET() {
         .order("created_at", { ascending: false }),
     ]);
 
+    if (lessonsRes.error || candidatesRes.error || resourcesRes.error || channelsRes.error) {
+      return NextResponse.json({ error: "Content queue unavailable. Please try again." },
+        { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+
     const enrichedResources = (resourcesRes.data ?? []).map((r) => ({
       ...r,
       isPlaceholder: r.candidate_id === null && isSeededPlaceholderYoutubeId(r.primary_youtube_id),
@@ -38,7 +43,7 @@ export async function GET() {
       candidates: candidatesRes.data ?? [],
       resources: enrichedResources,
       trustedChannels: channelsRes.data ?? [],
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return NextResponse.json({ error: sanitizeServerError(err) }, { status: 500 });
   }

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { requireAdminApiClient, sanitizeServerError } from "@/lib/supabase/admin-auth";
+import { requireAdminApiClient, sanitizeServerError, createServiceRoleClient } from "@/lib/supabase/admin-auth";
 import { rebuildAllChildProjections } from "@/modules/analytics";
 
 export async function POST(request: NextRequest) {
@@ -17,8 +17,10 @@ export async function POST(request: NextRequest) {
       // Empty body rebuilds projections for all children
     }
 
+    const service = createServiceRoleClient();
+    if (!service) return NextResponse.json({ error: "Projection service unavailable." }, { status: 503 });
     const result = await rebuildAllChildProjections({
-      supabase: auth.supabase,
+      supabase: service,
       childIds,
     });
 

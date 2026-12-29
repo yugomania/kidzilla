@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient as createSupabaseServiceClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import {LEARNER_SESSION_COOKIE} from "@/lib/supabase/learner-credential";
 import type { Database } from "@/types/database.types";
 
 export const ACTIVE_CHILD_COOKIE = "kidhubby_active_child_id";
@@ -14,6 +15,7 @@ export function getActiveChildCookieOptions(maxAge?: number) {
     sameSite: "lax" as const,
     path: "/",
     ...(maxAge !== undefined ? { maxAge } : {}),
+    ...(maxAge===0?{expires:new Date(0)}:{}),
   };
 }
 
@@ -28,6 +30,8 @@ export function sanitizeServerError(err: unknown): string {
     process.env.GEMINI_API_KEY,
     process.env.OPENAI_API_KEY,
     process.env.HUGGINGFACE_API_KEY,
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.CRON_SECRET,
   ];
   for (const key of secretValues) {
     if (key && key.length > 0) {
@@ -81,11 +85,11 @@ export async function requireUnlockedParentClient(request?: NextRequest): Promis
   | { ok: true; supabase: SupabaseClient<Database>; userId: string }
   | { ok: false; response: NextResponse }
 > {
-  let activeChildId = request?.cookies.get(ACTIVE_CHILD_COOKIE)?.value;
+  let activeChildId = request?.cookies.get(LEARNER_SESSION_COOKIE)?.value||request?.cookies.get(ACTIVE_CHILD_COOKIE)?.value;
   if (activeChildId === undefined) {
     try {
       const cookieStore = await cookies();
-      activeChildId = cookieStore.get(ACTIVE_CHILD_COOKIE)?.value;
+      activeChildId = cookieStore.get(LEARNER_SESSION_COOKIE)?.value||cookieStore.get(ACTIVE_CHILD_COOKIE)?.value;
     } catch {
       activeChildId = undefined;
     }
@@ -113,6 +117,10 @@ export async function requireUnlockedParentClient(request?: NextRequest): Promis
     };
   }
 
+  // A copied old parent JWT must not reach server service-role actions just
+  // because the learner cookie is missing or cleared.
+  const {data:permitted,error:lockError}=await supabase.rpc("parent_session_data_access_allowed");
+  if(lockError||permitted!==true)return {ok:false,response:NextResponse.json({error:"Parent session is locked or unavailable. Sign in again."},{status:403})};
   return { ok: true, supabase, userId: user.id };
 }
 

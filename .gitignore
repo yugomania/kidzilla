@@ -28,3 +28,14 @@ dist/
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local browser verification artifacts
+browser-results/
+
+# Adult model review material: private, never commit.
+/adult-eval-private/
+*.private.json
+*.private.md
+
+# Legacy synthetic evaluation reports generated locally.
+/eval/private-local/

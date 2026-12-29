@@ -12,14 +12,16 @@
     "test:rls": "vitest run tests/rls.test.ts",
     "tutor:eval": "vite-node -c vitest.config.ts scripts/tutor-eval.ts",
     "secret:scan": "node scripts/secret-scan.mjs",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "rag:eval": "vite-node -c vitest.config.ts scripts/rag-eval.ts",
+    "tutor:adult-eval": "vite-node -c vitest.config.ts scripts/adult-tutor-eval.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.49.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.475.0",
-    "next": "15.1.7",
+    "next": "15.5.31",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "server-only": "^0.0.1",
@@ -31,12 +33,23 @@
     "@types/react-dom": "^19.0.4",
     "autoprefixer": "^10.4.20",
     "eslint": "^9.20.1",
-    "eslint-config-next": "15.1.7",
+    "eslint-config-next": "15.5.31",
+    "playwright": "1.58.2",
     "postcss": "^8.5.2",
     "prettier": "^3.5.1",
     "supabase": "^3.4.0",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",
-    "vitest": "^3.0.6"
+    "vite-node": "3.2.4",
+    "vitest": "4.1.12"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "8.5.35"
+    },
+    "cross-spawn": "7.1.1",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.10"
+    }
   }
 }

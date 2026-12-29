@@ -1,0 +1,196 @@
+.shell {
+  background: var(--kz-cream);
+  min-height: 100vh;
+  width: 100%;
+  color: var(--kz-ink);
+}
+.content {
+  width: min(100%, 1100px);
+  margin-inline: auto;
+  padding: clamp(12px, 3vw, 28px);
+  display: grid;
+  gap: 22px;
+}
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  align-items: center;
+  padding: clamp(18px, 4vw, 36px);
+  gap: 18px;
+  background: var(--kz-lavender);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-lg);
+  box-shadow: var(--kz-shadow-soft);
+  overflow: hidden;
+}
+.eyebrow, .heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--kz-deep-purple);
+}
+.hero h1 {
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.18;
+  margin-block: 12px;
+  color: var(--kz-deep-purple);
+  overflow-wrap: anywhere;
+}
+.hero p, .collection p, .nextCard p, .stateCard p {
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--kz-ink-soft);
+}
+.heroActions { margin-top: 18px; }
+.heroMascot { width: 100%; height: auto; max-width: 150px; justify-self: end; }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.metric {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 16px;
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-md);
+  box-shadow: var(--kz-shadow-soft);
+}
+.metricIcon, .stickerArt {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--kz-deep-purple);
+  border-radius: var(--kz-radius-sm);
+  background: var(--kz-lavender);
+}
+.metricIcon { width: 48px; height: 48px; }
+.metricIcon[data-tone="gold"], .stickerArt[data-tone="gold"] { background: var(--kz-gold-tint); color: var(--kz-ink); }
+.metricIcon[data-tone="green"], .stickerArt[data-tone="green"] { background: var(--kz-forest-tint); }
+.metricIcon[data-tone="teal"], .stickerArt[data-tone="teal"] { background: var(--kz-teal-tint); }
+.metric p { color: var(--kz-ink-soft); font-size: 16px; line-height: 1.4; }
+.metric strong { display: block; font-family: var(--font-fredoka), system-ui, sans-serif; font-size: 24px; line-height: 1.3; overflow-wrap: anywhere; }
+.collection {
+  background: var(--kz-paper);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-lg);
+  padding: clamp(16px, 3vw, 28px);
+  box-shadow: var(--kz-shadow-soft);
+}
+.sectionHeading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.collection h2, .nextCard h2, .stateCard h1 { font-size: 26px; line-height: 1.25; color: var(--kz-deep-purple); margin-bottom: 6px; }
+.collectionProgress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(100%, 230px);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--kz-deep-purple);
+}
+.collectionProgress progress {
+  appearance: none;
+  height: 12px;
+  width: 100%;
+  color: var(--kz-purple);
+  background: var(--kz-lavender);
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.collectionProgress progress::-webkit-progress-bar { background: var(--kz-lavender); border-radius: 999px; }
+.collectionProgress progress::-webkit-progress-value { background: var(--kz-purple); border-radius: 999px; }
+.collectionProgress progress::-moz-progress-bar { background: var(--kz-purple); border-radius: 999px; }
+.stickerGrid {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.sticker {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  background: var(--kz-cream);
+  border: 2px solid var(--kz-lavender-border);
+  border-radius: var(--kz-radius-md);
+}
+.sticker[data-earned="true"] { border-color: var(--kz-gold); background: var(--kz-paper); }
+.stickerTop { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.stickerArt { width: 72px; height: 72px; border: 2px solid var(--kz-lavender-border); }
+.stickerArt[data-tone="locked"] { background: var(--kz-paper); color: var(--kz-ink-soft); }
+.status, .bonus {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--kz-lavender);
+  color: var(--kz-deep-purple);
+}
+.status[data-earned="true"] { background: var(--kz-forest-tint); color: var(--kz-ink); }
+.sticker h3 { font-size: 22px; line-height: 1.25; color: var(--kz-deep-purple); overflow-wrap: anywhere; }
+.sticker p { flex: 1; }
+.bonus { background: var(--kz-gold-tint); color: var(--kz-ink); }
+.nextCard, .stateCard {
+  padding: clamp(18px, 3vw, 28px);
+  border-radius: var(--kz-radius-lg);
+  border: 2px solid var(--kz-lavender-border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--kz-forest-tint);
+}
+.nextCard > div { flex: 1 1 330px; }
+.primaryLink, .secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  max-width: 100%;
+  padding: 12px 20px;
+  border-radius: var(--kz-radius-md);
+  font-family: var(--font-fredoka), system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  text-align: center;
+  background: var(--kz-purple);
+  color: var(--kz-paper);
+  border: 2px solid var(--kz-deep-purple);
+}
+.primaryLink:hover { background: var(--kz-deep-purple); }
+.secondaryLink { background: var(--kz-paper); color: var(--kz-deep-purple); border-color: var(--kz-lavender-border); }
+.secondaryLink:hover { background: var(--kz-lavender); }
+.stateCard { flex-direction: column; text-align: center; background: var(--kz-paper); }
+.stateCard h1 { text-align: center; }
+.stateMascot { width: 100px; height: auto; }
+.footer { padding: 12px; text-align: center; font-size: 16px; color: var(--kz-ink-soft); }
+@media (max-width: 950px) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .heroMascot { max-width: 100px; justify-self: center; }
+  .metrics, .stickerGrid { grid-template-columns: minmax(0, 1fr); }
+  .primaryLink, .secondaryLink { width: 100%; }
+}

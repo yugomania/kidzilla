@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { checkParentCurrentConsent } from "@/modules/identity";
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -45,14 +46,9 @@ export async function GET(request: NextRequest) {
     { onConflict: "id", ignoreDuplicates: true }
   );
 
-  const { data: consent } = await supabase
-    .from("consents")
-    .select("id")
-    .eq("parent_id", user.id)
-    .limit(1)
-    .maybeSingle();
+  const consentEval = await checkParentCurrentConsent(supabase, user.id);
 
-  if (consent) {
+  if (consentEval.hasCurrentConsent) {
     return NextResponse.redirect(`${origin}/family`);
   }
 

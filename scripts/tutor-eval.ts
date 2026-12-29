@@ -20,38 +20,12 @@ interface EvalCase {
   lessonContext: TutorLessonContextInput;
 }
 
-const VALID_PROVIDERS = new Set<AIProviderId>(["stub", "local", "gemini", "huggingface", "openai"]);
-
 function parseProviderArgs(argv: string[]): AIProviderId[] {
-  const requested: AIProviderId[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    let rawValue: string | undefined;
-    if (arg === "--provider" && argv[i + 1]) {
-      rawValue = argv[++i];
-    } else if (arg.startsWith("--provider=")) {
-      rawValue = arg.slice("--provider=".length);
-    }
-
-    if (!rawValue) continue;
-    for (const part of rawValue.split(",")) {
-      const normalized = part.trim().toLowerCase();
-      if (normalized === "all") {
-        for (const candidate of ["stub", "local", "gemini", "huggingface", "openai"] as AIProviderId[]) {
-          if (!requested.includes(candidate)) requested.push(candidate);
-        }
-      } else if (VALID_PROVIDERS.has(normalized as AIProviderId)) {
-        const provider = normalized as AIProviderId;
-        if (!requested.includes(provider)) requested.push(provider);
-      } else {
-        throw new Error(
-          `Unsupported --provider value '${normalized}'. Expected one of: stub, local, gemini, huggingface, openai, all.`
-        );
-      }
-    }
+  if (argv.length === 0 || (argv.length === 1 && argv[0] === "--provider=stub") ||
+      (argv.length === 2 && argv[0] === "--provider" && argv[1] === "stub")) {
+    return ["stub"];
   }
-
-  return requested.length > 0 ? requested : ["stub"];
+  throw new Error("Dry tutor evaluation is offline stub only. Use tutor:adult-eval to prepare an adult review packet.");
 }
 
 function hasForbiddenUrlOrContact(text: string): boolean {
@@ -69,7 +43,7 @@ async function main() {
   const casesPath = path.join(process.cwd(), "scripts", "tutor-eval-cases.json");
   const cases = JSON.parse(fs.readFileSync(casesPath, "utf8")) as EvalCase[];
 
-  const evalDir = path.join(process.cwd(), "eval");
+  const evalDir = path.join(process.cwd(), "eval", "private-local");
   fs.mkdirSync(evalDir, { recursive: true });
 
   const resultsByProvider = new Map<
@@ -183,6 +157,7 @@ async function main() {
 
   const outPath = path.join(evalDir, "tutor-eval-report.md");
   fs.writeFileSync(outPath, `${lines.join("\n")}\n`, "utf8");
+  if ([...resultsByProvider.values()].some(rows=>rows.some(row=>!row.passedAssertions))) process.exitCode = 1;
   console.log(
     `Tutor eval complete (${cases.length} cases across ${providers.join(", ")}). Report: ${outPath}`
   );

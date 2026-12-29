@@ -163,15 +163,64 @@ export interface LearningEventSnapshot {
 export interface AttemptSnapshot {
   question_id: string;
   is_correct: boolean;
+  attempted_at?: string;
   created_at?: string;
 }
 
 export interface ResumableLessonState {
+  runId: string | null;
   currentStep: LessonStep;
   answeredQuestionIds: Set<string>;
   assignmentScore: number;
   currentQuestionIndex: number;
   eventsRecordedCount: number;
+  runStartAt: string | null;
+  currentRunAttempts: AttemptSnapshot[];
+}
+
+export interface AssignmentRunEvaluation {
+  complete: boolean;
+  missingQuestionIds: string[];
+  score: number;
+  total: number;
+}
+
+/**
+ * Pure helper evaluating an assignment strictly from verified attempts recorded
+ * during the current lesson run. For each assignment question, only the FIRST
+ * chronological attempt counts toward the score so resubmissions cannot inflate it.
+ */
+export function evaluateCurrentRunAssignment(params: {
+  currentRunAttempts: ReadonlyArray<AttemptSnapshot>;
+  assignmentQuestionIds: ReadonlyArray<string>;
+}): AssignmentRunEvaluation {
+  const uniqueIds = Array.from(new Set(params.assignmentQuestionIds));
+  const firstAttemptByQuestion = new Map<string, AttemptSnapshot>();
+
+  for (const attempt of params.currentRunAttempts) {
+    if (!firstAttemptByQuestion.has(attempt.question_id)) {
+      firstAttemptByQuestion.set(attempt.question_id, attempt);
+    }
+  }
+
+  const missingQuestionIds: string[] = [];
+  let score = 0;
+
+  for (const qId of uniqueIds) {
+    const attempt = firstAttemptByQuestion.get(qId);
+    if (!attempt) {
+      missingQuestionIds.push(qId);
+    } else if (attempt.is_correct) {
+      score += 1;
+    }
+  }
+
+  return {
+    complete: missingQuestionIds.length === 0,
+    missingQuestionIds,
+    score,
+    total: uniqueIds.length,
+  };
 }
 
 /**
@@ -186,11 +235,14 @@ export function deriveResumableLessonState(params: {
   assignmentQuestionIds: string[];
 }): ResumableLessonState {
   const emptyState: ResumableLessonState = {
+    runId: null,
     currentStep: "not_started",
     answeredQuestionIds: new Set<string>(),
     assignmentScore: 0,
     currentQuestionIndex: 0,
     eventsRecordedCount: 0,
+    runStartAt: null,
+    currentRunAttempts: [],
   };
 
   if (params.events.length === 0) return emptyState;
@@ -230,19 +282,18 @@ export function deriveResumableLessonState(params: {
     return emptyState;
   }
 
-  const runStartAt = runEvents[0]?.created_at;
+  const runStartAt = runEvents[0]?.created_at ?? null;
   const runAttempts = params.attempts.filter((a) => {
-    if (!runStartAt || !a.created_at) return true;
-    return a.created_at >= runStartAt;
+    const attemptTs = a.attempted_at ?? a.created_at;
+    if (!runStartAt || !attemptTs) return true;
+    return attemptTs >= runStartAt;
   });
 
   const answeredQuestionIds = new Set(runAttempts.map((a) => a.question_id));
-  const assignmentSet = new Set(params.assignmentQuestionIds);
-  const correctAssignmentIds = new Set(
-    runAttempts
-      .filter((a) => a.is_correct && assignmentSet.has(a.question_id))
-      .map((a) => a.question_id)
-  );
+  const assignmentEval = evaluateCurrentRunAssignment({
+    currentRunAttempts: runAttempts,
+    assignmentQuestionIds: params.assignmentQuestionIds,
+  });
 
   let currentQuestionIndex = 0;
   if (latestStep === "practising" && params.practiceQuestionIds.length > 0) {
@@ -260,16 +311,86 @@ export function deriveResumableLessonState(params: {
   }
 
   return {
+    runId: null,
     currentStep: latestStep,
     answeredQuestionIds,
-    assignmentScore: correctAssignmentIds.size,
+    assignmentScore: assignmentEval.score,
     currentQuestionIndex,
     eventsRecordedCount: runEvents.length + runAttempts.length,
+    runStartAt,
+    currentRunAttempts: runAttempts,
   };
 }
 
 /**
- * Loads existing learning_events and attempts for (childId, lessonId) to resume mid-lesson.
+ * Pure helper deriving resumable lesson state strictly from an active lesson_runs row
+ * and attempts scoped to that run_id. When activeRun is null or completed, returns a clean
+ * 'not_started' state (runId: null) so legacy incomplete sessions restart cleanly without
+ * fabricating run history or reusing historical attempts.
+ */
+export function deriveLessonStateFromActiveRun(params: {
+  activeRun: { id: string; current_step: LessonStep; started_at: string } | null;
+  runAttempts: AttemptSnapshot[];
+  practiceQuestionIds: string[];
+  assignmentQuestionIds: string[];
+  eventsRecordedCount?: number;
+}): ResumableLessonState {
+  if (
+    !params.activeRun ||
+    params.activeRun.current_step === "completed" ||
+    params.activeRun.current_step === "not_started"
+  ) {
+    return {
+      runId: null,
+      currentStep: "not_started",
+      answeredQuestionIds: new Set<string>(),
+      assignmentScore: 0,
+      currentQuestionIndex: 0,
+      eventsRecordedCount: 0,
+      runStartAt: null,
+      currentRunAttempts: [],
+    };
+  }
+
+  const latestStep = params.activeRun.current_step;
+  const answeredQuestionIds = new Set(params.runAttempts.map((a) => a.question_id));
+  const assignmentEval = evaluateCurrentRunAssignment({
+    currentRunAttempts: params.runAttempts,
+    assignmentQuestionIds: params.assignmentQuestionIds,
+  });
+
+  let currentQuestionIndex = 0;
+  if (latestStep === "practising" && params.practiceQuestionIds.length > 0) {
+    const firstUnanswered = params.practiceQuestionIds.findIndex(
+      (id) => !answeredQuestionIds.has(id)
+    );
+    currentQuestionIndex =
+      firstUnanswered === -1 ? params.practiceQuestionIds.length - 1 : firstUnanswered;
+  } else if (latestStep === "assignment" && params.assignmentQuestionIds.length > 0) {
+    const firstUnanswered = params.assignmentQuestionIds.findIndex(
+      (id) => !answeredQuestionIds.has(id)
+    );
+    currentQuestionIndex =
+      firstUnanswered === -1 ? params.assignmentQuestionIds.length - 1 : firstUnanswered;
+  }
+
+  return {
+    runId: params.activeRun.id,
+    currentStep: latestStep,
+    answeredQuestionIds,
+    assignmentScore: assignmentEval.score,
+    currentQuestionIndex,
+    eventsRecordedCount: params.eventsRecordedCount ?? params.runAttempts.length,
+    runStartAt: params.activeRun.started_at,
+    currentRunAttempts: params.runAttempts,
+  };
+}
+
+/**
+ * Strictly read-only loader for the active lesson_runs record and run-scoped attempts.
+ * Never creates a lesson run during page loads or refreshes.
+ * Legacy incomplete learning_events (run_id IS NULL) are preserved in Postgres untouched;
+ * without an active lesson_runs row, learners cleanly begin a fresh verified run.
  */
 export async function fetchLessonSessionProgress(
   supabase: SupabaseClient,
@@ -278,24 +399,38 @@ export async function fetchLessonSessionProgress(
   practiceQuestionIds: string[],
   assignmentQuestionIds: string[]
 ): Promise<ResumableLessonState> {
-  const [{ data: events }, { data: attempts }] = await Promise.all([
-    supabase
-      .from("learning_events")
-      .select("event_type, payload, created_at")
-      .eq("child_id", childId)
-      .eq("lesson_id", lessonId)
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("attempts")
-      .select("question_id, is_correct, created_at")
-      .eq("child_id", childId)
-      .eq("lesson_id", lessonId)
-      .order("created_at", { ascending: true }),
-  ]);
+  const { data: activeRun } = await supabase
+    .from("lesson_runs")
+    .select("id, current_step, started_at")
+    .eq("child_id", childId)
+    .eq("lesson_id", lessonId)
+    .eq("status", "active")
+    .maybeSingle();
 
-  return deriveResumableLessonState({
-    events: (events ?? []) as LearningEventSnapshot[],
-    attempts: (attempts ?? []) as AttemptSnapshot[],
+  if (!activeRun?.id) {
+    return deriveLessonStateFromActiveRun({
+      activeRun: null,
+      runAttempts: [],
+      practiceQuestionIds,
+      assignmentQuestionIds,
+    });
+  }
+
+  const { data: runAttempts } = await supabase
+    .from("attempts")
+    .select("question_id, is_correct, attempted_at")
+    .eq("child_id", childId)
+    .eq("lesson_id", lessonId)
+    .eq("run_id", activeRun.id)
+    .order("attempted_at", { ascending: true });
+
+  return deriveLessonStateFromActiveRun({
+    activeRun: {
+      id: activeRun.id as string,
+      current_step: activeRun.current_step as LessonStep,
+      started_at: activeRun.started_at as string,
+    },
+    runAttempts: (runAttempts ?? []) as AttemptSnapshot[],
     practiceQuestionIds,
     assignmentQuestionIds,
   });

@@ -1,95 +1,68 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
+import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import {
-  Button,
-  Card,
-  FeedbackBanner,
-  SpeakerButton,
-  StarCounter,
-} from "@/components/design";
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  CheckIcon,
-  PlayIcon,
-  StarIcon,
-} from "@/components/icons";
-import YouTubePlayer from "@/components/YouTubePlayer";
-import QuestionCard from "@/components/QuestionCard";
-import DailyLimitScreen from "@/components/DailyLimitScreen";
-import {
-  checkChildDailyTimeLimit,
-  DailyTimeLimitReachedError,
-  fetchLessonSessionProgress,
-  LESSON_STEP_SEQUENCE,
-  performLessonTransition,
-  type LessonStep,
-} from "@/modules/sessions";
-import { fetchLessonBundle, type LessonBundle } from "@/modules/curriculum";
-import { recordQuestionAttempt } from "@/modules/assessment";
-import { canAccessChildProfile, type ChildProfile } from "@/modules/identity";
-import {
-  completeLessonAndUpdateProjections,
-} from "@/modules/analytics";
-import {
-  computeStarsForAssignment,
-  type RewardSummary,
-} from "@/modules/rewards";
-import { createClient } from "@/lib/supabase/client";
+import LessonPlayerView, {
+  type LessonPlayerViewState,
+  type NextRecommendedLessonSummary,
+} from "@/components/LessonPlayerView";
+import type { AnswerSubmissionResult } from "@/components/QuestionCard";
+import type { LessonBundle } from "@/modules/curriculum";
+import type { ChildProfile } from "@/modules/identity";
+import type { RewardSummary } from "@/modules/rewards";
+import type { LessonStep } from "@/modules/sessions";
 import type { GradeLevel } from "@/types/database.types";
-
-const STEP_LABELS: Record<LessonStep, { title: string; stepNumber: number }> = {
-  not_started: { title: "Lesson Preview", stepNumber: 1 },
-  watching: { title: "Watch Video", stepNumber: 2 },
-  explained: { title: "Lesson Key", stepNumber: 3 },
-  practising: { title: "Practice", stepNumber: 4 },
-  assignment: { title: "Assignment", stepNumber: 5 },
-  completed: { title: "Lesson Complete", stepNumber: 6 },
-};
 
 export default function LessonPlayerPage() {
   const params = useParams();
   const router = useRouter();
   const lessonId = (params.lessonId as string) || "";
 
+  const [viewState, setViewState] = useState<LessonPlayerViewState>("loading");
   const [activeChild, setActiveChild] = useState<ChildProfile | null>(null);
   const [lesson, setLesson] = useState<LessonBundle | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [runId, setRunId] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState<LessonStep>("not_started");
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answeredQuestionIds, setAnsweredQuestionIds] = useState<Set<string>>(new Set());
   const [assignmentScore, setAssignmentScore] = useState(0);
-  const [dailyLimitBlocked, setDailyLimitBlocked] = useState(false);
-  const [limitReachedAfterQuestion, setLimitReachedAfterQuestion] = useState(false);
   const [rewardSummary, setRewardSummary] = useState<RewardSummary | null>(null);
+  const [nextRecommendedLesson, setNextRecommendedLesson] =
+    useState<NextRecommendedLessonSummary | null>(null);
+  const [isResumedSession, setIsResumedSession] = useState(false);
+  const [limitReachedAfterQuestion, setLimitReachedAfterQuestion] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
+  const [syncPending, setSyncPending] = useState(false);
+  const [isRetryingSync, setIsRetryingSync] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [denialMessage, setDenialMessage] = useState<string | null>(null);
+  const [consentRequiredVersion, setConsentRequiredVersion] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function loadPlayerData() {
-      setIsLoading(true);
-      setErrorMsg(null);
-      const supabase = createClient();
+  const loadPlayerData = useCallback(async () => {
+    setViewState("loading");
+    setErrorMsg(null);
+    setDenialMessage(null);
+    setConsentRequiredVersion(null);
+    setSyncPending(false);
+    setRewardSummary(null);
+    setLimitReachedAfterQuestion(false);
 
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+    try {
+      const res = await fetch(`/api/child/lessons/${encodeURIComponent(lessonId)}`, {
+        cache: "no-store",
+      });
 
-      if (!user) {
+      if (res.status === 401) {
         router.replace("/auth/login");
         return;
       }
 
-      const activeRes = await fetch("/api/child/active-child", { cache: "no-store" });
-      if (!activeRes.ok) {
-        router.replace("/family");
-        return;
-      }
-
-      const { child: childRow } = (await activeRes.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+        requiredVersion?: string;
+        childName?: string;
+        dailyLimitMinutes?: number;
         child?: {
           id: string;
           parent_id: string;
@@ -100,77 +73,122 @@ export default function LessonPlayerPage() {
           created_at: string;
           updated_at: string;
         };
+        lesson?: LessonBundle;
+        workingLevel?: GradeLevel;
+        dailyLimitReached?: boolean;
+        nextRecommendedLesson?: NextRecommendedLessonSummary | null;
+        sessionProgress?: {
+          runId: string | null;
+          currentStep: LessonStep;
+          currentQuestionIndex: number;
+          answeredQuestionIds: string[];
+          assignmentScore: number;
+        };
       };
 
-      if (!childRow || !canAccessChildProfile({ parentId: childRow.parent_id }, user.id)) {
-        router.replace("/family");
+      if (!res.ok) {
+        if (data.code === "NO_ACTIVE_CHILD" || data.code === "CHILD_OWNERSHIP_DENIED") {
+          router.replace("/family");
+          return;
+        }
+        if (data.code === "CONSENT_REQUIRED") {
+          setConsentRequiredVersion(data.requiredVersion ?? "current");
+          setViewState("consent_required");
+          return;
+        }
+        if (data.code === "daily_limit_reached") {
+          setActiveChild({
+            id: "",
+            parentId: "",
+            firstName: data.childName ?? "Learner",
+            avatar: "avatar_owl",
+            gradeLevel: "grade_1",
+            englishLevel: "grade_1",
+            mathLevel: "grade_1",
+            dailyTimeLimitMinutes: data.dailyLimitMinutes ?? 20,
+            createdAt: "",
+            updatedAt: "",
+          });
+          setViewState("daily_limit");
+          return;
+        }
+        setLesson(null);
+        setDenialMessage(data.error ?? "Pick another lesson from your subject room.");
+        setViewState("unavailable_or_locked");
         return;
       }
 
-      const [bundle, limitStatus] = await Promise.all([
-        fetchLessonBundle(supabase, lessonId),
-        checkChildDailyTimeLimit({
-          supabase,
-          childId: childRow.id as string,
-        }),
-      ]);
-      setLesson(bundle);
+      if (!data.child || !data.lesson) {
+        setLesson(null);
+        setDenialMessage("Lesson unavailable.");
+        setViewState("unavailable_or_locked");
+        return;
+      }
 
-      if (bundle) {
-        const resumed = await fetchLessonSessionProgress(
-          supabase,
-          childRow.id as string,
-          lessonId,
-          bundle.practiceQuestions.map((q) => q.id),
-          bundle.assignmentQuestions.map((q) => q.id)
-        );
+      const childRow = data.child;
+      const schoolGrade = childRow.grade_level as GradeLevel;
+      const workingLevel = data.workingLevel ?? schoolGrade;
+      setActiveChild({
+        id: childRow.id,
+        parentId: childRow.parent_id,
+        firstName: childRow.first_name,
+        avatar: childRow.avatar,
+        gradeLevel: schoolGrade,
+        englishLevel: workingLevel,
+        mathLevel: workingLevel,
+        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes,
+        createdAt: childRow.created_at,
+        updatedAt: childRow.updated_at,
+      });
+
+      setLesson(data.lesson);
+      setNextRecommendedLesson(data.nextRecommendedLesson ?? null);
+
+      const resumed = data.sessionProgress;
+      if (resumed) {
+        setRunId(resumed.runId ?? null);
         setCurrentStep(resumed.currentStep);
         setCurrentQuestionIndex(resumed.currentQuestionIndex);
-        setAnsweredQuestionIds(resumed.answeredQuestionIds);
+        setAnsweredQuestionIds(new Set(resumed.answeredQuestionIds));
         setAssignmentScore(resumed.assignmentScore);
+        setIsResumedSession(
+          Boolean(resumed.runId) &&
+            resumed.currentStep !== "not_started" &&
+            resumed.currentStep !== "completed"
+        );
 
-        if (limitStatus.limitReached) {
-          // Block starting a new lesson or advancing outside an active question
+        if (data.dailyLimitReached) {
           if (
             resumed.currentStep === "not_started" ||
             resumed.currentStep === "watching" ||
             resumed.currentStep === "explained"
           ) {
-            setDailyLimitBlocked(true);
-          } else {
-            // Let child finish the current question in practising/assignment first
-            setLimitReachedAfterQuestion(true);
+            setViewState("daily_limit");
+            return;
           }
+          setLimitReachedAfterQuestion(true);
         }
-      } else if (limitStatus.limitReached) {
-        setDailyLimitBlocked(true);
       }
 
-      const schoolGrade = childRow.grade_level as GradeLevel;
-      setActiveChild({
-        id: childRow.id as string,
-        parentId: childRow.parent_id as string,
-        firstName: childRow.first_name as string,
-        avatar: childRow.avatar as string,
-        gradeLevel: schoolGrade,
-        englishLevel: schoolGrade,
-        mathLevel: schoolGrade,
-        dailyTimeLimitMinutes: childRow.daily_time_limit_minutes as number,
-        createdAt: childRow.created_at as string,
-        updatedAt: childRow.updated_at as string,
-      });
-      setIsLoading(false);
-    }
-
-    if (lessonId) {
-      loadPlayerData();
+      setViewState("ready");
+    } catch {
+      setDenialMessage(
+        "We could not connect right now. Check the internet and try opening your lesson again."
+      );
+      setViewState("network_error");
     }
   }, [lessonId, router]);
+
+  useEffect(() => {
+    if (lessonId) {
+      void loadPlayerData();
+    }
+  }, [lessonId, loadPlayerData]);
 
   const handleTransition = async (nextStep: LessonStep) => {
     if (!activeChild || !lesson || isTransitioning) return;
     if (limitReachedAfterQuestion && nextStep !== "completed") {
-      setDailyLimitBlocked(true);
+      setViewState("daily_limit");
       return;
     }
 
@@ -178,62 +196,194 @@ export default function LessonPlayerPage() {
     setErrorMsg(null);
 
     try {
-      const supabase = createClient();
-      if (nextStep === "completed" && currentStep === "assignment") {
-        const { rewards } = await completeLessonAndUpdateProjections({
-          supabase,
-          activeChildId: activeChild.id,
-          targetChildId: activeChild.id,
-          lessonId: lesson.id,
-          assignmentScore,
-          assignmentTotal: lesson.assignmentQuestions.length,
-        });
-        setCurrentStep(nextStep);
-        setCurrentQuestionIndex(0);
-        setRewardSummary(rewards);
-      } else {
-        await performLessonTransition({
-          supabase,
-          activeChildId: activeChild.id,
-          targetChildId: activeChild.id,
-          lessonId: lesson.id,
-          fromStep: currentStep,
-          toStep: nextStep,
-          assignmentScore,
-          assignmentTotal: lesson.assignmentQuestions.length,
-          enforceDailyTimeLimit: currentStep === "not_started" && nextStep === "watching",
-        });
+      const res = await fetch(
+        `/api/child/lessons/${encodeURIComponent(lesson.id)}/transition`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            runId,
+            fromStep: currentStep,
+            toStep: nextStep,
+          }),
+        }
+      );
 
-        setCurrentStep(nextStep);
-        setCurrentQuestionIndex(0);
-      }
-    } catch (err: unknown) {
-      if (err instanceof DailyTimeLimitReachedError) {
-        setDailyLimitBlocked(true);
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+        requiredVersion?: string;
+        runId?: string;
+        nextStep?: LessonStep;
+        assignmentScore?: number;
+        rewards?: RewardSummary | null;
+        syncPending?: boolean;
+        nextRecommendedLesson?: NextRecommendedLessonSummary | null;
+      };
+
+      if (!res.ok) {
+        if (data.code === "CONSENT_REQUIRED") {
+          setConsentRequiredVersion(data.requiredVersion ?? "current");
+          setViewState("consent_required");
+          return;
+        }
+        if (data.code === "daily_limit_reached") {
+          setViewState("daily_limit");
+          return;
+        }
+        if (data.code === "INVALID_RUN" || data.code === "STEP_MISMATCH") {
+          setDenialMessage(
+            data.error ?? "This lesson session is out of date. Reload to continue safely."
+          );
+          setViewState("stale_session");
+          return;
+        }
+        setErrorMsg(data.error ?? "Could not advance lesson step. Please try again.");
         return;
       }
-      setErrorMsg(err instanceof Error ? err.message : "Could not advance lesson step.");
+
+      if (typeof data.runId === "string" && data.runId) {
+        setRunId(data.runId);
+      }
+      setCurrentStep(data.nextStep ?? nextStep);
+      setCurrentQuestionIndex(0);
+      setIsResumedSession(false);
+
+      if (typeof data.assignmentScore === "number") {
+        setAssignmentScore(data.assignmentScore);
+      }
+      if (data.rewards !== undefined) {
+        setRewardSummary(data.rewards);
+      }
+      if (typeof data.syncPending === "boolean") {
+        setSyncPending(data.syncPending);
+      }
+      if (data.nextRecommendedLesson !== undefined) {
+        setNextRecommendedLesson(data.nextRecommendedLesson);
+      }
+    } catch {
+      setErrorMsg("Could not reach Kidzilla right now. Please tap the button to try again.");
     } finally {
       setIsTransitioning(false);
     }
   };
 
+  // Safe, idempotent rewards/analytics retry using the exact same completed runId
+  const handleRetryRewardsSync = async () => {
+    if (!lesson || !runId || isRetryingSync) return;
+    setIsRetryingSync(true);
+    setErrorMsg(null);
+
+    try {
+      const res = await fetch(
+        `/api/child/lessons/${encodeURIComponent(lesson.id)}/transition`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            runId,
+            fromStep: "assignment",
+            toStep: "completed",
+          }),
+        }
+      );
+
+      const data = (await res.json().catch(() => ({}))) as {
+        code?: string;
+        error?: string;
+        requiredVersion?: string;
+        rewards?: RewardSummary | null;
+        syncPending?: boolean;
+        assignmentScore?: number;
+      };
+
+      if (!res.ok) {
+        if (data.code === "CONSENT_REQUIRED") {
+          setConsentRequiredVersion(data.requiredVersion ?? "current");
+          setViewState("consent_required");
+          return;
+        }
+        setErrorMsg(
+          data.error ?? "Your lesson is already saved. Try refreshing rewards again in a moment."
+        );
+        return;
+      }
+
+      if (data.rewards !== undefined) {
+        setRewardSummary(data.rewards);
+      }
+      if (typeof data.assignmentScore === "number") {
+        setAssignmentScore(data.assignmentScore);
+      }
+      setSyncPending(Boolean(data.syncPending));
+    } catch {
+      setErrorMsg("Still unable to refresh rewards. Your finished lesson is safely saved.");
+    } finally {
+      setIsRetryingSync(false);
+    }
+  };
+
   const handleAdvanceQuestion = () => {
     if (limitReachedAfterQuestion) {
-      setDailyLimitBlocked(true);
+      setViewState("daily_limit");
       return;
     }
     setCurrentQuestionIndex((prev) => prev + 1);
   };
 
-  const handleAnswer = async (
+  const handleAnswerSubmitted = async (
     questionId: string,
     givenAnswer: string,
-    isCorrect: boolean,
-    isAssignment: boolean
-  ) => {
-    if (!activeChild || !lesson) return;
+    submissionId: string
+  ): Promise<AnswerSubmissionResult> => {
+    if (!activeChild || !lesson || !runId) {
+      setViewState("stale_session");
+      throw new Error("Lesson session is out of date.");
+    }
     setErrorMsg(null);
+
+    const res = await fetch(
+      `/api/child/lessons/${encodeURIComponent(lesson.id)}/attempt`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          runId,
+          questionId,
+          givenAnswer,
+          submissionId,
+        }),
+      }
+    );
+
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      code?: string;
+      requiredVersion?: string;
+      isCorrect?: boolean;
+      isAssignment?: boolean;
+      explanation?: string;
+      dailyLimitReached?: boolean;
+    };
+
+    if (!res.ok) {
+      if (data.code === "CONSENT_REQUIRED") {
+        setConsentRequiredVersion(data.requiredVersion ?? "current");
+        setViewState("consent_required");
+      } else if (data.code === "INVALID_RUN" || data.code === "INVALID_STAGE") {
+        setDenialMessage(
+          data.error ?? "This lesson session is out of date. Reload to continue safely."
+        );
+        setViewState("stale_session");
+      }
+      const message = data.error ?? "Could not save your answer.";
+      setErrorMsg(message);
+      throw new Error(message);
+    }
+
+    if (typeof data.isCorrect !== "boolean") {
+      throw new Error("Invalid grading response.");
+    }
 
     setAnsweredQuestionIds((prev) => {
       const next = new Set(prev);
@@ -241,442 +391,44 @@ export default function LessonPlayerPage() {
       return next;
     });
 
-    if (isAssignment && isCorrect) {
+    if (data.isAssignment && data.isCorrect) {
       setAssignmentScore((prev) => prev + 1);
     }
 
-    try {
-      const supabase = createClient();
-      await recordQuestionAttempt({
-        supabase,
-        activeChildId: activeChild.id,
-        targetChildId: activeChild.id,
-        lessonId: lesson.id,
-        questionId,
-        givenAnswer,
-        isCorrect,
-        isAssignment,
-      });
-
-      const limitStatus = await checkChildDailyTimeLimit({
-        supabase,
-        childId: activeChild.id,
-      });
-      if (limitStatus.limitReached) {
-        setLimitReachedAfterQuestion(true);
-      }
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not save your answer.");
+    if (data.dailyLimitReached) {
+      setLimitReachedAfterQuestion(true);
     }
+
+    return {
+      isCorrect: data.isCorrect,
+      explanation: data.explanation ?? "",
+    };
   };
 
-  if (isLoading || !activeChild) {
-    return (
-      <div className="flex flex-1 items-center justify-center p-6 bg-cream font-heading text-h2 text-ink">
-        Loading lesson...
-      </div>
-    );
-  }
-
-  if (dailyLimitBlocked) {
-    return (
-      <DailyLimitScreen
-        childName={activeChild.firstName}
-        dailyLimitMinutes={activeChild.dailyTimeLimitMinutes}
-        starsCount={rewardSummary?.stars ?? 0}
-      />
-    );
-  }
-
-  const density = activeChild.gradeLevel === "grade_1" ? "early" : "standard";
-
-  if (!lesson) {
-    return (
-      <div data-density={density} className="flex flex-col flex-1 p-5 bg-cream gap-4">
-        <Link href="/child/home">
-          <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
-            Back to Subjects
-          </Button>
-        </Link>
-        <Card variant="sun-tint" className="space-y-2">
-          <h1 className="font-heading text-h2 text-ink">Lesson not found</h1>
-          <p className="font-body text-body text-ink">
-            Pick another lesson from your subject room.
-          </p>
-        </Card>
-      </div>
-    );
-  }
-
-  const isMath = lesson.subjectCode === "mathematics";
-  const currentPracticeQ = lesson.practiceQuestions[currentQuestionIndex];
-  const currentAssignmentQ = lesson.assignmentQuestions[currentQuestionIndex];
-  const isCurrentPracticeAnswered = currentPracticeQ
-    ? answeredQuestionIds.has(currentPracticeQ.id)
-    : true;
-  const isCurrentAssignmentAnswered = currentAssignmentQ
-    ? answeredQuestionIds.has(currentAssignmentQ.id)
-    : true;
-
   return (
-    <div
-      data-density={density}
-      className="flex flex-col flex-1 p-5 w-full justify-between min-h-screen bg-cream"
-    >
-      <div className="space-y-5">
-        {/* Top Bar & Step Indicator */}
-        <header className="flex items-center justify-between gap-3">
-          <Link href={`/child/subject/${lesson.subjectCode}`}>
-            <Button type="button" variant="secondary" icon={<ArrowLeftIcon size={20} />}>
-              Lessons
-            </Button>
-          </Link>
-
-          <div className="text-right">
-            <span className="font-heading text-body text-ink block leading-tight">
-              {STEP_LABELS[currentStep].title}
-            </span>
-            <span className="font-body text-caption text-ink-soft">
-              Step {STEP_LABELS[currentStep].stepNumber} of 6
-            </span>
-          </div>
-        </header>
-
-        {/* 6-Step Strip (flat color + ink border, no countdowns) */}
-        <div
-          className="grid grid-cols-6 gap-2"
-          aria-label={`Lesson progress: step ${STEP_LABELS[currentStep].stepNumber} of 6`}
-        >
-          {LESSON_STEP_SEQUENCE.map((step, idx) => {
-            const currentIdx = STEP_LABELS[currentStep].stepNumber - 1;
-            const isDone = idx < currentIdx;
-            const isCurrent = idx === currentIdx;
-
-            return (
-              <div
-                key={step}
-                className={`h-3 rounded-full border-2 border-ink ${isDone ? "bg-leaf" : isCurrent ? "bg-sun" : "bg-paper"
-                  }`}
-              />
-            );
-          })}
-        </div>
-
-        {errorMsg && <FeedbackBanner variant="try_again" message={errorMsg} />}
-
-        {/* STEP 1: NOT STARTED */}
-        {currentStep === "not_started" && (
-          <Card variant={isMath ? "coral-tint" : "teal-tint"} className="space-y-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-2">
-                <span className="inline-block px-3 py-1 bg-cream border-2 border-ink rounded-full font-heading text-caption text-ink">
-                  {isMath ? "Mathematics" : "English"} •{" "}
-                  {lesson.gradeLevel.replace("_", " ").toUpperCase()}
-                </span>
-                <h1 className="font-heading text-h1 text-ink leading-tight">
-                  {lesson.title}
-                </h1>
-              </div>
-
-              <SpeakerButton
-                label="Read lesson goals aloud"
-                textToRead={`${lesson.title}. Today you will learn: ${lesson.objectives.join(". ")}`}
-              />
-            </div>
-
-            <div className="p-4 bg-cream border-2 border-ink rounded-md space-y-2">
-              <h2 className="font-heading text-body text-ink">What you will learn today:</h2>
-              <ul className="list-disc pl-5 space-y-1 font-body text-body text-ink max-w-[60ch]">
-                {lesson.objectives.map((obj, idx) => (
-                  <li key={idx}>{obj}</li>
-                ))}
-              </ul>
-            </div>
-
-            <Button
-              type="button"
-              variant="primary"
-              size="main"
-              disabled={isTransitioning}
-              onClick={() => handleTransition("watching")}
-              icon={<PlayIcon size={22} />}
-              className="w-full"
-            >
-              Start &amp; Watch Video
-            </Button>
-          </Card>
-        )}
-
-        {/* STEP 2: WATCHING */}
-        {currentStep === "watching" && (
-          <div className="space-y-5">
-            <Card variant="cream" className="space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <h1 className="font-heading text-h2 text-ink">Watch the Lesson Video</h1>
-                <SpeakerButton
-                  label="Read video step instruction aloud"
-                  textToRead={`Watch the lesson video for ${lesson.title}, then tap I Finished Watching.`}
-                />
-              </div>
-
-              <YouTubePlayer
-                primaryVideoId={lesson.primaryYoutubeId}
-                fallbackVideoId={lesson.fallbackYoutubeId}
-                title={lesson.title}
-              />
-            </Card>
-
-            <Button
-              type="button"
-              variant="primary"
-              size="main"
-              disabled={isTransitioning}
-              onClick={() => handleTransition("explained")}
-              icon={<ArrowRightIcon size={22} />}
-              className="w-full"
-            >
-              I Finished Watching
-            </Button>
-          </div>
-        )}
-
-        {/* STEP 3: EXPLAINED (Static Lesson Text Only, No AI) */}
-        {currentStep === "explained" && (
-          <Card variant="sun-tint" className="space-y-5">
-            <div className="flex items-center justify-between gap-3">
-              <h1 className="font-heading text-h2 text-ink">Lesson Key Idea</h1>
-              <SpeakerButton
-                label="Read lesson explanation aloud"
-                textToRead={lesson.shortExplanation}
-              />
-            </div>
-
-            <div className="p-5 bg-cream border-3 border-ink rounded-md">
-              <p className="font-body text-lesson text-ink leading-relaxed max-w-[60ch]">
-                {lesson.shortExplanation}
-              </p>
-            </div>
-
-            <Button
-              type="button"
-              variant="primary"
-              size="main"
-              disabled={isTransitioning}
-              onClick={() => handleTransition("practising")}
-              icon={<ArrowRightIcon size={22} />}
-              className="w-full"
-            >
-              Start Practice Questions
-            </Button>
-          </Card>
-        )}
-
-        {/* STEP 4: PRACTISING (Approved Questions Only, One Per Screen) */}
-        {currentStep === "practising" && (
-          <div className="space-y-4">
-            {currentPracticeQ ? (
-              <>
-                <QuestionCard
-                  key={currentPracticeQ.id}
-                  question={currentPracticeQ}
-                  questionNumber={currentQuestionIndex + 1}
-                  totalQuestions={lesson.practiceQuestions.length}
-                  onAnswerSubmitted={(givenAnswer, isCorrect) => {
-                    void handleAnswer(currentPracticeQ.id, givenAnswer, isCorrect, false);
-                  }}
-                />
-
-                {currentQuestionIndex < lesson.practiceQuestions.length - 1 ? (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="main"
-                    disabled={!isCurrentPracticeAnswered}
-                    onClick={handleAdvanceQuestion}
-                    icon={<ArrowRightIcon size={22} />}
-                    className="w-full"
-                  >
-                    {limitReachedAfterQuestion ? "Finish Question" : "Next Practice Question"}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="main"
-                    disabled={!isCurrentPracticeAnswered || isTransitioning}
-                    onClick={() => handleTransition("assignment")}
-                    icon={<ArrowRightIcon size={22} />}
-                    className="w-full"
-                  >
-                    {limitReachedAfterQuestion ? "Finish Question" : "Start Assignment"}
-                  </Button>
-                )}
-              </>
-            ) : (
-              <Card variant="cream" className="space-y-4">
-                <p className="font-body text-lesson text-ink">
-                  No practice questions yet for this lesson. Continue to the assignment!
-                </p>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="main"
-                  disabled={isTransitioning}
-                  onClick={() => handleTransition("assignment")}
-                  icon={<ArrowRightIcon size={22} />}
-                  className="w-full"
-                >
-                  Continue to Assignment
-                </Button>
-              </Card>
-            )}
-          </div>
-        )}
-
-        {/* STEP 5: ASSIGNMENT (Approved Questions Only, One Per Screen) */}
-        {currentStep === "assignment" && (
-          <div className="space-y-4">
-            {currentAssignmentQ ? (
-              <>
-                <QuestionCard
-                  key={currentAssignmentQ.id}
-                  question={currentAssignmentQ}
-                  questionNumber={currentQuestionIndex + 1}
-                  totalQuestions={lesson.assignmentQuestions.length}
-                  onAnswerSubmitted={(givenAnswer, isCorrect) => {
-                    void handleAnswer(currentAssignmentQ.id, givenAnswer, isCorrect, true);
-                  }}
-                />
-
-                {currentQuestionIndex < lesson.assignmentQuestions.length - 1 ? (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="main"
-                    disabled={!isCurrentAssignmentAnswered}
-                    onClick={handleAdvanceQuestion}
-                    icon={<ArrowRightIcon size={22} />}
-                    className="w-full"
-                  >
-                    {limitReachedAfterQuestion ? "Finish Question" : "Next Assignment Question"}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="main"
-                    disabled={!isCurrentAssignmentAnswered || isTransitioning}
-                    onClick={() => handleTransition("completed")}
-                    icon={<CheckIcon size={22} />}
-                    className="w-full"
-                  >
-                    Finish Lesson
-                  </Button>
-                )}
-              </>
-            ) : (
-              <Card variant="cream" className="space-y-4">
-                <p className="font-body text-lesson text-ink">
-                  Great work! Tap below to complete this lesson.
-                </p>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="main"
-                  disabled={isTransitioning}
-                  onClick={() => handleTransition("completed")}
-                  icon={<CheckIcon size={22} />}
-                  className="w-full"
-                >
-                  Finish Lesson
-                </Button>
-              </Card>
-            )}
-          </div>
-        )}
-
-        {/* STEP 6: COMPLETED */}
-        {currentStep === "completed" && (
-          <Card variant="sun-tint" className="space-y-5">
-            <div className="flex items-center justify-between gap-3">
-              {/* One celebration moment respecting prefers-reduced-motion */}
-              <div className="w-16 h-16 rounded-md bg-sun border-3 border-ink shadow-sm flex items-center justify-center motion-safe:animate-bounce">
-                <StarIcon size={36} className="text-ink fill-sun" />
-              </div>
-
-              <StarCounter
-                count={
-                  rewardSummary?.stars ??
-                  computeStarsForAssignment(assignmentScore, lesson.assignmentQuestions.length)
-                }
-                size="large"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <h1 className="font-heading text-h1 text-ink leading-tight">
-                Well done, {activeChild.firstName}!
-              </h1>
-              <p className="font-body text-lesson text-ink max-w-[60ch]">
-                You earned{" "}
-                {computeStarsForAssignment(assignmentScore, lesson.assignmentQuestions.length)}{" "}
-                star(s) for completing {lesson.title}.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-4 bg-cream border-2 border-ink rounded-md space-y-1">
-                <span className="font-heading text-caption uppercase text-ink-soft block">
-                  Assignment Score
-                </span>
-                <span className="font-heading text-h2 text-ink">
-                  {assignmentScore} / {lesson.assignmentQuestions.length} Correct
-                </span>
-              </div>
-
-              <div className="p-4 bg-leaf border-2 border-ink rounded-md space-y-1">
-                <span className="font-heading text-caption uppercase text-ink block">
-                  Total Points &amp; Badges
-                </span>
-                <span className="font-heading text-h2 text-ink">
-                  {rewardSummary?.points ?? 50} pts • {rewardSummary?.badges.length ?? 0} Sticker(s)
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-3">
-              <Link href="/child/stickers" className="flex-1">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="main"
-                  icon={<StarIcon size={22} />}
-                  className="w-full"
-                >
-                  Open Sticker Book
-                </Button>
-              </Link>
-              <Link href={`/child/subject/${lesson.subjectCode}`} className="flex-1">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="main"
-                  icon={<ArrowRightIcon size={22} />}
-                  className="w-full"
-                >
-                  Back to Lessons
-                </Button>
-              </Link>
-            </div>
-          </Card>
-        )}
-      </div>
-
-      <footer className="pt-6 pb-2 text-center">
-        <p className="font-body text-caption text-ink-soft">
-          KidHubby Guided Lesson • Step {STEP_LABELS[currentStep].stepNumber} of 6
-        </p>
-      </footer>
-    </div>
+    <LessonPlayerView
+      viewState={viewState}
+      child={activeChild}
+      lesson={lesson}
+      currentStep={currentStep}
+      currentQuestionIndex={currentQuestionIndex}
+      answeredQuestionIds={answeredQuestionIds}
+      assignmentScore={assignmentScore}
+      rewardSummary={rewardSummary}
+      nextRecommendedLesson={nextRecommendedLesson}
+      isResumedSession={isResumedSession}
+      isTransitioning={isTransitioning}
+      limitReachedAfterQuestion={limitReachedAfterQuestion}
+      syncPending={syncPending}
+      isRetryingSync={isRetryingSync}
+      errorMsg={errorMsg}
+      denialMessage={denialMessage}
+      consentRequiredVersion={consentRequiredVersion}
+      onTransition={(nextStep) => void handleTransition(nextStep)}
+      onAdvanceQuestion={handleAdvanceQuestion}
+      onAnswerSubmitted={handleAnswerSubmitted}
+      onRetryLoad={() => void loadPlayerData()}
+      onRetryRewardsSync={() => void handleRetryRewardsSync()}
+    />
   );
 }
