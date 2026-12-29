@@ -99,3 +99,22 @@ evaluation before enabling AI for children.
 5. Only after the remaining gates are approved, explicitly authorize a
    launch plan. Staging, publication and deployment are separate from
    code verification. The main branch and hosted database remain unchanged.
+
+## Free-tier alternative: disposable production rehearsal
+
+When both hosted free project slots are occupied, do not delete, pause, or
+modify an existing project, and do not upgrade solely for a rehearsal. The
+CI production rehearsal builds the reviewed application against the runner's
+validated loopback-only Supabase, starts the optimized server, uses the
+restricted synthetic learner journey, and checks production-only preview
+denial and Secure learner-cookie attributes. It is additional evidence, not
+a hosted staging deployment. It uses no production data, external providers,
+or hosted service credentials. Browser routes off loopback remain blocked.
+
+On an isolated Docker-enabled review machine with the local seeded database:
+```bash
+KIDZILLA_ALLOW_LOCAL_TEST_DB=1 KIDZILLA_TEST_PRODUCTION_BUILD=1 KIDZILLA_TEST_RESTRICTED_LEARNER=1 node scripts/live-backend-smoke.mjs
+```
+Never run the test seed or activate placeholder consent against a hosted
+project. Actual hosted HTTPS, hosted Auth/email delivery and configuration,
+media playback, legal consent, and launch approval remain separate gates.

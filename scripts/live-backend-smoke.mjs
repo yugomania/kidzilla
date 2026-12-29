@@ -36,9 +36,11 @@ const lesson1 = "00000001-0000-0000-0000-000000000001";
 const lesson2 = "00000001-0000-0000-0000-000000000002";
 const childAName = "Amina";
 const restricted=process.env.KIDZILLA_TEST_RESTRICTED_LEARNER==="1";
+const production=process.env.KIDZILLA_TEST_PRODUCTION_BUILD==="1";
+if (production && !restricted) throw new Error("Production rehearsal requires the restricted learner fixture.");
 const activeCookieName=restricted?"kidzilla_learner_session":"kidhubby_active_child_id";
 let browser, server, cleanupFailed = false;
-const output = process.env.BROWSER_RESULTS_DIR || (restricted?"browser-results/restricted":"browser-results");
+const output = process.env.BROWSER_RESULTS_DIR || (production?"browser-results/production-staging":restricted?"browser-results/restricted":"browser-results");
 mkdirSync(output, { recursive: true });
 
 function requireResult(result, description) {
@@ -118,20 +120,40 @@ try {
   // Only the runner-local keys are passed to Next; service role is never exposed
   // to the browser or a NEXT_PUBLIC variable.
   const serverLog = createWriteStream(output+"/11j-local-backend-server.log");
-  server = spawn(process.execPath, ["node_modules/next/dist/bin/next","dev","--hostname","127.0.0.1","--port",String(port)], {
-    env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL:apiUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY:anonKey,
+  const appEnv = { ...process.env, NEXT_PUBLIC_SUPABASE_URL:apiUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY:anonKey,
       SUPABASE_SERVICE_ROLE_KEY:serviceKey, NEXT_PUBLIC_APP_URL:base,
       TUTOR_FREE_TEXT_ENABLED:"false", TUTOR_CHILD_UI_ENABLED:"false", TUTOR_RAG_ENABLED:"false", TUTOR_REVIEWED_BANK_ENABLED:"false",
       TUTOR_PROVIDER:"stub", SCORING_PROVIDER:"stub", GENERATION_PROVIDER:"stub",
       TUTOR_APPROVED_PROVIDER:"", TUTOR_APPROVED_MODEL:"", TUTOR_PROVIDER_BILLING_APPROVED:"false",
       TUTOR_REAL_MODEL_EVAL_APPROVED:"false", TUTOR_DAILY_SPEND_CAP_USD:"0", TUTOR_MAX_COST_PER_REQUEST_USD:"0",
       GEMINI_API_KEY:"", OPENAI_API_KEY:"", HUGGINGFACE_API_KEY:"", YOUTUBE_API_KEY:"", LOCAL_LLM_BASE_URL:"",
-      CRON_SECRET:"", LEARNER_SESSION_V2_ENABLED:restricted?"true":"false" },
-    stdio:["ignore","pipe","pipe"],
+      CRON_SECRET:"", LEARNER_SESSION_V2_ENABLED:restricted?"true":"false" };
+  // Next.js embeds public client configuration at build time. Rebuild against
+  // the validated loopback-only URL, not the earlier unconfigured smoke build.
+  if (production) {
+    appEnv.NODE_ENV="production";
+    console.log("Building production rehearsal with disposable loopback configuration");
+    const build = spawn(process.execPath, ["node_modules/next/dist/bin/next","build"], {
+      env:appEnv, stdio:["ignore","pipe","pipe"],
+    });
+    build.stdout.pipe(serverLog,{end:false}); build.stderr.pipe(serverLog,{end:false});
+    const [code] = await once(build,"close");
+    if(code!==0){serverLog.end();throw new Error("Isolated production build failed; see runner-local log.");}
+    console.log("PASS production rehearsal build");
+  }
+  server = spawn(process.execPath, ["node_modules/next/dist/bin/next",production?"start":"dev","--hostname","127.0.0.1","--port",String(port)], {
+    env:appEnv, stdio:["ignore","pipe","pipe"],
   });
   server.stdout.pipe(serverLog,{end:false}); server.stderr.pipe(serverLog,{end:false});
   server.once("exit",()=>serverLog.end());
   await waitForServer();
+  if(production){
+    for(const path of ["/preview","/preview/lesson","/preview/assessment","/preview/child-home","/preview/admin"]){
+      const response=await fetch(base+path,{redirect:"manual"});
+      assert.equal(response.status,404,"production preview routes remain closed");
+    }
+    console.log("PASS production preview routes remain closed");
+  }
   browser = await chromium.launch({ headless:true,
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? {executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{}),
   });
@@ -232,6 +254,7 @@ try {
   console.log("PASS child home and subject navigation use scoped server projection without browser Supabase reads");
   const cookie = (await parentContext.cookies()).find(c=>c.name===activeCookieName);
   assert.equal(cookie?.httpOnly,true);
+  if(production)assert.equal(cookie?.secure,true,"production learner cookie must be Secure");
   if(restricted){
     assert.ok(/^[a-zA-Z0-9_-]{43}$/.test(cookie?.value??""),"opaque learner cookie");
     assert.equal(cookie?.sameSite,"Strict");

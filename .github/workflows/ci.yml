@@ -82,6 +82,11 @@ jobs:
       - name: Run restricted learner full-stack browser smoke
         run: KIDZILLA_TEST_RESTRICTED_LEARNER=1 node scripts/live-backend-smoke.mjs
 
+      - name: Disposable production staging rehearsal
+        # Actual optimized build + restricted learner flow, using only runner-local
+        # Supabase/fixtures. No hosting deployment or project credentials.
+        run: KIDZILLA_TEST_PRODUCTION_BUILD=1 KIDZILLA_TEST_RESTRICTED_LEARNER=1 node scripts/live-backend-smoke.mjs
+
       - name: Run synthetic development preview checks
         run: |
           node_modules/.bin/next dev --hostname 127.0.0.1 --port 3001 > /tmp/kidzilla-preview-server.log 2>&1 &
