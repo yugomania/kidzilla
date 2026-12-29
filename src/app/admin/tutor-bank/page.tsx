@@ -1,9 +1,10 @@
 "use client";
 import {useEffect,useState} from "react";
+import {loadMatchingTutorDraft,MAX_TUTOR_BANK_PACK_BYTES} from "@/modules/owl-bank-import";
 import {Button,Card,FeedbackBanner} from "@/components/design";
 type Mode="explain_simply"|"example";
-type Lesson={id:string;title:string;publication_version:number};
-type Source={title:string;version:number;grounding:{fingerprint:string;excerpts:{label:string;text:string}[]}};
+type Lesson={id:string;title:string;publication_version:number;publication_content_key:string};
+type Source={title:string;version:number;contentKey:string;sourceHash:string;grounding:{fingerprint:string;excerpts:{label:string;text:string}[]}};
 type Answer={revision:number;reply:string;status:"draft"|"approved"|"revoked";review_note:string|null;revocation_note:string|null};
 const endpoint="/api/admin/tutor-bank";
 const field="w-full min-h-[48px] p-3 bg-paper text-ink font-body text-body border-2 border-ink rounded-sm focus-ring";
@@ -44,6 +45,16 @@ export default function TutorBankPage(){
     }catch{setError("Answer bank unavailable. Reload before retrying.");}finally{setPassword("");setBusy(false);}
   }
   const locked=answer?.status==="approved";
+  async function readDraftFile(file:File|undefined){
+    if(!file||!source||locked||busy)return;
+    setError("");setNotice("");
+    if(file.size>MAX_TUTOR_BANK_PACK_BYTES){setError("Draft pack is too large.");return;}
+    try{
+      const text=loadMatchingTutorDraft(await file.text(),{contentKey:source.contentKey,sourceHash:source.sourceHash,mode});
+      if(!text){setError("No unique pending draft matches the exact published source and preset.");return;}
+      setReply(text);setNotice("Draft loaded locally. Save explicitly, then review the exact revision. Nothing uploaded or approved.");
+    }catch{setError("Could not read the private draft pack.");}
+  }
   return <main className="p-4 md:p-7 space-y-5 min-w-0 max-w-4xl">
     <header className="space-y-2"><h1 className="font-heading text-h1 text-deep-purple">Owl Tutor Answer Bank</h1>
       <p className="font-body text-body text-ink-soft">Write or paste a locally drafted explanation. Review the exact source and answer before approval. No model is called by this page.</p></header>
@@ -52,7 +63,7 @@ export default function TutorBankPage(){
     <Card variant="paper" isParentMode className="space-y-3">
       <label htmlFor="bank-lesson" className="font-bold text-body">Published lesson</label>
       <select id="bank-lesson" className={field} value={lessonId} disabled={busy} onChange={e=>void load(e.target.value,mode)}>
-        <option value="">Choose a published lesson</option>{lessons.map(l=><option key={l.id} value={l.id}>{l.title} (v{l.publication_version})</option>)}
+        <option value="">Choose a published lesson</option>{lessons.map(l=><option key={l.id} value={l.id}>{l.title} (v{l.publication_version}, {l.publication_content_key})</option>)}
       </select>
       {!lessons.length&&!busy&&<p className="text-body">No published non-sample lessons. Publish reviewed curriculum first.</p>}
       <label htmlFor="bank-mode" className="font-bold text-body">Tutor preset</label>
@@ -65,6 +76,10 @@ export default function TutorBankPage(){
       <h2 className="font-heading text-h2">Reviewed source: {source.title}</h2><p className="text-body">Lesson version {source.version}</p>
       <ul className="space-y-2">{source.grounding.excerpts.map((e,i)=><li key={i} className="text-body"><strong>{e.label}:</strong> {e.text}</li>)}</ul>
       <p className="text-body">Answer revision: {answer?.revision??0} · {answer?.status??"not drafted"}</p>
+      {!locked&&<div className="space-y-2">
+        <label htmlFor="bank-import" className="font-bold text-body">Private Owl draft pack (.json)</label>
+        <input id="bank-import" type="file" accept=".json,application/json" className={field} disabled={busy} onChange={e=>void readDraftFile(e.target.files?.[0])}/>
+      </div>}
       <label htmlFor="bank-reply" className="font-bold text-body">Answer (maximum 60 words)</label>
       <textarea id="bank-reply" className={field} rows={5} maxLength={600} value={reply} disabled={busy||locked} onChange={e=>setReply(e.target.value)}/>
       <p className="text-body">{reply.trim().split(/\s+/).filter(Boolean).length} words</p>

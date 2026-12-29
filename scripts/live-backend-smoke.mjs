@@ -3,7 +3,7 @@
 // confirmed without email, and deleted at the end. No external video/AI calls.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { createWriteStream, mkdirSync } from "node:fs";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
@@ -451,7 +451,16 @@ try {
     await adminPage.getByRole("heading",{name:"Owl Tutor Answer Bank",exact:true}).waitFor();
     await adminPage.getByLabel("Published lesson",{exact:true}).selectOption(bankLessonId);
     await adminPage.getByRole("heading",{name:"Reviewed source: Synthetic Owl review fixture",exact:true}).waitFor();
-    await adminPage.getByLabel("Answer (maximum 60 words)",{exact:true}).fill("Count each object only one time.");
+    const syntheticBankPack={format:"kidzilla-private-owl-drafts-v1",status:"unreviewed_drafts_only",responses:[{
+      lessonKey:"ci-bank-"+runTag.slice(0,12),sourceHash:createHash("sha256").update(JSON.stringify({title:bankPayload.title,explanation:bankPayload.shortExplanation,objectives:bankPayload.objectives.map(o=>o.description)})).digest("hex"),
+      mode:"explain_simply",draftReply:"Count each object only one time.",educatorReview:"pending"}]};
+    let bankWrites=0;
+    const watchBank=req=>{if(req.url().includes("/api/admin/tutor-bank")&&req.method()==="POST")bankWrites++;};
+    adminPage.on("request",watchBank);
+    await adminPage.getByLabel("Private Owl draft pack (.json)",{exact:true}).setInputFiles({name:"synthetic-owl-drafts.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(syntheticBankPack))});
+    await adminPage.getByText(/Draft loaded locally/).waitFor();
+    assert.equal(await adminPage.getByLabel("Answer (maximum 60 words)",{exact:true}).inputValue(),"Count each object only one time.");
+    assert.equal(bankWrites,0,"Import must remain local until explicit save");
     await button(adminPage,"Save new draft").click();
     await adminPage.getByText("New draft saved. It cannot be shown to children.",{exact:true}).waitFor();
     assert.equal(await button(adminPage,"Approve exact revision").isDisabled(),true);
@@ -468,6 +477,7 @@ try {
     await adminPage.getByText("Answer revoked. Children cannot retrieve it.",{exact:true}).waitFor();
     const stored=requireResult(await service.from("reviewed_tutor_answers").select("status,revision").eq("lesson_id",bankLessonId).single(),"verify synthetic bank revocation");
     assert.equal(stored.status,"revoked");assert.equal(stored.revision,1);
+    assert.equal(bankWrites,3,"Only explicit save, approval, revocation write");adminPage.off("request",watchBank);
     console.log("PASS real Owl Answer Bank browser save, exact educator approval and revocation; no provider traffic");
   }finally{
     requireResult(await service.rpc("retire_curriculum_draft",{...bankProof,p_note:"Retire isolated synthetic browser fixture."}),"retire synthetic bank fixture");

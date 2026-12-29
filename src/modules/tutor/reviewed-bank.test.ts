@@ -1,7 +1,7 @@
 import {describe,it,expect,vi} from "vitest";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {retrieveReviewedAnswer,validateReviewedAnswer,type ReviewedSource} from "./reviewed-bank";
-const source:ReviewedSource={version:1,title:"Count",explanation:"Count objects once.",objectives:["Count objects."],grounding:{fingerprint:"a".repeat(32),excerpts:[{label:"Lesson explanation",text:"Count objects once."}]}};
+const source:ReviewedSource={version:1,contentKey:"count",sourceHash:"b".repeat(64),title:"Count",explanation:"Count objects once.",objectives:["Count objects."],grounding:{fingerprint:"a".repeat(32),excerpts:[{label:"Lesson explanation",text:"Count objects once."}]}};
 const valid={lesson_id:"lesson",lesson_version:1,mode:"example",revision:1,source_fingerprint:source.grounding.fingerprint,reply:"Count three shells: one, two, three.",status:"approved"};
 function fixture(row:unknown,error:unknown=null){
  const call=vi.fn();const q={select:vi.fn(()=>q),eq:vi.fn(()=>q),order:vi.fn(()=>q),limit:vi.fn(()=>q),maybeSingle:vi.fn(async()=>({data:row,error}))};

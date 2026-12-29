@@ -34,3 +34,10 @@ the published source. The bank has no provider invocation or child input.
 No provider calls, production activation, deployment or hosted migration are
 part of the code checkpoint. Real private curriculum and video review remain
 separate; no claim of human tutor-response review.
+
+The admin page can also load the private Owl draft pack locally. It matches
+one stable lesson key, full student-facing source SHA-256, and preset to the
+current published lesson. A mismatched, duplicated or non-draft pack is
+refused. File loading only fills the editor; save and educator approval remain
+separate explicit actions. The file and its other lessons never leave the
+browser. The private drafting artifact itself is not committed.

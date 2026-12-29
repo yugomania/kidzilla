@@ -22,7 +22,7 @@ export async function GET(request:NextRequest){
   try{
     const lessonId=request.nextUrl.searchParams.get("lessonId"),mode=request.nextUrl.searchParams.get("mode");
     if(lessonId===null&&mode===null){
-      const lessons=await readCompleteRows((from,to)=>service.from("lessons").select("id,title,publication_version",{count:"exact"})
+      const lessons=await readCompleteRows((from,to)=>service.from("lessons").select("id,title,publication_version,publication_content_key",{count:"exact"})
         .eq("publication_state","published").eq("is_sample",false).order("title").order("id").range(from,to),"Published lessons unavailable.");
       return noStoreJson({lessons});
     }
