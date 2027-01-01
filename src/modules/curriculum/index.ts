@@ -3,7 +3,7 @@
 
 import { readCompleteRows } from "@/lib/supabase/complete-read";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isSeededPlaceholderYoutubeId, MIN_VIDEO_DURATION_SECONDS, MAX_VIDEO_DURATION_SECONDS } from "@/modules/content";
+import { isSeededPlaceholderYoutubeId, MIN_VIDEO_DURATION_SECONDS, MAX_VIDEO_DURATION_SECONDS } from "@/lib/lesson-media";
 import { learnerVisiblePublicationStates } from "@/lib/supabase/learning-visibility";
 export { learnerVisiblePublicationStates } from "@/lib/supabase/learning-visibility";
 

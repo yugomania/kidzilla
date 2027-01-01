@@ -1,35 +1,16 @@
 // Pure, client-safe helpers for YouTube URL parsing, quota limits, and automatic filters
 
+import { MIN_VIDEO_DURATION_SECONDS, MAX_VIDEO_DURATION_SECONDS } from "@/lib/lesson-media";
+export { MIN_VIDEO_DURATION_SECONDS, MAX_VIDEO_DURATION_SECONDS, SEEDED_PLACEHOLDER_YOUTUBE_IDS, isSeededPlaceholderYoutubeId } from "@/lib/lesson-media";
+
 export const DAILY_YOUTUBE_QUOTA_LIMIT = 8000;
 export const YOUTUBE_SEARCH_UNIT_COST = 100;
 export const YOUTUBE_VIDEO_DETAILS_UNIT_COST = 1;
-export const MIN_VIDEO_DURATION_SECONDS = 60; // 1 minute
-export const MAX_VIDEO_DURATION_SECONDS = 720; // 12 minutes
 // Current pilot review region only; this is not an international availability claim.
 export const VIDEO_REVIEW_REGION = "NG";
 export const METADATA_REFRESH_TTL_HOURS = 24;
 export const CANDIDATE_METADATA_RETENTION_DAYS = 30;
 export const YOUTUBE_QUOTA_TIMEZONE = "America/Los_Angeles";
-
-/**
- * Seeded placeholder primary YouTube IDs from supabase/seed.sql (awaiting real vetted videos).
- */
-export const SEEDED_PLACEHOLDER_YOUTUBE_IDS: ReadonlySet<string> = new Set([
-  "DR-cfDsHCGA",
-  "u9rhjFp3g3U",
-  "qftuW2s4Z6w",
-  "gIZjrcG9pW0",
-  "1F3AycEDksY",
-  "UJhy4nL2y7Y",
-  "HF3Ua8m4zY0",
-  "bXqH5p0w4dE",
-  "dpvWbN1x8y0",
-  "8jL1zD4w2oU",
-]);
-
-export function isSeededPlaceholderYoutubeId(youtubeId: string | null | undefined): boolean {
-  return Boolean(youtubeId && SEEDED_PLACEHOLDER_YOUTUBE_IDS.has(youtubeId));
-}
 
 /**
  * Returns the YYYY-MM-DD date string in YouTube's quota reset timezone (America/Los_Angeles).
