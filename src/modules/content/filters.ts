@@ -5,6 +5,8 @@ export const YOUTUBE_SEARCH_UNIT_COST = 100;
 export const YOUTUBE_VIDEO_DETAILS_UNIT_COST = 1;
 export const MIN_VIDEO_DURATION_SECONDS = 60; // 1 minute
 export const MAX_VIDEO_DURATION_SECONDS = 720; // 12 minutes
+// Current pilot review region only; this is not an international availability claim.
+export const VIDEO_REVIEW_REGION = "NG";
 export const METADATA_REFRESH_TTL_HOURS = 24;
 export const CANDIDATE_METADATA_RETENTION_DAYS = 30;
 export const YOUTUBE_QUOTA_TIMEZONE = "America/Los_Angeles";
@@ -56,6 +58,8 @@ export interface YouTubeVideoMetadata {
   hasCaptions: boolean;
   embeddable: boolean;
   privacyStatus: string;
+  /** Omitting this optional YouTube field denotes no country restriction. */
+  regionRestriction?: unknown;
 }
 
 export interface CandidateFilterResult {
@@ -162,13 +166,13 @@ export function evaluateCandidateFilters(meta: YouTubeVideoMetadata): CandidateF
   if (meta.privacyStatus !== "public") {
     return { passed: false, reason: `Video is not public (${meta.privacyStatus})` };
   }
-  if (!meta.madeForKids) {
+  if (meta.madeForKids !== true) {
     return { passed: false, reason: "Not marked as Made for Kids" };
   }
-  if (!meta.embeddable) {
+  if (meta.embeddable !== true) {
     return { passed: false, reason: "Video is not embeddable" };
   }
-  if (meta.durationSeconds < MIN_VIDEO_DURATION_SECONDS) {
+  if (!Number.isInteger(meta.durationSeconds) || meta.durationSeconds < MIN_VIDEO_DURATION_SECONDS) {
     return {
       passed: false,
       reason: `Duration under 1 minute (${meta.durationSeconds}s)`,
@@ -180,10 +184,26 @@ export function evaluateCandidateFilters(meta: YouTubeVideoMetadata): CandidateF
       reason: `Duration over 12 minutes (${meta.durationSeconds}s)`,
     };
   }
-  if (!meta.hasCaptions) {
+  if (meta.hasCaptions !== true) {
     return { passed: false, reason: "Captions are not available" };
   }
+  if (!allowsPilotRegion(meta.regionRestriction)) {
+    return { passed: false, reason: "Video is restricted in the pilot review region or region data is invalid" };
+  }
   return { passed: true, reason: null };
+}
+
+/** YouTube reports at most one of allowed/blocked. A contradictory or malformed response fails closed. */
+function allowsPilotRegion(restriction: unknown): boolean {
+  if (restriction === undefined) return true;
+  if (!restriction || typeof restriction !== "object" || Array.isArray(restriction)) return false;
+  const { allowed, blocked } = restriction as { allowed?: unknown; blocked?: unknown };
+  const countries = (value: unknown): value is string[] =>
+    Array.isArray(value) && value.every((code) => typeof code === "string" && /^[A-Z]{2}$/.test(code));
+  if (allowed !== undefined && blocked !== undefined) return false;
+  if (allowed !== undefined) return countries(allowed) && allowed.includes(VIDEO_REVIEW_REGION);
+  if (blocked !== undefined) return countries(blocked) && !blocked.includes(VIDEO_REVIEW_REGION);
+  return false;
 }
 
 /**
@@ -195,16 +215,8 @@ export function isApprovedVideoStillValid(
   if (!meta) {
     return { valid: false, reason: "Video was removed or unavailable" };
   }
-  if (meta.privacyStatus !== "public") {
-    return { valid: false, reason: `Video privacy changed to ${meta.privacyStatus}` };
-  }
-  if (!meta.embeddable) {
-    return { valid: false, reason: "Video is no longer embeddable" };
-  }
-  if (!meta.madeForKids) {
-    return { valid: false, reason: "Video is no longer marked Made for Kids" };
-  }
-  return { valid: true, reason: null };
+  const { passed, reason } = evaluateCandidateFilters(meta);
+  return { valid: passed, reason };
 }
 
 export function calculateMaxDiscoverableLessons(remainingUnits: number): number {
