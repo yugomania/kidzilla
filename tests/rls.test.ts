@@ -1311,6 +1311,8 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         "00000001-0000-0000-0000-000000000001"
       );
       expect(bundle).not.toBeNull();
+      expect(bundle!.primaryYoutubeId).toBeNull();
+      expect(bundle!.fallbackYoutubeId).toBeNull();
       expect(bundle!.practiceQuestions.some((q) => q.id === tempDraftQ!.id)).toBe(false);
       expect(bundle!.practiceQuestions.every((q) => q.status === "approved")).toBe(true);
       expect(bundle!.assignmentQuestions.every((q) => q.status === "approved")).toBe(true);
@@ -1430,7 +1432,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
     const mockYoutube: YouTubeClient = {
       async searchVideos() {
         return {
-          videoIds: ["vidValid0001", "vidValid0002", "vidBadShort"],
+          videoIds: ["vidVal00001", "vidVal00002", "vidBadShort"],
           unitsUsed: 100,
         };
       },
@@ -1568,8 +1570,8 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         .select("id, youtube_id, status")
         .eq("lesson_id", tempLesson!.id);
 
-      const cand1 = cands!.find((c) => c.youtube_id === "vidValid0001")!;
-      const cand2 = cands!.find((c) => c.youtube_id === "vidValid0002")!;
+      const cand1 = cands!.find((c) => c.youtube_id === "vidVal00001")!;
+      const cand2 = cands!.find((c) => c.youtube_id === "vidVal00002")!;
       await approveCandidate({ supabase: admin.client, candidateId: cand1.id });
       // Even if a second candidate has rank=1 pre-set, approving re-ranks it to rank=2 (never duplicates)
       await admin.client.from("video_candidates").update({ rank: 1 }).eq("id", cand2.id);
@@ -1595,8 +1597,8 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
 
       // Child lesson bundle now reads the newly approved primary and backup videos
       const bundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
-      expect(bundle?.primaryYoutubeId).toBe("vidValid0001");
-      expect(bundle?.fallbackYoutubeId).toBe("vidValid0002");
+      expect(bundle?.primaryYoutubeId).toBe("vidVal00001");
+      expect(bundle?.fallbackYoutubeId).toBe("vidVal00002");
 
       // Reordering swaps primary and backup without violating UNIQUE(lesson_id, rank)
       await reorderLessonCandidates({
@@ -1605,8 +1607,22 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
         orderedCandidateIds: [cand2.id, cand1.id],
       });
       const swappedBundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
-      expect(swappedBundle?.primaryYoutubeId).toBe("vidValid0002");
-      expect(swappedBundle?.fallbackYoutubeId).toBe("vidValid0001");
+      expect(swappedBundle?.primaryYoutubeId).toBe("vidVal00002");
+      expect(swappedBundle?.fallbackYoutubeId).toBe("vidVal00001");
+
+      // The denormalized fallback pointer still exists, but revoked candidates
+      // and stale resources must not be served, even if only one row changed.
+      expect((await admin.client.from("video_candidates").update({status:"rejected"}).eq("id",cand1.id)).error).toBeNull();
+      const revokedBackup = await fetchLessonBundle(serviceClient, tempLesson!.id);
+      expect(revokedBackup?.primaryYoutubeId).toBe("vidVal00002");
+      expect(revokedBackup?.fallbackYoutubeId).toBeNull();
+      expect((await admin.client.from("video_candidates").update({status:"approved"}).eq("id",cand1.id)).error).toBeNull();
+
+      expect((await admin.client.from("lesson_resources").update({status:"stale"}).eq("lesson_id",tempLesson!.id).eq("rank",1)).error).toBeNull();
+      const safeBackup = await fetchLessonBundle(serviceClient, tempLesson!.id);
+      expect(safeBackup?.primaryYoutubeId).toBeNull();
+      expect(safeBackup?.fallbackYoutubeId).toBe("vidVal00001");
+      expect((await admin.client.from("lesson_resources").update({status:"approved"}).eq("lesson_id",tempLesson!.id).eq("rank",1)).error).toBeNull();
 
       // 5. Re-validation marks removed/private/non-embeddable videos as stale
       videoHealthy = false;
@@ -1627,6 +1643,7 @@ describe("Milestone 2 Part A: Database & Row-Level Security (RLS) Tests", () => 
       // Child player no longer receives stale videos
       const staleBundle = await fetchLessonBundle(serviceClient, tempLesson!.id);
       expect(staleBundle?.primaryYoutubeId).toBeNull();
+      expect(staleBundle?.fallbackYoutubeId).toBeNull();
     } finally {
       await serviceClient.from("api_usage").delete().eq("date", testDate);
       await serviceClient

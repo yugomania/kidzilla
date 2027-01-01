@@ -3,6 +3,7 @@
 
 import { readCompleteRows } from "@/lib/supabase/complete-read";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isSeededPlaceholderYoutubeId, MIN_VIDEO_DURATION_SECONDS, MAX_VIDEO_DURATION_SECONDS } from "@/lib/lesson-media";
 import { learnerVisiblePublicationStates } from "@/lib/supabase/learning-visibility";
 export { learnerVisiblePublicationStates } from "@/lib/supabase/learning-visibility";
 
@@ -258,7 +259,7 @@ export async function fetchLessonBundle(
     }
   }
 
-  const [{ data: objectiveRows }, { data: resourceRows }, { data: questionRows }] =
+  const [{ data: objectiveRows }, { data: resourceRows, error: resourceError }, { data: questionRows }] =
     await Promise.all([
       supabase
         .from("objectives")
@@ -267,7 +268,7 @@ export async function fetchLessonBundle(
         .order("order_index", { ascending: true }),
       supabase
         .from("lesson_resources")
-        .select("primary_youtube_id, fallback_youtube_id, duration_seconds, status, rank")
+        .select("lesson_id, primary_youtube_id, duration_seconds, status, rank, candidate_id, candidate:video_candidates!lesson_resources_candidate_id_fkey(id,lesson_id,youtube_id,duration_seconds,status,rank,made_for_kids,has_captions,embeddable)")
         .eq("lesson_id", lessonId)
         .eq("status", "approved")
         .order("rank", { ascending: true }),
@@ -281,9 +282,31 @@ export async function fetchLessonBundle(
         .order("order_index", { ascending: true }),
     ]);
 
-  const approvedResources = (resourceRows ?? []).filter((r) => r.status === "approved");
-  const primaryResource = approvedResources[0];
-  const backupResource = approvedResources[1];
+  // Serve only a current resource + candidate pair from the same database read.
+  // The old denormalized fallback ID can outlive approval of its candidate.
+  // Legacy sample/seed rows without a real approved candidate are unavailable,
+  // but their lesson remains accessible through the safe no-video UI.
+  const eligibleResources = resourceError ? [] : (resourceRows ?? []).filter((resource) => {
+    const rawCandidate: unknown = resource.candidate;
+    if (!rawCandidate || typeof rawCandidate !== "object" || Array.isArray(rawCandidate)) return false;
+    const candidate = rawCandidate as Record<string, unknown>;
+    const validDuration = (n: unknown) => typeof n === "number" && Number.isInteger(n) &&
+      n >= MIN_VIDEO_DURATION_SECONDS && n <= MAX_VIDEO_DURATION_SECONDS;
+    return resource.status === "approved" && resource.lesson_id === lessonId &&
+      (resource.rank === 1 || resource.rank === 2) &&
+      typeof resource.primary_youtube_id === "string" && /^[A-Za-z0-9_-]{11}$/.test(resource.primary_youtube_id) &&
+      !isSeededPlaceholderYoutubeId(resource.primary_youtube_id) &&
+      validDuration(resource.duration_seconds) &&
+      typeof resource.candidate_id === "string" && candidate.id === resource.candidate_id &&
+      candidate.lesson_id === lessonId && candidate.youtube_id === resource.primary_youtube_id &&
+      candidate.status === "approved" && candidate.rank === resource.rank &&
+      candidate.made_for_kids === true && candidate.has_captions === true && candidate.embeddable === true &&
+      validDuration(candidate.duration_seconds);
+  });
+  const primaryResource = eligibleResources.find((r) => r.rank === 1);
+  const backupResource = eligibleResources.find((r) =>
+    r.rank === 2 && r.primary_youtube_id !== primaryResource?.primary_youtube_id
+  );
 
   const approvedQuestions: ApprovedLessonQuestion[] = (questionRows ?? [])
     .filter((q) => q.status === "approved")
@@ -311,12 +334,9 @@ export async function fetchLessonBundle(
     title: lessonRow.title as string,
     shortExplanation: lessonRow.short_explanation as string,
     orderIndex: lessonRow.order_index as number,
-    durationSeconds: (primaryResource?.duration_seconds as number | undefined) ?? 180,
+    durationSeconds: ((primaryResource ?? backupResource)?.duration_seconds as number | undefined) ?? 180,
     primaryYoutubeId: (primaryResource?.primary_youtube_id as string | undefined) ?? null,
-    fallbackYoutubeId:
-      (backupResource?.primary_youtube_id as string | undefined) ??
-      (primaryResource?.fallback_youtube_id as string | null | undefined) ??
-      null,
+    fallbackYoutubeId: (backupResource?.primary_youtube_id as string | undefined) ?? null,
     objectives: (objectiveRows ?? []).map((o) => o.description as string),
     practiceQuestions: approvedQuestions.filter((q) => !q.isAssignment),
     assignmentQuestions: approvedQuestions.filter((q) => q.isAssignment),

@@ -30,3 +30,24 @@ trained, no child data was used, and no model is invoked by the learner API.
   and launch approval remain separate. Do not publish or activate real child
   enrollment based on the draft review report. No hosted changes are part of
   this code checkpoint.
+
+## Reviewed video availability boundary
+The learner now reads only current approved rank-one/rank-two resources with
+their matching approved candidate identity, rank and safety fields. A retired,
+rejected, stale, missing or mismatched candidate/resource cannot be resurrected
+by the older stored fallback ID. If only the backup is approved it remains
+the backup; if neither is approved the learner sees the existing safe
+video-unavailable state (including disposable legacy samples without vetted
+candidate links). Development-only preview fixtures are unchanged.
+
+Discovery and revalidation apply the same duration, caption, public-visibility,
+Made for Kids, embedding and region checks. The explicit current pilot review
+region is Nigeria (NG): an allowed list must include NG and a blocked list
+must not include NG; malformed metadata fails closed. Google omits the optional
+regionRestriction field when no region list is specified. This does not prove
+worldwide playback or human content quality; international target countries,
+actual rights/caption/playback review, child-directed API-client designation,
+and current revalidation operations remain release gates. No provider or
+hosted integration has been activated by this code checkpoint. See the
+[YouTube video metadata reference](https://developers.google.com/youtube/data/reference/rest/v3/videos)
+and [child-directed embed guidance](https://support.google.com/youtube/answer/171780).

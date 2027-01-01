@@ -54,6 +54,7 @@ interface YouTubeVideosApiResponse {
     contentDetails?: {
       duration?: string;
       caption?: string;
+      regionRestriction?: unknown;
     };
     status?: {
       privacyStatus?: string;
@@ -128,10 +129,11 @@ export function createYouTubeApiClient(options?: {
           channelTitle: item.snippet?.channelTitle ?? "Unknown Channel",
           title: item.snippet?.title ?? "Untitled Video",
           durationSeconds: parseIsoDurationSeconds(item.contentDetails?.duration ?? ""),
-          madeForKids: Boolean(item.status?.madeForKids),
+          madeForKids: item.status?.madeForKids === true,
           hasCaptions: item.contentDetails?.caption === "true",
-          embeddable: Boolean(item.status?.embeddable),
+          embeddable: item.status?.embeddable === true,
           privacyStatus: item.status?.privacyStatus ?? "unknown",
+          regionRestriction: item.contentDetails?.regionRestriction,
         }));
 
       return {

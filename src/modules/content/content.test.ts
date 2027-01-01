@@ -69,6 +69,50 @@ describe("Content Module - Filters, Manual Links, Quota & Secret Safety", () => 
     expect(isApprovedVideoStillValid(makeValidVideo({ madeForKids: false })).valid).toBe(false);
   });
 
+  it("uses the same caption, duration and Nigeria availability gates at discovery and revalidation", () => {
+    for (const invalid of [
+      { hasCaptions: false },
+      { durationSeconds: 0 },
+      { durationSeconds: 59 },
+      { durationSeconds: 721 },
+      { durationSeconds: Number.NaN },
+      { regionRestriction: { allowed: ["US"] } },
+      { regionRestriction: { allowed: [] } },
+      { regionRestriction: { blocked: ["NG"] } },
+      { regionRestriction: { allowed: ["NG"], blocked: ["US"] } },
+      { regionRestriction: { blocked: "NG" } },
+      { regionRestriction: null },
+    ]) {
+      expect(evaluateCandidateFilters(makeValidVideo(invalid)).passed).toBe(false);
+      expect(isApprovedVideoStillValid(makeValidVideo(invalid)).valid).toBe(false);
+    }
+    for (const allowed of [
+      { regionRestriction: { allowed: ["NG", "US"] } },
+      { regionRestriction: { blocked: ["US"] } },
+      { regionRestriction: { blocked: [] } },
+      {},
+    ]) {
+      expect(evaluateCandidateFilters(makeValidVideo(allowed)).passed).toBe(true);
+      expect(isApprovedVideoStillValid(makeValidVideo(allowed)).valid).toBe(true);
+    }
+  });
+
+  it("retains region restrictions and fails closed for missing captions or invalid duration from YouTube", async () => {
+    const client = createYouTubeApiClient({
+      apiKey: "synthetic-test-value",
+      fetchImpl: async () => new Response(JSON.stringify({ items: [
+        { id:"CI-test0001", contentDetails:{duration:"PT2M",caption:"true",regionRestriction:{blocked:["NG"]}}, status:{privacyStatus:"public",madeForKids:true,embeddable:true} },
+        { id:"CI-test0002", contentDetails:{duration:"PT2M"}, status:{privacyStatus:"public",madeForKids:true,embeddable:true} },
+        { id:"CI-test0003", contentDetails:{duration:"invalid",caption:"true"}, status:{privacyStatus:"public",madeForKids:true,embeddable:true} },
+      ]})),
+    });
+    const {items} = await client.getVideoDetails(["CI-test0001","CI-test0002","CI-test0003"]);
+    expect(items[0].regionRestriction).toEqual({blocked:["NG"]});
+    expect(items[1].hasCaptions).toBe(false);
+    expect(items[2].durationSeconds).toBe(0);
+    expect(items.every((item) => !isApprovedVideoStillValid(item).valid)).toBe(true);
+  });
+
   it("validates pasted YouTube links and IDs and rejects bad links", () => {
     expect(extractYouTubeVideoId("dQw4w9WgXcQ")).toBe("dQw4w9WgXcQ");
     expect(extractYouTubeVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(
