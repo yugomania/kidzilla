@@ -51,3 +51,16 @@ and current revalidation operations remain release gates. No provider or
 hosted integration has been activated by this code checkpoint. See the
 [YouTube video metadata reference](https://developers.google.com/youtube/data/reference/rest/v3/videos)
 and [child-directed embed guidance](https://support.google.com/youtube/answer/171780).
+
+## Optional video, explicit load
+Entering a lesson's optional video step (including a resumed lesson) stays
+first-party. No external script, player, or remote thumbnail is requested
+until the learner chooses Watch Video or Watch Backup Video. This is an
+honest playback choice, not a substitute for legally reviewed guardian
+consent or the YouTube child-directed app designation. A failed primary
+offers the approved backup without loading it until chosen. A failed backup
+remains unavailable. Continue to Key Idea works with or without a video;
+assessment, rewards and eligibility are unchanged. The embedded player
+retains controls, keyboard access, captions availability and no autoplay.
+Preview and disposable browser regressions use local synthetic interception,
+never actual YouTube traffic.
