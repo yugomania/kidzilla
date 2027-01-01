@@ -276,16 +276,112 @@ try {
   const bundle = await sameOriginJson(page,`/api/child/lessons/${lesson1}`);
   assert.equal(bundle.status,200);
   assert.ok([...bundle.data.lesson.practiceQuestions,...bundle.data.lesson.assignmentQuestions].every(q=>q.correctAnswer===""&&q.explanation===""));
+  // Supply synthetic approved-looking media IDs ONLY in these browser GET
+  // responses. The authorized loopback lesson and progression remain real.
+  // PR #28 independently tests that actual learner media must be approved;
+  // this test isolates the optional-video UI and never contacts YouTube.
+  const lessonApi=base+`/api/child/lessons/${lesson1}`;
+  async function syntheticApprovedMedia(route){
+    assert.equal(route.request().method(),"GET");
+    const response=await route.fetch();
+    assert.equal(response.status(),200,"authorized local learner GET");
+    const json=await response.json();
+    json.lesson.primaryYoutubeId="CI-test0001";
+    json.lesson.fallbackYoutubeId="CI-test0002";
+    await route.fulfill({response,json});
+  }
+  function observeExternal(target) {
+    const requests=[];
+    target.on("request",request=>{
+      const url=new URL(request.url());
+      if(![base,api.origin].includes(url.origin)&&!["data:","blob:"].includes(url.protocol))requests.push(url.href);
+    });
+    return requests;
+  }
+  await page.route(lessonApi,syntheticApprovedMedia);
+  const skipExternal=observeExternal(page);
   await page.goto(base+`/child/lesson/${lesson1}`,{waitUntil:"networkidle"});
   const startResponse = page.waitForResponse(r => r.url().endsWith("/transition") && r.request().method() === "POST");
-  await button(page,"Start & Watch Video").click();
+  await button(page,"Start Lesson").click();
   const started = await startResponse;
   const startedData = await started.json();
   assert.equal(started.status(),200,"start lesson response: "+String(startedData.code || "ok"));
   assert.equal(startedData.nextStep,"watching");
-  // The external video is intentionally blocked. This verifies the state
-  // transition and completion path only, not actual playback or media quality.
-  await button(page,"I Finished Watching").click();
+  await button(page,"Watch Video").waitFor();
+  assert.deepEqual(skipExternal,[],"Entering the approved video step must not request external content");
+  assert.equal(await page.locator("iframe").count(),0);
+  assert.equal(await page.locator('script[src*="youtube"]').count(),0);
+  assert.equal(await page.getByRole("button",{name:"I Finished Watching",exact:true}).count(),0);
+
+  // A second tab resumes the same lesson at the video step. Render a fake
+  // IFrame API locally through interception, then verify actual player calls.
+  // Every other external request is still aborted by the existing context.
+  const watchPage=await parentContext.newPage();
+  await watchPage.setViewportSize({width:360,height:800});
+  const watchExternal=observeExternal(watchPage);
+  const watchErrors=[];
+  watchPage.on("pageerror",error=>watchErrors.push(error.message));
+  await watchPage.route(lessonApi,syntheticApprovedMedia);
+  await watchPage.route("https://www.youtube.com/iframe_api",route=>route.fulfill({
+    status:200,contentType:"application/javascript",body:`
+      window.__videoChoiceTest={calls:[],destroyed:[],fail:null};
+      window.YT={PlayerState:{ENDED:0},Player:function(mount,options){
+        const state=window.__videoChoiceTest;
+        state.calls.push({id:options.videoId,host:options.host,autoplay:options.playerVars.autoplay,controls:options.playerVars.controls});
+        state.fail=()=>options.events.onError();
+        const marker=document.createElement("div");
+        marker.dataset.syntheticPlayer=options.videoId;
+        mount.appendChild(marker);
+        queueMicrotask(()=>options.events.onReady?.());
+        return {destroy(){state.destroyed.push(options.videoId);marker.remove();}};
+      }};
+      window.onYouTubeIframeAPIReady?.();
+    `
+  }));
+  await watchPage.goto(base+`/child/lesson/${lesson1}`,{waitUntil:"networkidle"});
+  const watch=button(watchPage,"Watch Video");
+  await watch.waitFor();
+  assert.deepEqual(watchExternal,[],"Resumed mobile lesson must not request external content");
+  for(const choice of [watch,button(watchPage,"Watch Backup Video"),button(watchPage,"Continue to Key Idea")]){
+    const rect=await choice.boundingBox();
+    assert.ok(rect&&rect.width>=48&&rect.height>=48&&rect.x>=0&&rect.x+rect.width<=361,"mobile video controls have usable tap targets");
+  }
+  assert.equal(await watchPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  await watch.focus();
+  await watch.press("Enter");
+  await watchPage.locator('[data-synthetic-player="CI-test0001"]').waitFor();
+  assert.deepEqual(watchExternal,["https://www.youtube.com/iframe_api"]);
+  assert.deepEqual(await watchPage.evaluate(()=>window.__videoChoiceTest.calls),[
+    {id:"CI-test0001",host:"https://www.youtube-nocookie.com",autoplay:0,controls:1}
+  ]);
+  assert.equal(await watchPage.evaluate(()=>document.activeElement?.getAttribute("role")),"status","keyboard focus retained when Watch control disappears");
+
+  // A primary error exposes backup without launching it. Then a backup
+  // failure becomes unavailable; continuation remains reachable.
+  await watchPage.evaluate(()=>window.__videoChoiceTest.fail());
+  const backup=button(watchPage,"Watch Backup Video");
+  await backup.waitFor();
+  assert.equal(await watchPage.locator('[data-synthetic-player]').count(),0);
+  assert.equal(await watchPage.evaluate(()=>window.__videoChoiceTest.calls.length),1);
+  await backup.focus();
+  await backup.press("Enter");
+  await watchPage.locator('[data-synthetic-player="CI-test0002"]').waitFor();
+  assert.deepEqual(await watchPage.evaluate(()=>window.__videoChoiceTest.calls.map(x=>x.id)),["CI-test0001","CI-test0002"]);
+  await watchPage.evaluate(()=>window.__videoChoiceTest.fail());
+  await watchPage.getByRole("heading",{name:"Video unavailable right now"}).waitFor();
+  assert.equal(await watchPage.locator('[data-synthetic-player]').count(),0);
+  assert.equal(await button(watchPage,"Continue to Key Idea").isEnabled(),true);
+  assert.deepEqual(watchErrors,[]);
+  await watchPage.close();
+
+  // The original page has never chosen Watch. A genuine local transition to
+  // the key idea, and the assessment/reward journey below, must still work.
+  await button(page,"Continue to Key Idea").click();
+  await button(page,"Start Practice Questions").waitFor();
+  assert.deepEqual(skipExternal,[],"Skip must produce no external script, iframe or thumbnail request");
+  assert.equal(await page.locator('script[src*="youtube"]').count(),0);
+  await page.unroute(lessonApi,syntheticApprovedMedia);
+  console.log("PASS optional video: no external request on skip, keyboard/mobile watch choice, explicit safe backup and unavailable continuation; no live YouTube");
   await button(page,"Start Practice Questions").click();
 
   const attempt = await answerChoice(page,"3","Next Practice Question",true);

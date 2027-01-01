@@ -59,6 +59,42 @@ try {
       await audit(page,route,width);
     }
 
+    // Optional video preview must remain entirely first-party. Check both
+    // keyboard choices and mobile/tablet/desktop layouts; the live-backend
+    // smoke covers actual provider-library interception separately.
+    const videoRequests=[];
+    const recordVideo=request=>{
+      const url=new URL(request.url());
+      if(url.origin!==new URL(base).origin&&!["data:","blob:"].includes(url.protocol))videoRequests.push(url.href);
+    };
+    const protectVideo=route=>{
+      const url=new URL(route.request().url());
+      return url.origin===new URL(base).origin||["data:","blob:"].includes(url.protocol)?route.fallback():route.abort();
+    };
+    page.on("request",recordVideo);
+    await page.route("**/*",protectVideo);
+    await page.goto(base+"/preview/lesson",{waitUntil:"networkidle"});
+    await page.getByRole("button",{name:"2. Video",exact:true}).click();
+    await page.getByRole("heading",{name:"Lesson Video (Optional)"}).waitFor();
+    await audit(page,"optional video choice",width);
+    const explicitWatch=page.getByRole("button",{name:"Watch Video",exact:true});
+    await explicitWatch.focus();await explicitWatch.press("Enter");
+    await page.getByText("Offline preview of the embedded YouTube player.",{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute("role")),"status");
+    await audit(page,"optional video opened preview",width);
+    await page.getByRole("button",{name:"Watch Backup Video",exact:true}).click();
+    await page.getByText("Offline preview of our approved backup video player.",{exact:true}).waitFor();
+    await audit(page,"optional backup preview",width);
+    await page.getByRole("button",{name:"Still Won't Play?",exact:true}).click();
+    await page.getByRole("heading",{name:"Video unavailable right now"}).waitFor();
+    await audit(page,"optional video unavailable",width);
+    await page.getByRole("button",{name:"Continue to Key Idea",exact:true}).click();
+    await page.getByRole("heading",{name:"Lesson Key Idea",exact:true}).waitFor();
+    assert.deepEqual(videoRequests,[],"Preview video decisions must not load outside media");
+    await page.unroute("**/*",protectVideo);
+    page.off("request",recordVideo);
+    console.log("PASS optional video preview keyboard choice and skip",width);
+
     await page.goto(base+"/preview/family",{waitUntil:"networkidle"});
     const add = page.getByRole("button",{name:"Add Child Profile",exact:true});
     await add.click();

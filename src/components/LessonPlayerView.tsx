@@ -438,7 +438,7 @@ export default function LessonPlayerView({
               icon={<PlayIcon size={22} />}
               className={styles.primaryAction}
             >
-              {isTransitioning ? "Starting Lesson…" : "Start & Watch Video"}
+              {isTransitioning ? "Starting Lesson…" : "Start Lesson"}
             </Button>
           </section>
         )}
@@ -449,14 +449,14 @@ export default function LessonPlayerView({
             <section aria-label="Lesson video" className={styles.panel}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <h1 className="font-heading text-h1 text-ink">Watch the Lesson Video</h1>
+                  <h1 className="font-heading text-h1 text-ink">Lesson Video (Optional)</h1>
                   <p className="font-body text-body text-ink-soft max-w-[60ch]">
-                    Watch closely, then tap I Finished Watching to read the key idea.
+                    Choose whether to watch the video or continue to the key idea. Either way, you can complete the lesson.
                   </p>
                 </div>
                 <SpeakerButton
                   label="Read video step instruction aloud"
-                  textToRead={`Watch the lesson video for ${lesson.title}, then tap I Finished Watching.`}
+                  textToRead={`The video for ${lesson.title} is optional. Choose Watch Video or Continue to Key Idea.`}
                 />
               </div>
 
@@ -477,7 +477,7 @@ export default function LessonPlayerView({
               icon={<ArrowRightIcon size={22} />}
               className={styles.primaryAction}
             >
-              {isTransitioning ? "Opening Key Idea…" : "I Finished Watching"}
+              {isTransitioning ? "Opening Key Idea…" : "Continue to Key Idea"}
             </Button>
           </div>
         )}

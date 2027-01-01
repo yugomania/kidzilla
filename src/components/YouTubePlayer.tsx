@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Mascot from "@/components/Mascot";
 import { Button, Card, SpeakerButton } from "@/components/design";
 import { CheckIcon, PlayIcon, RefreshIcon } from "@/components/icons";
@@ -18,6 +18,7 @@ interface YTNamespace {
       host?: string;
       playerVars?: Record<string, string | number>;
       events?: {
+        onReady?: () => void;
         onStateChange?: (event: { data: number }) => void;
         onError?: () => void;
       };
@@ -81,205 +82,184 @@ function loadYouTubeIframeApi(): Promise<boolean> {
   return ytApiPromise;
 }
 
-export default function YouTubePlayer({
+export default function YouTubePlayer(props: YouTubePlayerProps) {
+  // A different media revision/lesson requires a fresh explicit watch choice.
+  // The key also prevents an old asynchronous load from rendering a changed ID.
+  const key = JSON.stringify([props.primaryVideoId, props.fallbackVideoId, props.title, props.previewState]);
+  return <OptionalVideo key={key} {...props} />;
+}
+
+function OptionalVideo({
   primaryVideoId,
   fallbackVideoId,
   title,
   onVideoEnd,
   previewState,
 }: YouTubePlayerProps) {
-  const playerContainerId = useId().replace(/:/g, "_");
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const playerRef = useRef<YTPlayerInstance | null>(null);
+  const statusRef = useRef<HTMLDivElement | null>(null);
+  const shouldFocusStatus = useRef(false);
   const onVideoEndRef = useRef(onVideoEnd);
   onVideoEndRef.current = onVideoEnd;
 
-  const [activeVideoId, setActiveVideoId] = useState<string | null>(primaryVideoId);
-  const [isUsingFallback, setIsUsingFallback] = useState(previewState === "backup");
+  const [activeVideoId, setActiveVideoId] = useState<string | null>(primaryVideoId || fallbackVideoId || null);
+  const [isUsingFallback, setIsUsingFallback] = useState(previewState === "backup" || (!primaryVideoId && Boolean(fallbackVideoId)));
   const [isUnavailable, setIsUnavailable] = useState(
     previewState === "unavailable" || (!previewState && !primaryVideoId && !fallbackVideoId)
   );
+  const [requested, setRequested] = useState(false);
   const [hasWatched, setHasWatched] = useState(false);
+  const [ready, setReady] = useState(false);
 
+  // No provider URL is loaded on mount. Only a native first-party Watch
+  // button handler sets requested=true; the preview stays network-free.
   useEffect(() => {
-    if (previewState) {
-      setIsUnavailable(previewState === "unavailable");
-      setIsUsingFallback(previewState === "backup");
-      setHasWatched(false);
-      return;
-    }
+    if (!requested || previewState || !activeVideoId || isUnavailable || hasWatched) return;
+    let cancelled = false;
+    let instance: YTPlayerInstance | null = null;
+    let mount: HTMLDivElement | null = null;
 
-    if (primaryVideoId) {
-      setActiveVideoId(primaryVideoId);
-      setIsUsingFallback(false);
-      setIsUnavailable(false);
-    } else if (fallbackVideoId) {
-      setActiveVideoId(fallbackVideoId);
-      setIsUsingFallback(true);
-      setIsUnavailable(false);
-    } else {
-      setActiveVideoId(null);
-      setIsUsingFallback(false);
-      setIsUnavailable(true);
+    function failed() {
+      if (cancelled) return;
+      setRequested(false);
+      setReady(false);
+      shouldFocusStatus.current = true;
+      if (!isUsingFallback && fallbackVideoId) {
+        // Exception/fallback is not another implicit request. Offer the real
+        // approved backup, which needs its own Watch Backup Video action.
+        setIsUsingFallback(true);
+        setActiveVideoId(fallbackVideoId);
+      } else {
+        setIsUnavailable(true);
+      }
     }
-    setHasWatched(false);
-  }, [primaryVideoId, fallbackVideoId, previewState]);
-
-  useEffect(() => {
-    if (previewState || !activeVideoId || isUnavailable || hasWatched) {
-      return;
-    }
-
-    let isCancelled = false;
 
     async function initPlayer(videoId: string) {
-      const apiReady = await loadYouTubeIframeApi();
-      if (isCancelled) return;
-
-      if (!apiReady || !containerRef.current || !window.YT?.Player) {
-        if (!isUsingFallback && fallbackVideoId) {
-          setIsUsingFallback(true);
-          setActiveVideoId(fallbackVideoId);
-        } else {
-          setIsUnavailable(true);
+      try {
+        const apiReady = await loadYouTubeIframeApi();
+        if (cancelled) return;
+        if (!apiReady || !containerRef.current || !window.YT?.Player) {
+          failed();
+          return;
         }
-        return;
-      }
-
-      playerRef.current?.destroy();
-
-      playerRef.current = new window.YT.Player(containerRef.current, {
-        videoId,
-        host: "https://www.youtube-nocookie.com",
-        playerVars: {
-          autoplay: 0,
-          rel: 0,
-          modestbranding: 1,
-          controls: 1,
-          playsinline: 1,
-          fs: 1,
-          disablekb: 0,
-        },
-        events: {
-          onStateChange: (event) => {
-            const endedCode = window.YT?.PlayerState?.ENDED ?? 0;
-            if (event.data === endedCode) {
-              try {
-                playerRef.current?.stopVideo?.();
-              } catch {
-                // Ignore if player is already tearing down
+        // The provider may replace its own child element with an iframe.
+        // Keep the React-owned wrapper stable across error/retry/cleanup.
+        mount = document.createElement("div");
+        mount.className = "absolute inset-0 w-full h-full";
+        containerRef.current.appendChild(mount);
+        instance = new window.YT.Player(mount, {
+          videoId,
+          host: "https://www.youtube-nocookie.com",
+          playerVars: {
+            autoplay: 0, rel: 0, modestbranding: 1, controls: 1,
+            playsinline: 1, fs: 1, disablekb: 0,
+          },
+          events: {
+            onReady: () => { if (!cancelled) setReady(true); },
+            onStateChange: (event) => {
+              const endedCode = window.YT?.PlayerState?.ENDED ?? 0;
+              if (!cancelled && event.data === endedCode) {
+                setHasWatched(true);
+                setRequested(false);
+                shouldFocusStatus.current = true;
+                onVideoEndRef.current?.();
               }
-              setHasWatched(true);
-              onVideoEndRef.current?.();
-            }
+            },
+            onError: failed,
           },
-          onError: () => {
-            if (!isUsingFallback && fallbackVideoId) {
-              setIsUsingFallback(true);
-              setActiveVideoId(fallbackVideoId);
-            } else {
-              setIsUnavailable(true);
-            }
-          },
-        },
-      });
+        });
+      } catch {
+        failed();
+      }
     }
 
     void initPlayer(activeVideoId);
-
     return () => {
-      isCancelled = true;
-      playerRef.current?.destroy();
-      playerRef.current = null;
+      cancelled = true;
+      try { instance?.destroy(); } catch { /* already disposed */ }
+      mount?.remove();
     };
-  }, [activeVideoId, fallbackVideoId, isUnavailable, isUsingFallback, hasWatched, previewState]);
+  }, [requested, activeVideoId, fallbackVideoId, isUnavailable, isUsingFallback, hasWatched, previewState]);
 
-  const handleSwitchToFallback = () => {
-    if (previewState) {
-      setIsUsingFallback(true);
-      setIsUnavailable(false);
-      return;
+  // When a Watch control disappears, preserve a logical keyboard focus target.
+  useEffect(() => {
+    if (shouldFocusStatus.current) {
+      shouldFocusStatus.current = false;
+      statusRef.current?.focus();
     }
-    if (fallbackVideoId && !isUsingFallback) {
-      setIsUsingFallback(true);
-      setActiveVideoId(fallbackVideoId);
-      setIsUnavailable(false);
-    } else {
-      setIsUnavailable(true);
-    }
-  };
+  }, [requested, hasWatched, isUnavailable, isUsingFallback]);
 
-  const handleMarkFinished = () => {
-    setHasWatched(true);
-    onVideoEnd?.();
-  };
+  function watch(backup = false) {
+    shouldFocusStatus.current = true;
+    if (backup) {
+      if (!fallbackVideoId && previewState !== "approved") return;
+      setIsUsingFallback(true);
+      setActiveVideoId(fallbackVideoId || null);
+    }
+    setHasWatched(false);
+    setReady(false);
+    setRequested(true);
+  }
 
   if (isUnavailable) {
     return (
       <Card variant="sun-tint" className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h2 className="font-heading text-h2 text-ink">Video unavailable right now</h2>
-            <p className="font-body text-body text-ink max-w-[60ch]">
-              The video could not load, and that is completely okay! You can go straight to the
-              Lesson Key Idea and keep learning.
-            </p>
-          </div>
-          <SpeakerButton
-            label="Read video notice aloud"
-            textToRead="The video is unavailable right now, and that is okay! Tap I Finished Watching below to continue."
-          />
+        <div ref={statusRef} tabIndex={-1} role="status" className="space-y-1">
+          <h2 className="font-heading text-h2 text-ink">Video unavailable right now</h2>
+          <p className="font-body text-body text-ink max-w-[60ch]">
+            The video could not load. You can go straight to the Lesson Key Idea and keep learning.
+          </p>
         </div>
-
+        <SpeakerButton
+          label="Read video notice aloud"
+          textToRead="The video is unavailable right now. Choose Continue to Key Idea below to keep learning."
+        />
         <div className="flex items-center gap-4 p-4 bg-cream border-2 border-ink rounded-md">
           <div className="w-20 shrink-0">
             <Mascot variant="owl" className="w-full h-auto" sizes="80px" />
           </div>
           <p className="font-body text-body text-ink max-w-[46ch]">
-            Owl has the full story ready for you on the very next step!
+            The key idea explains the lesson on the very next step.
           </p>
         </div>
-
-        <Button
-          type="button"
-          variant={hasWatched ? "primary" : "secondary"}
-          onClick={handleMarkFinished}
-          icon={<CheckIcon size={20} />}
-          className="w-full"
-        >
-          {hasWatched ? "Ready to Continue" : "Continue Without Video"}
-        </Button>
       </Card>
     );
   }
 
   return (
     <div className="w-full flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div ref={statusRef} tabIndex={-1} role="status" className="space-y-2">
         <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border-2 border-ink bg-paper font-heading text-caption text-ink">
           <CheckIcon size={18} />
           {isUsingFallback ? "Approved Backup Video" : "Approved Learning Video"}
         </span>
+        {requested && !previewState && (
+          <p className="font-body text-body text-ink">{ready ? "Video player ready." : "Opening the video player…"}</p>
+        )}
+        {isUsingFallback && !requested && !hasWatched && (
+          <p className="font-body text-body text-ink">The approved backup is available if you choose to watch it.</p>
+        )}
       </div>
 
       {hasWatched ? (
         <Card variant="sun-tint" className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
-              <h2 className="font-heading text-h2 text-ink">Video Finished!</h2>
-              <p className="font-body text-body text-ink">
-                Great watching! Tap I Finished Watching below to continue, or watch again.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setHasWatched(false)}
-              icon={<RefreshIcon size={20} />}
-            >
-              Watch Again
+          <h2 className="font-heading text-h2 text-ink">Video Finished</h2>
+          <p className="font-body text-body text-ink">You can continue to the key idea or watch again.</p>
+          <Button type="button" variant="secondary" onClick={() => watch()} icon={<RefreshIcon size={20} />}>
+            Watch Again
+          </Button>
+        </Card>
+      ) : !requested ? (
+        <Card variant="sun-tint" className="space-y-3">
+          <p className="font-body text-body text-ink">Watching is optional. If you choose Watch Video, a YouTube player opens. You can continue without opening it.</p>
+          <Button type="button" variant="secondary" onClick={() => watch()} icon={<PlayIcon size={20} />}>
+            {isUsingFallback ? "Watch Backup Video" : "Watch Video"}
+          </Button>
+          {!isUsingFallback && (fallbackVideoId || previewState === "approved") && (
+            <Button type="button" variant="secondary" onClick={() => watch(true)} icon={<PlayIcon size={20} />}>
+              Watch Backup Video
             </Button>
-          </div>
+          )}
         </Card>
       ) : previewState ? (
         <div
@@ -291,62 +271,32 @@ export default function YouTubePlayer({
           </div>
           <p className="font-heading text-h2 text-ink">{title}</p>
           <p className="font-body text-body text-ink max-w-[46ch]">
-            {isUsingFallback
-              ? "Offline preview of our approved backup video player."
-              : "Offline preview of the embedded YouTube IFrame Player (youtube-nocookie.com)."}
+            {isUsingFallback ? "Offline preview of our approved backup video player." : "Offline preview of the embedded YouTube player."}
           </p>
         </div>
       ) : (
-        /* 16:9 YouTube IFrame Player API container (no autoplay, fullscreen enabled, stops on end) */
         <div className="relative w-full pb-[56.25%] bg-ink rounded-lg overflow-hidden border-3 border-ink shadow-md">
-          <div
-            id={playerContainerId}
-            ref={containerRef}
-            aria-label={title}
-            className="absolute inset-0 w-full h-full"
-          />
+          <div ref={containerRef} aria-label={title} className="absolute inset-0 w-full h-full" />
         </div>
       )}
 
-      {isUsingFallback && (
-        <div
-          role="status"
-          className="px-4 py-3 bg-sun-tint border-2 border-ink rounded-sm font-body text-caption text-ink"
-        >
-          Playing our approved backup video for this lesson.
-        </div>
-      )}
-
-      {/* Controlled Fallback Switcher and Completion Trigger (no external links) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {(fallbackVideoId || previewState === "approved") && !isUsingFallback ? (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={handleSwitchToFallback}
-            icon={<RefreshIcon size={20} />}
-          >
-            Try Backup Video
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setIsUnavailable(true)}
-          >
+      {requested && !hasWatched && (
+        <div className="flex flex-wrap items-start gap-3">
+          {!isUsingFallback && (fallbackVideoId || previewState === "approved") && (
+            <Button type="button" variant="secondary" onClick={() => watch(true)} icon={<RefreshIcon size={20} />}>
+              Watch Backup Video
+            </Button>
+          )}
+          <Button type="button" variant="secondary" onClick={() => {
+            shouldFocusStatus.current = true;
+            setRequested(false);
+            setReady(false);
+            setIsUnavailable(true);
+          }}>
             Still Won&apos;t Play?
           </Button>
-        )}
-
-        <Button
-          type="button"
-          variant={hasWatched ? "primary" : "secondary"}
-          onClick={handleMarkFinished}
-          icon={<CheckIcon size={20} />}
-        >
-          {hasWatched ? "Video Watched" : "Done Watching"}
-        </Button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
